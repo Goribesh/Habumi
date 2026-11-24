@@ -42,3 +42,10 @@ verified QEMU, renderer, Android helper and maintenance inputs recorded by the
 package. The source archive records the project commit and QEMU overlay hashes.
 Detailed device results and outstanding checks are tracked in
 [the development checkpoint](DEVELOPMENT-STATUS.md).
+
+For a signed build, supply `-SignToolPath`, `-SigningThumbprint` for the chosen
+code-signing identity in `CurrentUser/My`, and an HTTPS `-TimestampServer`.
+The recipe signs the staged launcher, shell and QEMU, verifies the signer and
+timestamp, then records the hashes before and after signing in the runtime
+receipt. Use a fresh output directory and generate the matching source archive
+from that build's commit.

@@ -10,6 +10,9 @@ param([Parameter(Mandatory)][string]$RuntimeRoot,
       [string]$MsysBin='C:/msys64/clangarm64/bin',
       [string]$QemuExecutable='', [string]$BuildProvenancePath='',
       [string]$ShellSourceDirectory='', [string]$AppListJarPath='',
+      [string]$SignToolPath='',
+      [ValidatePattern('^([A-Fa-f0-9]{40})?$')][string]$SigningThumbprint='',
+      [uri]$TimestampServer,
       [ValidateSet('','A4','A5')][string]$DevelopmentPackage='',
       [switch]$DevelopmentBaseline,
       [ValidateSet('A0','A1')][string]$DevelopmentName='A0',
@@ -34,6 +37,23 @@ if(-not $DevelopmentBaseline -and $QemuExecutable){
 }
 $OutputRoot=[IO.Path]::GetFullPath($OutputRoot)
 if(Test-Path -LiteralPath $OutputRoot){throw 'Output already exists; select a new preparation directory.'}
+$signingRequested=[bool]($SignToolPath -or $SigningThumbprint -or $TimestampServer)
+if($signingRequested){
+    if($DevelopmentBaseline -or $DevelopmentPackage){throw 'Signing is available for the portable release package.'}
+    if(-not $SignToolPath -or -not $SigningThumbprint -or -not $TimestampServer -or
+       -not $TimestampServer.IsAbsoluteUri -or $TimestampServer.Scheme -ne 'https'){
+        throw 'Signing requires SignToolPath, an explicit SigningThumbprint, and an HTTPS TimestampServer.'
+    }
+    $SignToolPath=(Resolve-Path -LiteralPath $SignToolPath).Path
+    if([IO.Path]::GetFileName($SignToolPath) -ine 'signtool.exe'){throw 'Select Windows SDK signtool.exe.'}
+    $certificate=Get-Item -LiteralPath ('Cert:/CurrentUser/My/'+$SigningThumbprint) -ErrorAction SilentlyContinue
+    $now=Get-Date
+    if(-not $certificate -or -not $certificate.HasPrivateKey -or
+       $certificate.NotBefore -gt $now -or $certificate.NotAfter -le $now -or
+       @($certificate.EnhancedKeyUsageList.ObjectId.Value) -notcontains '1.3.6.1.5.5.7.3.3'){
+        throw 'The selected identity is not a usable code-signing certificate in CurrentUser/My.'
+    }
+}
 $version=([IO.File]::ReadAllText((Join-Path $repoRoot 'app/release/version.txt'))).Trim()
 if($version -notmatch '^\d+\.\d+\.\d+(-[a-z0-9.]+)?$'){throw 'Invalid release version.'}
 $stage=Join-Path $OutputRoot 'package'
@@ -60,11 +80,28 @@ $files+=Join-Path $repoRoot 'app/release/data-job.c'
 if($LASTEXITCODE){throw 'Release shell compilation failed.'}
 $launcherMode=if($DevelopmentBaseline -and $DevelopmentName -eq 'A0'){'0'}else{'1'}
 & (Join-Path $PSScriptRoot 'build-native-launcher.ps1') -OutputPath (Join-Path $stage 'Habumi.exe') -ChildWindow $launcherMode -MsysBin $MsysBin
+$signedFiles=@()
+if($signingRequested){
+    foreach($relative in @('Habumi.exe','runtime/bin/Habumi.exe','runtime/bin/qemu-nostro.exe')){
+        $executable=Join-Path $stage $relative
+        $unsignedHash=(Get-FileHash -LiteralPath $executable).Hash
+        & $SignToolPath sign /s My /sha1 $SigningThumbprint /fd SHA256 /tr $TimestampServer.AbsoluteUri /td SHA256 $executable
+        if($LASTEXITCODE){throw "Signing failed: $relative"}
+        $signature=Get-AuthenticodeSignature -LiteralPath $executable
+        if($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ine $SigningThumbprint -or
+           -not $signature.TimeStamperCertificate){throw "Trusted timestamped signature was not verified: $relative"}
+        $signedFiles+=@{Path=$relative;UnsignedSHA256=$unsignedHash;SignedSHA256=(Get-FileHash -LiteralPath $executable).Hash;
+            SignerThumbprint=$signature.SignerCertificate.Thumbprint;TimestampThumbprint=$signature.TimeStamperCertificate.Thumbprint}
+    }
+}
 $encoding=[Text.UTF8Encoding]::new($false)
 $config="# Habumi $version native Vulkan prerelease`nvcpu=6`nmemory=6144`nwidth=800`nheight=1280`nguest_scale=yes`nhz=120`nbattery_hz=60`ndensity=426`ngl=wgl`ngl_flush_wait=no`nretries=3`nadb_port=$AdbPort`nclipboard_port=$ClipboardPort`naudio=on`nvariant=gapps`n"
 [IO.File]::WriteAllText((Join-Path $stage 'runtime/bin/config.txt'),$config,$encoding)
 foreach($pair in @(@('Start-Vulkan.cmd','Start.cmd'),@('Start-Habumi.ps1','Start-Habumi.ps1'),@('README.txt','README.txt'))){
     $value=[IO.File]::ReadAllText((Join-Path $repoRoot ('app/release/'+$pair[0]))).Replace("`r`n","`n")
+    if($pair[1] -eq 'README.txt' -and $signedFiles.Count){
+        $value=$value.Replace("The program is unsigned, so Windows may show a publisher warning. Signing,`ncomplete third-party license review, broader hardware checks, and overnight", "The launcher, runtime shell and QEMU carry timestamped Authenticode signatures.`nComplete third-party license review, broader hardware checks, and overnight")
+    }
     if($pair[1] -eq 'README.txt' -and $DevelopmentPackage){
         $value="Habumi $DevelopmentPackage DEVELOPMENT CANDIDATE - not the published $version archive`n`n"+
             "New development commands: More > Apps, Export Android file, Updates.`n"+
@@ -119,6 +156,7 @@ $softwareInputs=[ordered]@{Schema='habumi.software-inputs.v1';SourceCommit=(& gi
         $inputName=if($_.StartsWith(($repoRoot+'\'),[StringComparison]::OrdinalIgnoreCase)){$_.Substring($repoRoot.Length+1).Replace('\','/')}else{'shell-snapshot/'+[IO.Path]::GetFileName($_)}
         @{Path=$inputName;SHA256=(Get-FileHash -LiteralPath $_).Hash}
     })}
+if($signedFiles.Count){$softwareInputs.Authenticode=$signedFiles}
 foreach($name in @('Start-Habumi.ps1','Manage-Data.ps1','Profile-Data.psm1','Profile-Growth.ps1','Profile-SystemInfo.ps1','Data-Worker.ps1','Profile-Export.psm1','Export-Worker.ps1','Profile-Update.psm1','Update-Worker.ps1','Update-Habumi.ps1')){
     $softwareInputs.Inputs+=@{Path=('app/release/'+$name);SHA256=(Get-FileHash -LiteralPath (Join-Path $repoRoot ('app/release/'+$name))).Hash}
 }
