@@ -35,7 +35,7 @@ Prepared assets and SHA-256 digests (`0.3.0-rc.4`, build commit `6c1343f`):
 
 - `Habumi-0.3.0-rc.4.zip`: `ea59d7ffe52cdda69b9500651d7ac466ad0e8008efaf3411027aba2c25e94ccd` (129,764,595 bytes)
 - `Habumi-0.3.0-rc.4-corresponding-source.zip`: `aea09d70ebdcae7e9f98a59b4951c395059fa1c8013dd051f44e4dcb80110a0f` (405,177,132 bytes)
-- `SHA256SUMS.txt`: `da08f79447a94a1796acbae155e5ff20fa9d131a7d04e3ba7ba74589648ee8ea` (199 bytes)
+- `SHA256SUMS.txt`: `da08f79447a94a1796acbae155e5ff20fa9d131a7d04e3ba7ba74589648ee8ea` (197 bytes)
 
 Android `initramfs.img`, `maintenance-initramfs.img`, `kernel-guest-arm64`,
 `libvirglrenderer-1.dll`, and `opengl32.dll` are reused byte-identical from
