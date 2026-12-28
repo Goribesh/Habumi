@@ -38,5 +38,21 @@ try{
     [IO.File]::WriteAllText($configPath,$large.ToString(),[Text.Encoding]::ASCII)
     $tooLarge=Get-HabumiHostDiagnostics $root
     if($tooLarge.ConfigStatus -ne 'too-large' -or $tooLarge.Configured.variant -ne 'unavailable'){throw 'Oversized config was not skipped.'};$checks++
+    $logsDir=Join-Path $root 'guest/logs'
+    New-Item -ItemType Directory -Path $logsDir -Force | Out-Null
+    $fakeLog=@(
+        "[    16 ms] [shell] Habumi: 6 vCPU, 6144 MB, 1600x2560, gl=wgl"
+        "[  1016 ms] [shell] variant gapps: guest/images/android/system-gapps.img + guest/images/android/data-gapps.img"
+        "[  3453 ms] [qemu]   runtime\bin\habumi-qemu.exe: info: winq/wgl: desktop context ready -- GL_VENDOR=Mesa GL_RENDERER=zink Vulkan 1.4(Test GPU) GL_VERSION=4.6 (Core Profile) Mesa 26.2.4"
+        "[  6031 ms] [qemu]   runtime\bin\habumi-qemu.exe: info: winq: announced the panel refresh rate to the guest, 60 Hz (1600x2560). Details"
+        "[ 41797 ms] [qemu]   runtime\bin\habumi-qemu.exe: info: winq: guest resolution -> 2560x1600 at 120 Hz"
+    ) -join "`n"
+    [IO.File]::WriteAllText((Join-Path $logsDir 'shell.log'),$fakeLog,[Text.Encoding]::UTF8)
+    $withLog=Get-HabumiHostDiagnostics $root
+    if($withLog.AppliedSource -ne 'guest/logs/shell.log'){throw 'AppliedSource was not set.'};$checks++
+    if($withLog.Applied.Variant -ne 'gapps' -or $withLog.Applied.Vcpu -ne '6' -or $withLog.Applied.Memory -ne '6144' -or $withLog.Applied.Gl -ne 'wgl'){throw 'Applied launch values mismatch.'};$checks++
+    if($withLog.Applied.GlRenderer -ne 'zink Vulkan 1.4(Test GPU)' -or $withLog.Applied.GlVersion -ne '4.6 (Core Profile) Mesa 26.2.4'){throw 'Applied GL values mismatch.'};$checks++
+    if($withLog.Applied.Width -ne '2560' -or $withLog.Applied.Height -ne '1600' -or $withLog.Applied.RefreshHz -ne '120'){throw 'Latest guest resolution did not override initial values.'};$checks++
+    if($withLog.Applied.AdbPort -ne 'unavailable' -or $withLog.Applied.ClipboardPort -ne 'unavailable'){throw 'Unlogged ports must remain unavailable.'};$checks++
     Write-Output "PASS: $checks checks"
 }finally{Write-Output "Fixture retained: $root"}

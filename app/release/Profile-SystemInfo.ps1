@@ -57,12 +57,80 @@ function Get-HabumiHostDiagnostics([string]$Root){
     }catch{}
     foreach($name in $known){if(-not $configured.Contains($name)){$configured[$name]=$unavailable}}
     $unknown.Sort([StringComparer]::Ordinal)
+
+    # Read observed runtime values from guest/logs/shell.log (bounded head+tail).
+    # Never infer Applied values from config.txt.
+    $applied=[ordered]@{
+        Variant=$unavailable;Gl=$unavailable;GlRenderer=$unavailable;GlVersion=$unavailable
+        Width=$unavailable;Height=$unavailable;RefreshHz=$unavailable
+        Vcpu=$unavailable;Memory=$unavailable;AdbPort=$unavailable;ClipboardPort=$unavailable
+    }
+    $appliedSource=$unavailable
+    $logPath=Join-Path $Root 'guest/logs/shell.log'
+    function Clean-Applied([string]$Value){
+        if(-not $Value){return $unavailable}
+        $clean=$Value -replace '[\x00-\x1f\x7f-\x9f]',''
+        $clean=$clean.Trim()
+        if(-not $clean){return $unavailable}
+        if($clean.Length -gt 256){$clean=$clean.Substring(0,256)}
+        return $clean
+    }
+    try{
+        if(Test-Path -LiteralPath $logPath -PathType Leaf){
+            $chunkSize=262144
+            $stream=[IO.File]::Open($logPath,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite)
+            try{
+                $len=$stream.Length
+                $headCount=[int][Math]::Min($len,$chunkSize)
+                $headBytes=New-Object byte[] $headCount
+                $readHead=$stream.Read($headBytes,0,$headCount)
+                $text=[Text.Encoding]::UTF8.GetString($headBytes,0,$readHead)
+                if($len -gt $chunkSize){
+                    $tailStart=[Math]::Max([long]$headCount,$len-$chunkSize)
+                    [void]$stream.Seek($tailStart,[IO.SeekOrigin]::Begin)
+                    $tailCount=[int]($len-$tailStart)
+                    $tailBytes=New-Object byte[] $tailCount
+                    $readTail=$stream.Read($tailBytes,0,$tailCount)
+                    $text+="`n"+[Text.Encoding]::UTF8.GetString($tailBytes,0,$readTail)
+                }
+                $appliedSource='guest/logs/shell.log'
+                foreach($line in ($text -split "`r?`n")){
+                    if($line -match '\[shell\] variant ([^\s:]+):'){
+                        $applied.Variant=Clean-Applied $matches[1]
+                    }
+                    if($line -match '\[shell\] Habumi:\s*(\d+)\s*vCPU,\s*(\d+)\s*MB,\s*(\d+)x(\d+),\s*gl=([^\s]+)'){
+                        $applied.Vcpu=Clean-Applied $matches[1]
+                        $applied.Memory=Clean-Applied $matches[2]
+                        $applied.Width=Clean-Applied $matches[3]
+                        $applied.Height=Clean-Applied $matches[4]
+                        $applied.Gl=Clean-Applied $matches[5]
+                    }
+                    if($line -match 'desktop context ready -- .*?GL_RENDERER=(.+?)\s+GL_VERSION=(.+)$'){
+                        $applied.GlRenderer=Clean-Applied $matches[1]
+                        $applied.GlVersion=Clean-Applied $matches[2]
+                    }
+                    if($line -match 'announced the panel refresh rate to the guest,\s*(\d+)\s*Hz\s*\((\d+)x(\d+)\)'){
+                        $applied.RefreshHz=Clean-Applied $matches[1]
+                        $applied.Width=Clean-Applied $matches[2]
+                        $applied.Height=Clean-Applied $matches[3]
+                    }
+                    if($line -match 'winq: guest resolution ->\s*(\d+)x(\d+)\s+at\s+(\d+)\s*Hz'){
+                        $applied.Width=Clean-Applied $matches[1]
+                        $applied.Height=Clean-Applied $matches[2]
+                        $applied.RefreshHz=Clean-Applied $matches[3]
+                    }
+                }
+            }finally{$stream.Dispose()}
+        }
+    }catch{}
+
     return [pscustomobject]@{
         Schema='habumi.host-diagnostics.v1'
         System=[pscustomobject]$system
         Configured=[pscustomobject]$configured
         UnknownConfigKeys=@($unknown.ToArray())
         ConfigStatus=$configStatus
-        Applied=[pscustomobject]@{Variant=$unavailable;Gl=$unavailable;Width=$unavailable;Height=$unavailable;Vcpu=$unavailable;Memory=$unavailable;AdbPort=$unavailable;ClipboardPort=$unavailable}
+        AppliedSource=$appliedSource
+        Applied=[pscustomobject]$applied
     }
 }

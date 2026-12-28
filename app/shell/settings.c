@@ -98,16 +98,112 @@ static LRESULT CALLBACK procedure(HWND window,UINT message,WPARAM wp,LPARAM lp)
     }
     return DefWindowProcA(window,message,wp,lp);
 }
+typedef struct {
+    char renderer[128],version[96],gl[24];
+    int vcpu,memory,width,height,hz;
+    bool has_log;
+} AppliedInfo;
+static void clean_text(char *s)
+{
+    size_t len=strlen(s);
+    while(len>0 && ((unsigned char)s[len-1]<=' '))s[--len]='\0';
+    for(size_t i=0;i<len;i++)if((unsigned char)s[i]<32 || (unsigned char)s[i]==127)s[i]=' ';
+}
+static void parse_applied_chunk(const char *buf,AppliedInfo *out)
+{
+    const char *p=buf;
+    while(*p){
+        const char *eol=strchr(p,'\n');
+        size_t len=eol?(size_t)(eol-p):strlen(p);
+        char line[512];
+        if(len>=sizeof(line))len=sizeof(line)-1;
+        memcpy(line,p,len);line[len]='\0';clean_text(line);
+        const char *m=strstr(line,"[shell] Habumi: ");
+        if(m){
+            int vc=0,mem=0,w=0,h=0;char gl[24]={0};
+            if(sscanf(m+sizeof("[shell] Habumi: ")-1,"%d vCPU, %d MB, %dx%d, gl=%23s",&vc,&mem,&w,&h,gl)==5){
+                out->vcpu=vc;out->memory=mem;out->width=w;out->height=h;
+                snprintf(out->gl,sizeof(out->gl),"%s",gl);
+            }
+        }
+        m=strstr(line,"desktop context ready -- ");
+        if(m){
+            const char *r=strstr(m,"GL_RENDERER=");
+            const char *v=strstr(m,"GL_VERSION=");
+            const size_t rprefix=sizeof("GL_RENDERER=")-1;
+            const size_t vprefix=sizeof("GL_VERSION=")-1;
+            if(r && v && v>r+rprefix){
+                size_t rlen=(size_t)(v-(r+rprefix));
+                if(rlen>=sizeof(out->renderer))rlen=sizeof(out->renderer)-1;
+                memcpy(out->renderer,r+rprefix,rlen);out->renderer[rlen]='\0';clean_text(out->renderer);
+            }
+            if(v){
+                snprintf(out->version,sizeof(out->version),"%s",v+vprefix);clean_text(out->version);
+            }
+        }
+        m=strstr(line,"announced the panel refresh rate to the guest, ");
+        if(m){
+            int hz=0,w=0,h=0;
+            if(sscanf(m+sizeof("announced the panel refresh rate to the guest, ")-1,"%d Hz (%dx%d)",&hz,&w,&h)==3){out->hz=hz;out->width=w;out->height=h;}
+        }
+        m=strstr(line,"winq: guest resolution -> ");
+        if(m){
+            int w=0,h=0,hz=0;
+            if(sscanf(m+sizeof("winq: guest resolution -> ")-1,"%dx%d at %d Hz",&w,&h,&hz)==3){out->width=w;out->height=h;out->hz=hz;}
+        }
+        if(!eol)break;
+        p=eol+1;
+    }
+}
+static void read_applied_from_log(const char *config_path,AppliedInfo *out)
+{
+    memset(out,0,sizeof(*out));
+    char root[MAX_PATH],log_path[MAX_PATH];
+    snprintf(root,sizeof(root),"%s",config_path);
+    for(int i=0;i<3;i++){
+        char *s1=strrchr(root,'\\'),*s2=strrchr(root,'/');
+        char *sep=s1>s2?s1:s2;
+        if(!sep)return;
+        *sep='\0';
+    }
+    int n=snprintf(log_path,sizeof(log_path),"%s\\guest\\logs\\shell.log",root);
+    if(n<=0 || (size_t)n>=sizeof(log_path))return;
+    HANDLE file=CreateFileA(log_path,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+    if(file==INVALID_HANDLE_VALUE)return;
+    LARGE_INTEGER size;
+    if(GetFileSizeEx(file,&size) && size.QuadPart>0){
+        const DWORD chunk=65536;
+        char *buf=(char*)malloc((size_t)chunk+1);
+        if(buf){
+            DWORD got=0;
+            DWORD to_read=size.QuadPart>chunk?chunk:(DWORD)size.QuadPart;
+            if(ReadFile(file,buf,to_read,&got,NULL) && got>0){
+                buf[got]='\0';parse_applied_chunk(buf,out);out->has_log=true;
+            }
+            if(size.QuadPart>chunk){
+                LARGE_INTEGER pos;
+                pos.QuadPart=size.QuadPart-chunk;
+                if(pos.QuadPart<chunk)pos.QuadPart=chunk;
+                if(SetFilePointerEx(file,pos,NULL,FILE_BEGIN) && ReadFile(file,buf,chunk,&got,NULL) && got>0){
+                    buf[got]='\0';parse_applied_chunk(buf,out);
+                }
+            }
+            free(buf);
+        }
+    }
+    CloseHandle(file);
+}
 void settings_open(HWND owner,const Config *startup,const char *path)
 {
     if(settings.window){ShowWindow(settings.window,SW_RESTORE);SetForegroundWindow(settings.window);return;}
     if(!startup || !path || strlen(path)>=MAX_PATH)return;
     memset(&settings,0,sizeof(settings));strcpy(settings.path,path);settings.dpi=GetDpiForWindow(owner);if(!settings.dpi)settings.dpi=96;
     Config saved;config_default(&saved);config_carica(&saved,path);
+    AppliedInfo applied;read_applied_from_log(path,&applied);
     int configured[]={saved.vcpu,saved.memoria,saved.larghezza,saved.altezza,saved.hz,saved.hz_batteria,saved.densita};
     int running[]={startup->vcpu,startup->memoria,startup->larghezza,startup->altezza,startup->hz,startup->hz_batteria,startup->densita};
     WNDCLASSA wc={0};wc.lpfnWndProc=procedure;wc.hInstance=GetModuleHandleA(NULL);wc.hCursor=LoadCursor(NULL,IDC_ARROW);wc.lpszClassName="HabumiSettings";RegisterClassA(&wc);
-    RECT rect={0,0,px(500),px(520)};AdjustWindowRectEx(&rect,WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU,FALSE,0);
+    RECT rect={0,0,px(500),px(585)};AdjustWindowRectEx(&rect,WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU,FALSE,0);
     settings.window=CreateWindowExA(WS_EX_CONTROLPARENT,wc.lpszClassName,"Habumi - Settings",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU,
         CW_USEDEFAULT,CW_USEDEFAULT,rect.right-rect.left,rect.bottom-rect.top,owner,NULL,wc.hInstance,NULL);
     if(!settings.window)return;
@@ -126,9 +222,21 @@ void settings_open(HWND owner,const Config *startup,const char *path)
     settings.audio=control("BUTTON","Audio",WS_TABSTOP|BS_AUTOCHECKBOX,SETTINGS_AUDIO,16,377,130,24);
     settings.scale=control("BUTTON","Scale guest to Windows DPI",WS_TABSTOP|BS_AUTOCHECKBOX,SETTINGS_SCALE,164,377,315,24);
     SendMessageA(settings.audio,BM_SETCHECK,saved.audio?BST_CHECKED:BST_UNCHECKED,0);SendMessageA(settings.scale,BM_SETCHECK,saved.scala_guest?BST_CHECKED:BST_UNCHECKED,0);
-    control("STATIC","0 keeps automatic/default behavior. Startup config is the requested configuration; applied GPU/display values are not queried here.",0,0,16,412,466,47);
-    settings.message=control("STATIC","",0,0,16,461,295,48);
-    control("BUTTON","Save",WS_TABSTOP|BS_DEFPUSHBUTTON,SETTINGS_SAVE,320,476,75,28);control("BUTTON","Close",WS_TABSTOP,SETTINGS_CLOSE,405,476,75,28);
+    char applied_gpu[256],applied_disp[256];
+    snprintf(applied_gpu,sizeof(applied_gpu),"Applied GPU (log): %s",applied.renderer[0]?applied.renderer:"unavailable");
+    if(applied.width>0 && applied.height>0){
+        if(applied.hz>0)
+            snprintf(applied_disp,sizeof(applied_disp),"Applied display (log): %dx%d @ %d Hz | %d vCPU, %d MiB, gl=%s",applied.width,applied.height,applied.hz,applied.vcpu,applied.memory,applied.gl[0]?applied.gl:"?");
+        else
+            snprintf(applied_disp,sizeof(applied_disp),"Applied display (log): %dx%d | %d vCPU, %d MiB, gl=%s",applied.width,applied.height,applied.vcpu,applied.memory,applied.gl[0]?applied.gl:"?");
+    }else{
+        snprintf(applied_disp,sizeof(applied_disp),"Applied display (log): unavailable");
+    }
+    control("STATIC",applied_gpu,0,0,16,408,468,36);
+    control("STATIC",applied_disp,0,0,16,448,468,24);
+    control("STATIC","0 keeps automatic/default behavior. Applied values are read from guest\\logs\\shell.log; Startup config is the requested configuration.",0,0,16,478,466,42);
+    settings.message=control("STATIC","",0,0,16,524,295,48);
+    control("BUTTON","Save",WS_TABSTOP|BS_DEFPUSHBUTTON,SETTINGS_SAVE,320,540,75,28);control("BUTTON","Close",WS_TABSTOP,SETTINGS_CLOSE,405,540,75,28);
     ShowWindow(settings.window,SW_SHOW);SetFocus(settings.field[0]);
 }
 bool settings_message(MSG *message)
