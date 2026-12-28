@@ -36,8 +36,8 @@ Reused byte-identical from `0.3.0-rc.4`:
 | `G01` / `G29` applied values | Done (`rc.5`) | Shipped |
 | `H03` app-requested orientation | Implemented & live-tested (`rc.5`) | Interactive landscape game/touch check recommended |
 | `V02` variant switching | Round-trip automated pass | One clean first-run UI download/cancel check |
-| `V03` Play Store / real apps | Signed-out screen only | **Must-have check** with test account |
-| `V04` microphone capture | ALSA capture node present | **Must-have check** in an Android recorder app |
+| `V03` Play Store / real apps | Signed-in install (`Threads` `460.0.0.49.74`), `Home`→resume, empty crash buffer on `rc.5` | Passed basic flow; app updates & broader apps ongoing |
+| `V04` microphone capture | ALSA capture node present; user confirmed recorder previously worked | Optional fresh capture measurement |
 | `V05` standby / hibernation / multi-PC | 2× S0 standby pass; S4 & issue #3 open | S4 check + mark Surface Pro 12" experimental |
 | `V07` themes / multi-monitor DPI | Dark theme & DPI scaling checked | Light / high-contrast live switch check |
 | `H04` signing & full copyright audit | Unsigned; `completeAudit: false` | Explicit signed vs unsigned decision + audit/recipes |
