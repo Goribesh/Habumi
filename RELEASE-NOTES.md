@@ -2,8 +2,9 @@
 
 ## 0.3.0-rc.4 — English codebase/IPC cleanup, AGPL removal and 80 ms audio buffer
 
-Tagged as an unsigned experimental prerelease (`0.3.0-rc.4`, build commit
-`6c1343f`) following `0.3.0-rc.3`:
+Published as an unsigned experimental prerelease
+([Habumi 0.3.0-rc.4](https://github.com/Goribesh/Habumi/releases/tag/0.3.0-rc.4),
+build commit `6c1343f`) following `0.3.0-rc.3`:
 
 - **AGPL-3.0 dependency removed:** QEMU is now built with `--disable-jack`
   (`Audio drivers: dsound sdl`). The runtime closure drops from 108 to **104

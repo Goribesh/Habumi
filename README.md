@@ -15,11 +15,11 @@ modifying the vendor images.
 
 ## Status — read this before you install
 
-The current published prerelease is **0.3.0-rc.3**; **0.3.0-rc.4** is
-prepared as the next prerelease candidate (English runtime/IPC/log names and
-JACK disabled to drop `libdb-6.2.dll` / AGPL-3.0). It has been packaged and
-checked on one development PC; that does not establish compatibility on other
-devices. Read [KNOWN-ISSUES.md](KNOWN-ISSUES.md) for remaining limits.
+The current prerelease is **0.3.0-rc.4** (English runtime/IPC/log names,
+JACK disabled to drop `libdb-6.2.dll` / AGPL-3.0, and 80 ms DirectSound host
+buffer). It has been packaged and checked on one development PC; that does not
+establish compatibility on other devices. Read [KNOWN-ISSUES.md](KNOWN-ISSUES.md)
+for remaining limits.
 
 **[KNOWN-ISSUES.md](KNOWN-ISSUES.md) is the full list** of what does not work
 yet, ordered by what it costs you. The short version: binaries are unsigned, so
@@ -39,18 +39,19 @@ change the bugs by itself; and **legacy Italian aliases** (`variante` in
 `config.txt` and Italian key names in key maps) remain accepted for backwards
 compatibility with older profiles, see [Language](#language) below.
 
-**[0.3.0-rc.3 prerelease](https://github.com/Goribesh/Habumi/releases/tag/0.3.0-rc.3)**
-adds the app library, Windows app shortcuts, verified single-file export, a
-manual staged updater with rollback, and fixes for variant switching and
-Codec2 video playback. The **0.3.0-rc.4** candidate translates the codebase,
-runtime binary (`habumi-qemu.exe`), logs (`shell.log`, `serial.log`), and IPC
-identifiers (`HabumiShell.*`) to English, and disables the unused JACK audio
-backend to eliminate the AGPL-3.0 `libdb-6.2.dll` dependency (104 DLLs total).
-The latest stable release remains
+**[0.3.0-rc.4 prerelease](https://github.com/Goribesh/Habumi/releases/tag/0.3.0-rc.4)**
+builds on `0.3.0-rc.3` (app library, Windows app shortcuts, verified
+single-file export, manual staged updater with rollback, variant-switch and
+Codec2 playback fixes) by translating the codebase, runtime binary
+(`habumi-qemu.exe`), logs (`shell.log`, `serial.log`), and IPC identifiers
+(`HabumiShell.*`) to English, disabling the unused JACK audio backend to
+eliminate the AGPL-3.0 `libdb-6.2.dll` dependency (104 DLLs total), and
+raising the DirectSound host buffer to `80 ms` to eliminate ring-wrap audio
+pops. The latest stable release remains
 [0.2.3](https://github.com/Goribesh/Habumi/releases/tag/0.2.3). See
 [release notes](RELEASE-NOTES.md), the
-[RC3 validation record](docs/RELEASE-READINESS-0.3.0-rc.3.md), and the
-[RC4 validation record](docs/RELEASE-READINESS-0.3.0-rc.4.md).
+[RC4 validation record](docs/RELEASE-READINESS-0.3.0-rc.4.md), and the
+[RC3 validation record](docs/RELEASE-READINESS-0.3.0-rc.3.md).
 
 If it breaks, send `guest\logs\shell.log`. Previous sessions are
 preserved in `guest\logs\archive\`.
@@ -70,7 +71,7 @@ is a real dependency, not an implementation detail.
 
 ## Install
 
-1. Download [Habumi-0.3.0-rc.3.zip](https://github.com/Goribesh/Habumi/releases/download/0.3.0-rc.3/Habumi-0.3.0-rc.3.zip), verify it against `SHA256SUMS.txt`, and unpack it into a new directory.
+1. Download [Habumi-0.3.0-rc.4.zip](https://github.com/Goribesh/Habumi/releases/download/0.3.0-rc.4/Habumi-0.3.0-rc.4.zip), verify it against `SHA256SUMS.txt`, and unpack it into a new directory.
 2. Run **`Habumi.exe`** from the top-level folder. The launcher prepares the native graphics environment.
 
 Use a new directory. Keep older installations and Android data separately.

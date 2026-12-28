@@ -1,9 +1,10 @@
 # Known issues
 
 This page describes known limits of the
-[0.3.0-rc.3 prerelease](https://github.com/Goribesh/Habumi/releases/tag/0.3.0-rc.3).
+[0.3.0-rc.4 prerelease](https://github.com/Goribesh/Habumi/releases/tag/0.3.0-rc.4).
 Historical observations are identified as such. Package checks are recorded in
-[the RC3 validation record](docs/RELEASE-READINESS-0.3.0-rc.3.md) and
+[the RC4 validation record](docs/RELEASE-READINESS-0.3.0-rc.4.md),
+[the RC3 validation record](docs/RELEASE-READINESS-0.3.0-rc.3.md), and
 [the development checkpoint](docs/DEVELOPMENT-STATUS.md).
 
 ## Hardware and boot
