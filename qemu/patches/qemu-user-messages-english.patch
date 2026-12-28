@@ -1,0 +1,345 @@
+diff --git a/target/arm/whpx/whpx-all.c b/target/arm/whpx/whpx-all.c
+--- a/target/arm/whpx/whpx-all.c
++++ b/target/arm/whpx/whpx-all.c
+@@ -552,13 +552,13 @@
+              * della sonda veniva ignorato. Prima questa riga faceva
+              * "continue" e il blocco restava senza numeri proprio quando i
+              * numeri servivano. */
+-            info_report("winq/whpx: vcpu %d: nessuna uscita da %lld s",
++            info_report("winq/whpx: vcpu %d: no exits for %lld s",
+                         i, (long long)((adesso - c->ultima_uscita_us)
+                                        / 1000000));
+         } else {
+-        info_report("winq/whpx: vcpu %d: %llu uscite in 10 s "
+-                    "(mmio %llu, cancel %llu, altre %llu), "
+-                    "dentro %lld ms, fuori %lld ms, %lld us/uscita dentro",
++        info_report("winq/whpx: vcpu %d: %llu exits in 10 s "
++                    "(mmio %llu, cancel %llu, other %llu), "
++                    "in hypervisor %lld ms, outside %lld ms, %lld us/exit in hypervisor",
+                     i, (unsigned long long)du, (unsigned long long)dm,
+                     (unsigned long long)dc, (unsigned long long)da,
+                     (long long)(dentro / 1000), (long long)(fuori / 1000),
+@@ -573,9 +573,9 @@
+                 uint64_t usr = ((uint64_t)wf_u.dwHighDateTime << 32)
+                                | wf_u.dwLowDateTime;
+ 
+-                info_report("winq/whpx: vcpu %d: cpu addebitata al thread "
+-                            "nell'intervallo: %llu ms kernel + %llu ms user, "
+-                            "contro %lld ms di parete dentro+fuori",
++                info_report("winq/whpx: vcpu %d: thread CPU time "
++                            "in interval: %llu ms kernel + %llu ms user, "
++                            "versus %lld ms wall time in hypervisor+outside",
+                             i,
+                             (unsigned long long)((ker - c->ker_100ns) / 10000),
+                             (unsigned long long)((usr - c->usr_100ns) / 10000),
+@@ -622,8 +622,8 @@
+                 c->pag[j].n &= ~(1ULL << 63);
+             }
+             if (viste) {
+-                info_report("winq/whpx: vcpu %d: pagine mmio nell'intervallo:%s"
+-                            "%s%llu oltre tabella", i, riga,
++                info_report("winq/whpx: vcpu %d: MMIO pages in interval:%s"
++                            "%s%llu outside table", i, riga,
+                             c->pag_oltre ? ", " : ", 0x",
+                             (unsigned long long)c->pag_oltre);
+             }
+@@ -665,8 +665,8 @@
+                 for (j = 0; j < WINQ_WHPX_PAGINE; j++) {
+                     c->pcs[j].n &= ~(1ULL << 63);
+                 }
+-                info_report("winq/whpx: vcpu %d: pc mmio "
+-                            "nell'intervallo (%llu):%s, %llu oltre tabella",
++                info_report("winq/whpx: vcpu %d: MMIO PCs "
++                            "in interval (%llu):%s, %llu outside table",
+                             i, (unsigned long long)(campioni + c->pcs_oltre),
+                             riga, (unsigned long long)c->pcs_oltre);
+             }
+@@ -709,8 +709,8 @@
+                 for (j = 0; j < WINQ_WHPX_PAGINE; j++) {
+                     c->sonda[j].n &= ~(1ULL << 63);
+                 }
+-                info_report("winq/whpx: vcpu %d: pc della sonda "
+-                            "(%llu dall'avvio):%s, %llu oltre tabella",
++                info_report("winq/whpx: vcpu %d: probe PCs "
++                            "(%llu since startup):%s, %llu outside table",
+                             i, (unsigned long long)
+                             (campioni + c->sonda_oltre),
+                             riga, (unsigned long long)c->sonda_oltre);
+@@ -1420,8 +1420,8 @@
+         !(getenv("WINQ_HV_SINTETICI") &&
+           getenv("WINQ_HV_SINTETICI")[0] == '0')) {
+         whpx->hyperv_enlightenments_required = true;
+-        info_report("winq/hv: feature sintetiche concesse alla partizione "
+-                    "(default; WINQ_HV_SINTETICI=0 per spegnerle)");
++        info_report("winq/hv: synthetic features granted to the partition "
++                    "(default; WINQ_HV_SINTETICI=0 to disable)");
+     }
+ 
+     if (whpx->hyperv_enlightenments_required) {
+diff --git a/hw/display/virtio-gpu-virgl.c b/hw/display/virtio-gpu-virgl.c
+--- a/hw/display/virtio-gpu-virgl.c
++++ b/hw/display/virtio-gpu-virgl.c
+@@ -179,8 +179,8 @@
+     }
+     if (!winq_spia_leggi) {
+         /* Si DICE, invece di stampare zeri che sembrerebbero una misura. */
+-        error_report("winq-tempo: shim assente in libvirglrenderer-1.dll, "
+-                     "diagnostica spenta");
++        error_report("winq-timing: shim missing from libvirglrenderer-1.dll; "
++                     "diagnostics disabled");
+         winq_spia_stato = -1;
+         return 0;
+     }
+@@ -1073,10 +1073,10 @@
+                 virgl_us = finestra_us > gl_us + sh_us + attesa_us
+                          ? finestra_us - gl_us - sh_us - attesa_us : 0;
+ 
+-                error_report("winq-tempo/s: submit=%llu cpu_qemu=%llu us "
+-                             "cpu_finestra=%llu us gl=%llu us(%llu) "
++                error_report("winq-timing/s: submit=%llu cpu_qemu=%llu us "
++                             "cpu_window=%llu us gl=%llu us(%llu) "
+                              "shader=%llu us(%llu) virgl=%llu us "
+-                             "gpu=%llu us(%llu) saltate=%llu assurde=%llu",
++                             "gpu=%llu us(%llu) skipped=%llu invalid=%llu",
+                              (unsigned long long)winq_submit,
+                              (unsigned long long)winq_cpu_us,
+                              (unsigned long long)finestra_us,
+@@ -1097,7 +1097,7 @@
+                  * prima riga, che sarebbe diventata illeggibile. Solo il
+                  * sottoinsieme principale: quello altri ha la sua riga qui
+                  * sotto (winq-attesa-altri/s), per lo stesso motivo. */
+-                error_report("winq-attesa/s: flush=%llu us(%llu) "
++                error_report("winq-wait/s: flush=%llu us(%llu) "
+                              "finish=%llu us(%llu) waitsync=%llu us(%llu)",
+                              (unsigned long long)fl_us,
+                              (unsigned long long)s.chiamate[WINQ_THREAD_PRINCIPALE][WINQ_SPIA_FLUSH],
+@@ -1117,7 +1117,7 @@
+                  * principale questo sottoinsieme non ha un "winq-tempo"
+                  * proprio (nessun submit/cpu/virgl/gpu ha senso per un
+                  * thread che non possiede la finestra). */
+-                error_report("winq-dentro-altri/s: gl=%llu us(%llu) "
++                error_report("winq-inside-others/s: gl=%llu us(%llu) "
+                              "shader=%llu us(%llu) flush=%llu us(%llu) "
+                              "finish=%llu us(%llu) waitsync=%llu us(%llu)",
+                              (unsigned long long)a_gl_us,
+@@ -1140,7 +1140,7 @@
+                  * per un thread che non possiede mai la finestra e' un
+                  * concetto diverso da "fuori" per il principale (vedi il
+                  * commento sull'enum WINQ_THREAD_* in winq-glspia-conta.h). */
+-                error_report("winq-fuori/s: gl=%llu us(%llu) "
++                error_report("winq-outside/s: gl=%llu us(%llu) "
+                              "shader=%llu us(%llu) flush=%llu us(%llu) "
+                              "finish=%llu us(%llu) waitsync=%llu us(%llu)",
+                              (unsigned long long)f_gl_us,
+@@ -1153,7 +1153,7 @@
+                              (unsigned long long)s.fuori_chiamate[WINQ_THREAD_PRINCIPALE][WINQ_SPIA_FINISH],
+                              (unsigned long long)f_ws_us,
+                              (unsigned long long)s.fuori_chiamate[WINQ_THREAD_PRINCIPALE][WINQ_SPIA_WAITSYNC]);
+-                error_report("winq-fuori-altri/s: gl=%llu us(%llu) "
++                error_report("winq-outside-others/s: gl=%llu us(%llu) "
+                              "shader=%llu us(%llu) flush=%llu us(%llu) "
+                              "finish=%llu us(%llu) waitsync=%llu us(%llu)",
+                              (unsigned long long)fa_gl_us,
+@@ -1172,8 +1172,8 @@
+                  * allora da ignorare (0x0000 non e' GL_NO_ERROR qui, e'
+                  * "non misurato"). Sempre stampata, stesso formato: piu'
+                  * facile da grep-are di una riga che cambia forma. */
+-                error_report("winq-sonda/s: eseguita=%llu inizio=0x%04llx "
+-                             "fine=0x%04llx",
++                error_report("winq-probe/s: executions=%llu start=0x%04llx "
++                             "end=0x%04llx",
+                              (unsigned long long)s.sonda_eseguita,
+                              (unsigned long long)s.sonda_errore_inizio,
+                              (unsigned long long)s.sonda_errore_fine);
+@@ -1203,8 +1203,8 @@
+                 if (thread_altri_buf[0] == '\0') {
+                     snprintf(thread_altri_buf, sizeof(thread_altri_buf), "-");
+                 }
+-                error_report("winq-thread/s: principale=%llu altri_visti=%llu "
+-                             "altri_id=%s altri_fuori_tabella=%llu",
++                error_report("winq-thread/s: main=%llu others_seen=%llu "
++                             "other_ids=%s others_outside_table=%llu",
+                              (unsigned long long)s.thread_principale,
+                              (unsigned long long)s.thread_altri_n,
+                              thread_altri_buf,
+@@ -1251,11 +1251,11 @@
+                      * decodifica. Sono due bersagli diversi con due cure
+                      * diverse, e il numero per deciderlo era gia' nella
+                      * struttura: mancava solo stamparlo. */
+-                    error_report("winq-ctx/s: richiesti=%llu veri=%llu "
+-                                 "saltati=%llu tempo=%llu us "
+-                                 "tempo_per_switch=%llu us "
++                    error_report("winq-ctx/s: requested=%llu actual=%llu "
++                                 "skipped=%llu time=%llu us "
++                                 "time_per_switch=%llu us "
+                                  "us_force0=%llu us_decode=%llu "
+-                                 "da_force0=%llu/%llu da_decode=%llu/%llu",
++                                 "from_force0=%llu/%llu from_decode=%llu/%llu",
+                                  (unsigned long long)ctx_richiesti_tot,
+                                  (unsigned long long)ctx_veri_tot,
+                                  (unsigned long long)(ctx_richiesti_tot - ctx_veri_tot),
+@@ -1276,7 +1276,7 @@
+                  * winq-cmd/s per il tipo 0x207. */
+                 {
+                     static const char *const winq_fase_nome[WINQ_FASE_N] = {
+-                        "force0", "iov", "submit", "dispatch", "coda"
++                        "force0", "iov", "submit", "dispatch", "tail"
+                     };
+                     char winq_fasi_buf[256];
+                     size_t winq_fasi_off = 0;
+@@ -1297,7 +1297,7 @@
+                         }
+                         winq_fasi_off += (size_t)n;
+                     }
+-                    error_report("winq-fasi/s (0x207): %sscartate=%lu",
++                    error_report("winq-phases/s (0x207): %sdropped=%lu",
+                                  winq_fasi_buf, winq_fase_scartate);
+                     for (winq_f = 0; winq_f < WINQ_FASE_N; winq_f++) {
+                         winq_fase_us[winq_f] = 0;
+@@ -1312,8 +1312,8 @@
+                  * anche in winq-cmd/s. La somma dei due deve dare il termine
+                  * "fence" di winq-gpu/s: se non lo da', uno dei due
+                  * cronometri e' nel posto sbagliato. */
+-                error_report("winq-poll/s: giri=%llu poll=%llu us "
+-                             "cmdq_annidata=%llu us",
++                error_report("winq-poll/s: iterations=%llu poll=%llu us "
++                             "nested_cmdq=%llu us",
+                              (unsigned long long)winq_poll_n,
+                              (unsigned long long)winq_poll_us,
+                              (unsigned long long)winq_poll_cmdq_us);
+@@ -1513,8 +1513,8 @@
+         winq_res_inizio = ora;
+     } else if (ora - winq_res_inizio >= 1000000) {
+         error_report("winq-res/s: attach=%lu create=%lu unref=%lu "
+-                     "distinti=%lu nuovi=%lu cumulativi=%lu id_max=%lu "
+-                     "fuori_scala=%lu",
++                     "distinct=%lu new=%lu cumulative=%lu id_max=%lu "
++                     "out_of_range=%lu",
+                      winq_res_attach, winq_res_create, winq_res_unref,
+                      winq_res_distinti, winq_res_nuovi, winq_res_cumulativi,
+                      winq_res_id_max, winq_res_fuori_scala);
+@@ -2149,8 +2149,8 @@
+         return;
+     }
+     if (++*n == 1) {
+-        error_report("winq-fence: ramo %s attivo, thread %lu "
+-                     "(principale: %lu)",
++        error_report("winq-fence: %s branch active, thread %lu "
++                     "(main: %lu)",
+                      ramo, (unsigned long)qemu_get_thread_id(),
+                      winq_thread_principale);
+     }
+diff --git a/hw/audio/virtio-snd.c b/hw/audio/virtio-snd.c
+--- a/hw/audio/virtio-snd.c
++++ b/hw/audio/virtio-snd.c
+@@ -487,8 +487,8 @@
+          * ritmo sbagliato e il throughput cala della stessa proporzione --
+          * 16000 invece di 48000 fa esattamente il terzo che si misura. Questa
+          * riga e' l'unico modo di sapere quale rate viene usato per davvero. */
+-        error_report("winq-snd: PREPARE stream %u: %d Hz, %d canali, "
+-                     "period=%u byte, buffer=%u byte",
++        error_report("winq-snd: PREPARE stream %u: %d Hz, %d channels, "
++                     "period=%u bytes, buffer=%u bytes",
+                      stream_id, as.freq, as.nchannels,
+                      le32_to_cpu(params->period_bytes),
+                      le32_to_cpu(params->buffer_bytes));
+@@ -751,7 +751,7 @@
+         /* La RISPOSTA, non solo la domanda: senza questa riga si vede il guest
+          * che chiede PREPARE e non si sa se il dispositivo abbia accettato. */
+         uint32_t r = le32_to_cpu(cmd->resp.code);
+-        error_report("winq-snd: comando %"PRIu32" -> risposta %"PRIu32" (%s)",
++        error_report("winq-snd: command %"PRIu32" -> response %"PRIu32" (%s)",
+                      code, r,
+                      r == VIRTIO_SND_S_OK ? "OK" :
+                      r == VIRTIO_SND_S_BAD_MSG ? "BAD_MSG" :
+@@ -903,7 +903,7 @@
+     trace_virtio_snd_handle_tx_xfer();
+     if (winq_snd_diag()) {
+         static unsigned long kick;
+-        error_report("winq-snd: il guest ha bussato sulla coda TX (#%lu)", ++kick);
++        error_report("winq-snd: guest kicked the TX queue (#%lu)", ++kick);
+     }
+ 
+     for (;;) {
+@@ -1221,7 +1221,7 @@
+         if (!winq_inizio) {
+             winq_inizio = winq_t0;
+         } else if (winq_t0 - winq_inizio >= 1000000) {
+-            error_report("winq-notify/s: buffer_resi=%lu costo_medio=%lu us",
++            error_report("winq-notify/s: returned_buffers=%lu average_cost=%lu us",
+                          winq_resi, winq_costo / winq_resi);
+             winq_inizio = winq_t0;
+             winq_resi = winq_costo = 0;
+@@ -1315,13 +1315,13 @@
+              * niente e il difetto e' nel driver. E' l'unico bivio rimasto. */
+             VirtQueue *vq_tx = stream->s->queues[VIRTIO_SND_VQ_TX];
+ 
+-            error_report("winq-snd/s: out_cb=%lu byte=%lu (%lu%% dei 192000 "
+-                         "che servono) write_zero=%lu available_medio=%lu "
+-                         "coda_qemu=%s virtqueue=%s",
++            error_report("winq-snd/s: out_cb=%lu bytes=%lu (%lu%% of the required 192000 "
++                         "bytes) write_zero=%lu average_available=%lu "
++                         "qemu_queue=%s virtqueue=%s",
+                          chiamate, byte_scritti, byte_scritti * 100 / 192000,
+                          zeri, chiamate ? disponibile_tot / chiamate : 0,
+-                         QSIMPLEQ_EMPTY(&stream->queue) ? "vuota" : "PIENA",
+-                         virtio_queue_empty(vq_tx) ? "vuota" : "PIENA");
++                         QSIMPLEQ_EMPTY(&stream->queue) ? "empty" : "NONEMPTY",
++                         virtio_queue_empty(vq_tx) ? "empty" : "NONEMPTY");
+             inizio = ora;
+             chiamate = byte_scritti = zeri = disponibile_tot = 0;
+         }
+@@ -1344,8 +1344,8 @@
+         if (!virtio_queue_empty(vq_tx)) {
+             if (winq_snd_diag()) {
+                 static unsigned long soccorsi;
+-                error_report("winq-snd: SOCCORSO #%lu: la virtqueue ha dati "
+-                             "ma nessuna bussata e' arrivata -- raccolgo",
++                error_report("winq-snd: RECOVERY #%lu: virtqueue contains data "
++                             "but no kick arrived -- collecting",
+                              ++soccorsi);
+             }
+             virtio_snd_handle_tx_xfer(VIRTIO_DEVICE(stream->s), vq_tx);
+diff --git a/audio/audio-mixeng-be.c b/audio/audio-mixeng-be.c
+--- a/audio/audio-mixeng-be.c
++++ b/audio/audio-mixeng-be.c
+@@ -98,7 +98,7 @@
+ 
+     if (!fatto) {
+         fatto = true;
+-        error_report("winq-ev: origine mono=%" PRId64 " unix_ms=%" PRId64,
++        error_report("winq-ev: origin mono=%" PRId64 " unix_ms=%" PRId64,
+                      g_get_monotonic_time(), g_get_real_time() / 1000);
+     }
+ }
+@@ -697,8 +697,8 @@
+         if (!winq_inizio) {
+             winq_inizio = winq_t0;
+         } else if (winq_t0 - winq_inizio >= 1000000) {
+-            error_report("winq-timer/s: giri=%lu costo_medio=%lu us "
+-                         "(armato a 2500 us)",
++            error_report("winq-timer/s: iterations=%lu average_cost=%lu us "
++                         "(armed at 2500 us)",
+                          winq_n, winq_costo / winq_n);
+             winq_inizio = winq_t0;
+             winq_n = winq_costo = 0;
+@@ -1041,7 +1041,7 @@
+             if (winq_precedente &&
+                 (winq_gap > winq_ev_soglia_us() || winq_prosciugato)) {
+                 error_report("winq-ev: snd-host mono=%" PRId64 " gap=%" PRId64
+-                             " libero=%zu", winq_ora, winq_gap, winq_libero);
++                             " free=%zu", winq_ora, winq_gap, winq_libero);
+             }
+             winq_precedente = winq_ora;
+         }
+@@ -1150,8 +1150,8 @@
+             if (!winq_inizio) {
+                 winq_inizio = winq_ora;
+             } else if (winq_ora - winq_inizio >= 1000000) {
+-                error_report("winq-mix/s: battiti=%lu free_medio=%lu "
+-                             "live_medio=%lu played=%lu (%lu%% di 48000)",
++                error_report("winq-mix/s: ticks=%lu average_free=%lu "
++                             "average_live=%lu played=%lu (%lu%% of 48000)",
+                              winq_giri, winq_free / winq_giri,
+                              winq_live / winq_giri, winq_played,
+                              winq_played * 100 / 48000);

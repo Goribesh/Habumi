@@ -1,0 +1,40 @@
+--- a/target/arm/whpx/whpx-all.c
++++ b/target/arm/whpx/whpx-all.c
+@@ -417,9 +417,9 @@
+  *     "nessuna uscita da N s" riporta un fatto, non un verdetto. Il segnale
+  *     e' il CAMBIO: una vCPU che usciva e ammutolisce per sempre.
+  *
+- * Si spegne con WINQ_WHPX_STAT=0. Acceso di default, perche' una decina di
+- * righe ogni dieci secondi non allaga niente e il registro che i segnalanti
+- * mandano gia' oggi diventa cosi' la misura stessa. */
++ * Si attiva con WINQ_WHPX_STAT=1. Spento di default: il funzionamento normale
++ * evita raccolta dei contatori, campionamento dei PC e cancel diagnostici.
++ * Per investigare un avvio lento si abilita prima di avviare Habumi. */
+ #define WINQ_WHPX_VCPU_MAX 64
+ #define WINQ_WHPX_PAGINE   12
+ struct winq_whpx_conta {
+@@ -467,6 +467,7 @@
+     uint64_t sonda_oltre;
+ };
+ static struct winq_whpx_conta winq_whpx_conta[WINQ_WHPX_VCPU_MAX];
++/* winq_whpx_opt_in: nessuna sonda o lavoro di statistica nel percorso normale. */
+ static int winq_whpx_acceso = -1;
+ 
+ static void winq_whpx_pagina(struct winq_whpx_conta *c, uint64_t gpa)
+@@ -769,14 +770,14 @@
+     if (winq_whpx_acceso < 0) {
+         const char *winq_v = getenv("WINQ_WHPX_STAT");
+ 
+-        winq_whpx_acceso = !(winq_v && winq_v[0] == '0');
++        winq_whpx_acceso = winq_v && !strcmp(winq_v, "1");
+         /* Una volta sola: questo punto gira con la BQL tenuta (l'assert qui
+          * sopra), quindi due vCPU non possono passarci insieme. */
+         if (winq_whpx_acceso > 0) {
+             g_thread_new("winq-whpx-stat", winq_whpx_filo_stat, NULL);
+         }
+     }
+-    if (winq_c) {
++    if (winq_whpx_acceso > 0 && winq_c) {
+         winq_c->attiva = true;
+         winq_c->ultima_uscita_us = g_get_monotonic_time();
+         if (!winq_c->filo) {
