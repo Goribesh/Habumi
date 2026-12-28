@@ -1,6 +1,6 @@
 {
   "title": "Runtime DLL provenance inventory",
-  "scope": "DLLs in Habumi-Native-Vulkan/runtime/bin release profile, cross-checked against candidate runtime/bin and installed MSYS2 CLANGARM64 binaries",
+  "scope": "DLLs in Habumi 0.3.0-rc.4 runtime/bin (built with --disable-jack), cross-checked by SHA-256 against installed MSYS2 CLANGARM64 binaries and pinned non-MSYS2 inputs",
   "completeAudit": false,
   "limitations": [
     "Only exact SHA-256 matches to installed MSYS2 binaries are attributed as verified MSYS2 release binaries. Candidate package metadata is separately identified when hashes differ.",
@@ -8,7 +8,8 @@
     "Every DLL has license text references. Missing local package texts were supplemented with standard licenses or identified upstream texts; copyright and full dependency source auditing remain incomplete.",
     "Native renderer hash is the isolated release build, intentionally different from the development profile.",
     "Generic GPL in the gmp package metadata has no version; GPL-2.0 and GPL-3.0 standard texts are included as references without mapping one to a specific file or binary component.",
-    "The lz4 package metadata covers both BSD and GPL material; the upstream v1.10.0 lib/LICENSE is the BSD-2-Clause text for lib/ sources, while the repository distinguishes non-library tools separately."
+    "The lz4 package metadata covers both BSD and GPL material; the upstream v1.10.0 lib/LICENSE is the BSD-2-Clause text for lib/ sources, while the repository distinguishes non-library tools separately.",
+    "Starting with 0.3.0-rc.4, QEMU is built with --disable-jack, removing libjack.dll, libdb-6.2.dll (AGPL-3.0-or-later), libsystre-0.dll and libtre-5.dll from the runtime closure."
   ],
   "dlls": [
     {
@@ -408,28 +409,6 @@
       },
       "licenseFiles": [
         "MSYS2/mingw-w64-clang-aarch64-dav1d/dav1d/COPYING"
-      ],
-      "status": "VERIFIED - identical to installed MSYS2 binary"
-    },
-    {
-      "filename": "libdb-6.2.dll",
-      "sha256": "9d7a71ff8bed33d1d792ed71fe962deb860d504466f925cd6bcbe8da19e54981",
-      "package": "mingw-w64-clang-aarch64-db",
-      "version": "6.2.32-1",
-      "declaredLicense": "spdx:AGPL-3.0-or-later",
-      "candidateMsys2": {
-        "package": "mingw-w64-clang-aarch64-db",
-        "version": "6.2.32-1",
-        "declaredLicense": "spdx:AGPL-3.0-or-later"
-      },
-      "matchingBinary": {
-        "profileHash": "9d7a71ff8bed33d1d792ed71fe962deb860d504466f925cd6bcbe8da19e54981",
-        "profileMatches": true,
-        "msys2Hash": "9d7a71ff8bed33d1d792ed71fe962deb860d504466f925cd6bcbe8da19e54981",
-        "msys2Matches": true
-      },
-      "licenseFiles": [
-        "MSYS2/mingw-w64-clang-aarch64-db/db/LICENSE"
       ],
       "status": "VERIFIED - identical to installed MSYS2 binary"
     },
@@ -1058,28 +1037,6 @@
         "MSYS2/mingw-w64-clang-aarch64-gettext-runtime/gettext-runtime/intl/COPYING.LIB",
         "MSYS2/mingw-w64-clang-aarch64-gettext-runtime/gettext-runtime/libasprintf/COPYING",
         "MSYS2/mingw-w64-clang-aarch64-gettext-runtime/gettext-runtime/libasprintf/COPYING.LIB"
-      ],
-      "status": "VERIFIED - identical to installed MSYS2 binary"
-    },
-    {
-      "filename": "libjack.dll",
-      "sha256": "ca85fe006b38149ebfefdff940ed7efeb17191b15a10b45134a8b0f512398bb3",
-      "package": "mingw-w64-clang-aarch64-jack2",
-      "version": "1.9.22-4",
-      "declaredLicense": "spdx:GPL-2.0-or-later AND LGPL-2.1-or-later",
-      "candidateMsys2": {
-        "package": "mingw-w64-clang-aarch64-jack2",
-        "version": "1.9.22-4",
-        "declaredLicense": "spdx:GPL-2.0-or-later AND LGPL-2.1-or-later"
-      },
-      "matchingBinary": {
-        "profileHash": "ca85fe006b38149ebfefdff940ed7efeb17191b15a10b45134a8b0f512398bb3",
-        "profileMatches": true,
-        "msys2Hash": "ca85fe006b38149ebfefdff940ed7efeb17191b15a10b45134a8b0f512398bb3",
-        "msys2Matches": true
-      },
-      "licenseFiles": [
-        "MSYS2/mingw-w64-clang-aarch64-jack2/jack2/COPYING"
       ],
       "status": "VERIFIED - identical to installed MSYS2 binary"
     },
@@ -1975,28 +1932,6 @@
       "status": "VERIFIED - identical to installed MSYS2 binary"
     },
     {
-      "filename": "libsystre-0.dll",
-      "sha256": "9d5f0638f7f8e12613250a426d2e48f24ac4fd5ba5b076be5bd0db111a499926",
-      "package": "mingw-w64-clang-aarch64-libsystre",
-      "version": "1.0.2-2",
-      "declaredLicense": "spdx:BSD-2-Clause",
-      "candidateMsys2": {
-        "package": "mingw-w64-clang-aarch64-libsystre",
-        "version": "1.0.2-2",
-        "declaredLicense": "spdx:BSD-2-Clause"
-      },
-      "matchingBinary": {
-        "profileHash": "9d5f0638f7f8e12613250a426d2e48f24ac4fd5ba5b076be5bd0db111a499926",
-        "profileMatches": true,
-        "msys2Hash": "9d5f0638f7f8e12613250a426d2e48f24ac4fd5ba5b076be5bd0db111a499926",
-        "msys2Matches": true
-      },
-      "licenseFiles": [
-        "MSYS2/mingw-w64-clang-aarch64-libsystre/libsystre/LICENSE"
-      ],
-      "status": "VERIFIED - identical to installed MSYS2 binary"
-    },
-    {
       "filename": "libtasn1-6.dll",
       "sha256": "cd99952aaa9000b8131dc6456a16d365490fba42bc1cf5012aeb7d235fdfc9dc",
       "package": "mingw-w64-clang-aarch64-libtasn1",
@@ -2060,28 +1995,6 @@
       },
       "licenseFiles": [
         "MSYS2/mingw-w64-clang-aarch64-libtiff/libtiff/LICENSE.md"
-      ],
-      "status": "VERIFIED - identical to installed MSYS2 binary"
-    },
-    {
-      "filename": "libtre-5.dll",
-      "sha256": "3378161dad009857430e0c9167714ef78ee42e91dc24b8a999b52a39b9a9dc24",
-      "package": "mingw-w64-clang-aarch64-libtre",
-      "version": "0.9.0-2",
-      "declaredLicense": "BSD",
-      "candidateMsys2": {
-        "package": "mingw-w64-clang-aarch64-libtre",
-        "version": "0.9.0-2",
-        "declaredLicense": "BSD"
-      },
-      "matchingBinary": {
-        "profileHash": "3378161dad009857430e0c9167714ef78ee42e91dc24b8a999b52a39b9a9dc24",
-        "profileMatches": true,
-        "msys2Hash": "3378161dad009857430e0c9167714ef78ee42e91dc24b8a999b52a39b9a9dc24",
-        "msys2Matches": true
-      },
-      "licenseFiles": [
-        "MSYS2/mingw-w64-clang-aarch64-libtre/libtre/LICENSE"
       ],
       "status": "VERIFIED - identical to installed MSYS2 binary"
     },

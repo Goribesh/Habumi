@@ -47,16 +47,17 @@ multi-vCPU reliability remains unresolved there. Reports from more Snapdragon
 generations, Windows builds and GPU drivers would extend that coverage.
 
 **Finish the license and copyright audit of the runtime DLLs.**
-All 108 packaged DLLs are inventoried in
+All 104 packaged DLLs in `0.3.0-rc.4` are inventoried in
 `app/release/LICENSES/RUNTIME-INVENTORY.json` and summarized by package/license
-in `app/release/LICENSES/THIRD-PARTY-SUMMARY.md`, with all 102 distinct license
-references present on disk (104 exact MSYS2 matches, 2 Android SDK
-Platform-Tools `37.0.0-14910828`, `libvirglrenderer-1.dll` from the pinned
-native renderer build, and `opengl32.dll` from `mmozeiko/build-mesa26.2.4`).
-Upstream clarifications for `gmp` 6.3.0 (`LGPL-3.0-or-later OR
-GPL-2.0-or-later` for `libgmp`) and `lz4` 1.10.0 (`BSD-2-Clause` for `lib/`)
-are recorded. Remaining: review `libdb-6.2.dll` (`AGPL-3.0-or-later`, pulled in
-via `jack2`) for runtime need/GPLv2 compatibility, and complete per-component
+in `app/release/LICENSES/THIRD-PARTY-SUMMARY.md`, with all 98 distinct license
+references present on disk (100 exact MSYS2 matches across 79 packages, 2
+Android SDK Platform-Tools `37.0.0-14910828`, `libvirglrenderer-1.dll` from the
+pinned native renderer build, and `opengl32.dll` from
+`mmozeiko/build-mesa26.2.4`). Upstream clarifications for `gmp` 6.3.0
+(`LGPL-3.0-or-later OR GPL-2.0-or-later` for `libgmp`) and `lz4` 1.10.0
+(`BSD-2-Clause` for `lib/`) are recorded. Disabling JACK removed
+`libdb-6.2.dll` (`AGPL-3.0-or-later`), `libjack.dll`, `libsystre-0.dll`, and
+`libtre-5.dll` (zero AGPL DLLs remain). Remaining: complete per-component
 copyright and corresponding-source archiving.
 
 **Repeat host standby and hibernation checks.**

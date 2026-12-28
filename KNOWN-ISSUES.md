@@ -157,11 +157,12 @@ execution under some policies. RC3 includes a manual staged updater with
 rollback in `More > Updates`, but there are no automatic background checks or
 signed releases yet.
 
-**The complete copyright and dependency-source audit is unfinished.** All 108
-runtime DLLs are inventoried in `app/release/LICENSES/RUNTIME-INVENTORY.json`
-with all 102 distinct license references present on disk, but per-file
-copyright and full dependency-source review remain open (including `gmp` GPL
-version mapping and `lz4` library-vs-tool scope). See
+**The complete copyright and dependency-source audit is unfinished.** All 104
+runtime DLLs in the `0.3.0-rc.4` candidate are inventoried in
+`app/release/LICENSES/RUNTIME-INVENTORY.json` with all 98 distinct license
+references present on disk (zero AGPL-3.0 DLLs remain after disabling JACK),
+but per-file copyright and full dependency-source review remain open (see
+upstream `gmp` and `lz4` clarifications in `THIRD-PARTY-SUMMARY.md`). See
 `app/release/LICENSES/DLL-MSYS2-NOTE.txt` and [NOTICE.md](NOTICE.md).
 
 **The first run depends on Waydroid's image servers.** Android system and vendor

@@ -60,10 +60,11 @@ destroyed.
 
 ## Runtime libraries in `runtime/bin`
 
-The 108 DLLs shipped in `runtime/bin` are inventoried in
+The 104 DLLs shipped in `runtime/bin` (from `0.3.0-rc.4`) are inventoried in
 `app/release/LICENSES/RUNTIME-INVENTORY.json`:
 
-- **104 DLLs** match installed MSYS2 CLANGARM64 packages by exact SHA-256.
+- **100 DLLs** match installed MSYS2 CLANGARM64 packages by exact SHA-256
+  (79 packages).
 - **2 DLLs** (`AdbWinApi.dll`, `AdbWinUsbApi.dll`) match Android SDK
   Platform-Tools `37.0.0-14910828` by exact SHA-256 (see below).
 - **1 DLL** (`libvirglrenderer-1.dll`) is the isolated pinned-source native
@@ -71,15 +72,19 @@ The 108 DLLs shipped in `runtime/bin` are inventoried in
 - **1 DLL** (`opengl32.dll`) is attributed to `mmozeiko/build-mesa26.2.4`
   (`MESA-NOTE.txt`).
 
-All 102 distinct license text files referenced by the inventory are present in
+All 98 distinct license text files referenced by the inventory are present in
 `app/release/LICENSES/`.
+
+Starting with `0.3.0-rc.4`, QEMU is built with `--disable-jack`, removing the
+unused `libjack.dll` import and its transitive dependencies `libdb-6.2.dll`
+(`AGPL-3.0-or-later`), `libsystre-0.dll`, and `libtre-5.dll`. Zero AGPL DLLs
+remain in `runtime/bin`.
 
 **Remaining audit gap, not hidden:** full per-component copyright and
 dependency-source archiving is still incomplete (`completeAudit: false`).
 See the generated table in `app/release/LICENSES/THIRD-PARTY-SUMMARY.md` (which
 also records upstream `gmp` 6.3.0 `LGPL-3.0-or-later OR GPL-2.0-or-later` and
-`lz4` 1.10.0 `lib/` `BSD-2-Clause` clarifications, and flags
-`libdb-6.2.dll` / `AGPL-3.0-or-later` pulled in via `jack2` for review).
+`lz4` 1.10.0 `lib/` `BSD-2-Clause` clarifications).
 Additional details are in `app/release/LICENSES/DLL-MSYS2-NOTE.txt` and
 `RUNTIME-INVENTORY.json`.
 

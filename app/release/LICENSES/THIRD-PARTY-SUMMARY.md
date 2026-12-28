@@ -1,14 +1,14 @@
-# Third-party runtime DLL summary (108 DLLs)
+# Third-party runtime DLL summary (104 DLLs)
 
 Generated from `RUNTIME-INVENTORY.json` and installed MSYS2 CLANGARM64 `pacman -Qi` metadata.
-All **108/108** DLLs are mapped and all **102/102** distinct referenced license files exist under `app/release/LICENSES/`.
+All **104/104** DLLs are mapped and all **98/98** distinct referenced license files exist under `app/release/LICENSES/`.
 Per-file copyright-holder harvesting and full MSYS2 corresponding-source archiving remain open (`completeAudit: false` in `RUNTIME-INVENTORY.json`).
 
 ## Key license clarifications
 
+- **AGPL-3.0 removed in `0.3.0-rc.4`:** building QEMU with `--disable-jack` (`qemu/scripts/build-qemu.sh`) removed the unused `libjack.dll` import and its transitive dependencies `libdb-6.2.dll` (`spdx:AGPL-3.0-or-later`), `libsystre-0.dll`, and `libtre-5.dll`. Zero AGPL-licensed DLLs remain in `runtime/bin`.
 - **`mingw-w64-clang-aarch64-gmp` (`6.3.0-2`, `libgmp-10.dll`):** MSYS2 metadata states `LGPL3  GPL` without a GPL version. Upstream GMP 6.3.0 (`https://gmplib.org/`) dual-licenses `libgmp` under **`LGPL-3.0-or-later OR GPL-2.0-or-later`** (recipient choice; `COPYING.LESSERv3` / `COPYINGv2`), while demo/test programs in the source tarball use GPL-3.0 (`COPYING`).
 - **`mingw-w64-clang-aarch64-lz4` (`1.10.0-1`, `liblz4.dll`):** MSYS2 metadata states `BSD  GPL2`. Upstream LZ4 1.10.0 licenses `lib/` (`liblz4.dll`) under **`BSD-2-Clause`** (`lib/LICENSE`, bundled as `MSYS2/mingw-w64-clang-aarch64-lz4/upstream-v1.10.0-lib-LICENSE`), while `programs/` CLI tools (not redistributed here) are GPL-2.0-or-later.
-- **`mingw-w64-clang-aarch64-db` (`6.2.32-1`, `libdb-6.2.dll`):** MSYS2 metadata declares **`spdx:AGPL-3.0-or-later`** (Oracle Berkeley DB 6.x). In RC3, `habumi-qemu.exe` statically imports `libjack.dll`, which imports `libdb-6.2.dll`. Adding `--disable-jack` in `qemu/scripts/build-qemu.sh` (verified in isolated build `Qemu-NoJack-20261228`, `Audio drivers: dsound sdl`) removes `libjack.dll`, `libdb-6.2.dll`, `libsystre-0.dll` and `libtre-5.dll` from the runtime closure for future packages.
 
 ## Non-MSYS2 DLLs (4 DLLs / 3 sources)
 
@@ -18,15 +18,9 @@ Per-file copyright-holder harvesting and full MSYS2 corresponding-source archivi
 | `Habumi native renderer / pinned upstream e80354b8` | `1.3.0 + native WSI patches` | `libvirglrenderer-1.dll` | MIT | REBUILT - isolated pinned-source release build | `VIRGLRENDERER-COPYING.txt` |
 | `mmozeiko/build-mesa26.2.4` | `26.2.4` | `opengl32.dll` | See notice | MAINTAINER-VERIFIED - release-profile Mesa attribution provided | `MESA-NOTE.txt` |
 
-## MSYS2 CLANGARM64 DLLs (104 DLLs / 83 packages)
+## MSYS2 CLANGARM64 DLLs (100 DLLs / 79 packages)
 
-### Copyleft (AGPL) (1 packages, 1 DLLs)
-
-| Package | Version | DLL(s) | MSYS2 license | Upstream URL | License file(s) |
-| --- | --- | --- | --- | --- | --- |
-| `mingw-w64-clang-aarch64-db` | `6.2.32-1` | `libdb-6.2.dll` | `spdx:AGPL-3.0-or-later` | https://www.oracle.com/technetwork/database/database-technologies/berkeleydb/overview/index.html | `MSYS2/mingw-w64-clang-aarch64-db/db/LICENSE` |
-
-### Copyleft (GPL / dual) (19 packages, 20 DLLs)
+### Copyleft (GPL / dual) (18 packages, 19 DLLs)
 
 | Package | Version | DLL(s) | MSYS2 license | Upstream URL | License file(s) |
 | --- | --- | --- | --- | --- | --- |
@@ -35,7 +29,6 @@ Per-file copyright-holder harvesting and full MSYS2 corresponding-source archivi
 | `mingw-w64-clang-aarch64-gettext-runtime` | `1.0-1` | `libintl-8.dll` | `spdx:GPL-3.0-or-later AND LGPL-2.1-or-later` | https://www.gnu.org/software/gettext/ | `MSYS2/mingw-w64-clang-aarch64-gettext-runtime/gettext-runtime/COPYING`, `MSYS2/mingw-w64-clang-aarch64-gettext-runtime/gettext-runtime/intl/COPYING.LIB`, `MSYS2/mingw-w64-clang-aarch64-gettext-runtime/gettext-runtime/libasprintf/COPYING`, `MSYS2/mingw-w64-clang-aarch64-gettext-runtime/gettext-runtime/libasprintf/COPYING.LIB` |
 | `mingw-w64-clang-aarch64-gmp` | `6.3.0-2` | `libgmp-10.dll` | `LGPL3  GPL` | https://gmplib.org/ | `MSYS2/common/GPL-2.0.txt`, `MSYS2/common/GPL-3.0.txt`, `MSYS2/common/LGPL-3.0.txt` |
 | `mingw-w64-clang-aarch64-gnutls` | `3.8.13-3` | `libgnutls-30.dll` | `spdx:GPL-3.0-or-later  spdx:LGPL-2.1-or-later` | https://www.gnutls.org/ | `MSYS2/common/GPL-3.0.txt`, `MSYS2/common/LGPL-2.1.txt` |
-| `mingw-w64-clang-aarch64-jack2` | `1.9.22-4` | `libjack.dll` | `spdx:GPL-2.0-or-later AND LGPL-2.1-or-later` | https://jackaudio.org/ | `MSYS2/mingw-w64-clang-aarch64-jack2/jack2/COPYING` |
 | `mingw-w64-clang-aarch64-jbigkit` | `2.1-5` | `libjbig-0.dll` | `spdx:GPL-2.0` | https://www.cl.cam.ac.uk/~mgk25/jbigkit/ | `MSYS2/mingw-w64-clang-aarch64-jbigkit/jbigkit/COPYING` |
 | `mingw-w64-clang-aarch64-lcms2` | `2.19.1-1` | `liblcms2-2.dll` | `spdx:MIT AND GPL-3.0-or-later` | https://www.littlecms.com/color-engine/ | `MSYS2/mingw-w64-clang-aarch64-lcms2/lcms2/LICENSE` |
 | `mingw-w64-clang-aarch64-libiconv` | `1.19-1` | `libiconv-2.dll` | `spdx:LGPL-2.1-or-later  documentation:spdx:GPL-3.0-or-later` | https://www.gnu.org/software/libiconv/ | `MSYS2/mingw-w64-clang-aarch64-libiconv/libiconv/COPYING`, `MSYS2/mingw-w64-clang-aarch64-libiconv/libiconv/COPYING.LIB`, `MSYS2/mingw-w64-clang-aarch64-libiconv/libiconv/libcharset/COPYING.LIB` |
@@ -84,7 +77,7 @@ Per-file copyright-holder harvesting and full MSYS2 corresponding-source archivi
 | `mingw-w64-clang-aarch64-libpng` | `1.6.58-1` | `libpng16-16.dll` | `custom` | http://www.libpng.org/pub/png/libpng.html | `MSYS2/mingw-w64-clang-aarch64-libpng/libpng/LICENSE` |
 | `mingw-w64-clang-aarch64-orc` | `0.4.42-1` | `liborc-0.4-0.dll` | `custom` | https://gstreamer.freedesktop.org/projects/orc.html | `MSYS2/mingw-w64-clang-aarch64-orc/orc/COPYING` |
 
-### Permissive (39 packages, 47 DLLs)
+### Permissive (37 packages, 45 DLLs)
 
 | Package | Version | DLL(s) | MSYS2 license | Upstream URL | License file(s) |
 | --- | --- | --- | --- | --- | --- |
@@ -108,9 +101,7 @@ Per-file copyright-holder harvesting and full MSYS2 corresponding-source archivi
 | `mingw-w64-clang-aarch64-libpsl` | `0.21.5-3` | `libpsl-5.dll` | `spdx:MIT` | https://rockdaboot.github.io/libpsl/ | `MSYS2/mingw-w64-clang-aarch64-libpsl/libpsl/COPYING` |
 | `mingw-w64-clang-aarch64-libslirp` | `4.9.3-1` | `libslirp-0.dll` | `spdx:BSD-3-Clause` | https://gitlab.freedesktop.org/slirp/libslirp | `MSYS2/mingw-w64-clang-aarch64-libslirp/libslirp/COPYRIGHT` |
 | `mingw-w64-clang-aarch64-libssh2` | `1.11.1-2` | `libssh2-1.dll` | `spdx:BSD-3-Clause` | https://libssh2.org/ | `MSYS2/mingw-w64-clang-aarch64-libssh2/libssh2/LICENSE` |
-| `mingw-w64-clang-aarch64-libsystre` | `1.0.2-2` | `libsystre-0.dll` | `spdx:BSD-2-Clause` | https://github.com/msys2/MINGW-packages/tree/master/mingw-w64-libsystre | `MSYS2/mingw-w64-clang-aarch64-libsystre/libsystre/LICENSE` |
 | `mingw-w64-clang-aarch64-libtiff` | `4.7.2-1` | `libtiff-6.dll` | `spdx:MIT` | https://libtiff.gitlab.io/libtiff/ | `MSYS2/mingw-w64-clang-aarch64-libtiff/libtiff/LICENSE.md` |
-| `mingw-w64-clang-aarch64-libtre` | `0.9.0-2` | `libtre-5.dll` | `BSD` | https://github.com/laurikari/tre | `MSYS2/mingw-w64-clang-aarch64-libtre/libtre/LICENSE` |
 | `mingw-w64-clang-aarch64-libwebp` | `1.6.0-1` | `libsharpyuv-0.dll`, `libwebp-7.dll`, `libwebpdemux-2.dll` | `spdx:BSD-3-Clause` | https://developers.google.com/speed/webp/ | `MSYS2/mingw-w64-clang-aarch64-libwebp/libwebp/COPYING` |
 | `mingw-w64-clang-aarch64-libwinpthread` | `14.0.0.r220.gd999af622-1` | `libwinpthread-1.dll` | `spdx:MIT AND BSD-3-Clause-Clear` | https://www.mingw-w64.org/ | `MSYS2/mingw-w64-clang-aarch64-libwinpthread/libwinpthread/COPYING` |
 | `mingw-w64-clang-aarch64-libyuv` | `1924.r2921.644251f25-1` | `libyuv.dll` | `spdx:BSD-3-Clause` | https://chromium.googlesource.com/libyuv/libyuv | `MSYS2/mingw-w64-clang-aarch64-libyuv/libyuv/LICENSE` |

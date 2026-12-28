@@ -1,4 +1,4 @@
-Habumi 0.3.0-rc.3 prerelease
+Habumi 0.3.0-rc.4 prerelease
 ===========================
 
 STATUS: experimental prerelease; not a stable release

@@ -1,11 +1,11 @@
 Note on the third-party DLLs in runtime\bin
 ============================================
 
-The RC3 runtime package redistributes 108 DLL files in runtime\bin. All 108
-are recorded in RUNTIME-INVENTORY.json in this folder:
+The 0.3.0-rc.4 runtime package redistributes 104 DLL files in runtime\bin.
+All 104 are recorded in RUNTIME-INVENTORY.json in this folder:
 
-  - 104 DLLs: verified exact SHA-256 match against installed MSYS2
-    CLANGARM64 packages.
+  - 100 DLLs: verified exact SHA-256 match against installed MSYS2
+    CLANGARM64 packages (79 packages).
   - 2 DLLs (AdbWinApi.dll, AdbWinUsbApi.dll): verified exact SHA-256 match
     against Android SDK Platform-Tools 37.0.0-14910828
     (ANDROID-PLATFORM-TOOLS-NOTICE.txt).
@@ -14,7 +14,7 @@ are recorded in RUNTIME-INVENTORY.json in this folder:
   - 1 DLL (opengl32.dll): attributed to mmozeiko/build-mesa26.2.4
     (MESA-NOTE.txt).
 
-All 102 distinct license text files referenced by RUNTIME-INVENTORY.json are
+All 98 distinct license text files referenced by RUNTIME-INVENTORY.json are
 present under app\release\LICENSES\ (including MSYS2\ and MSYS2\common\).
 
 See THIRD-PARTY-SUMMARY.md in this folder for the complete package table
@@ -34,9 +34,8 @@ copyright and dependency-source audit is NOT yet marked complete
   - Upstream clarification: mingw-w64-clang-aarch64-lz4 1.10.0-1 (liblz4.dll)
     licenses lib/ under BSD-2-Clause (upstream-v1.10.0-lib-LICENSE); CLI tools
     under programs/ (GPL-2.0-or-later) are not redistributed here.
-  - Compliance review item: mingw-w64-clang-aarch64-db 6.2.32-1 (libdb-6.2.dll)
-    declares spdx:AGPL-3.0-or-later and is pulled in solely by
-    mingw-w64-clang-aarch64-jack2; confirm runtime need and GPLv2 compatibility
-    before a broad stable release.
+  - Resolved in 0.3.0-rc.4: QEMU is now built with --disable-jack, removing
+    libjack.dll, libdb-6.2.dll (spdx:AGPL-3.0-or-later), libsystre-0.dll, and
+    libtre-5.dll from the runtime closure. Zero AGPL-licensed DLLs remain.
   - Full copyright-holder enumeration and corresponding source verification
     for every third-party binary remain open before a broad stable release.

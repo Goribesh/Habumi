@@ -15,7 +15,9 @@ modifying the vendor images.
 
 ## Status — read this before you install
 
-The current prerelease is **0.3.0-rc.3**. It has been packaged and
+The current published prerelease is **0.3.0-rc.3**; **0.3.0-rc.4** is
+prepared as the next prerelease candidate (English runtime/IPC/log names and
+JACK disabled to drop `libdb-6.2.dll` / AGPL-3.0). It has been packaged and
 checked on one development PC; that does not establish compatibility on other
 devices. Read [KNOWN-ISSUES.md](KNOWN-ISSUES.md) for remaining limits.
 
@@ -40,10 +42,15 @@ compatibility with older profiles, see [Language](#language) below.
 **[0.3.0-rc.3 prerelease](https://github.com/Goribesh/Habumi/releases/tag/0.3.0-rc.3)**
 adds the app library, Windows app shortcuts, verified single-file export, a
 manual staged updater with rollback, and fixes for variant switching and
-Codec2 video playback. The latest stable release remains
+Codec2 video playback. The **0.3.0-rc.4** candidate translates the codebase,
+runtime binary (`habumi-qemu.exe`), logs (`shell.log`, `serial.log`), and IPC
+identifiers (`HabumiShell.*`) to English, and disables the unused JACK audio
+backend to eliminate the AGPL-3.0 `libdb-6.2.dll` dependency (104 DLLs total).
+The latest stable release remains
 [0.2.3](https://github.com/Goribesh/Habumi/releases/tag/0.2.3). See
-[release notes](RELEASE-NOTES.md) and the
-[RC3 validation record](docs/RELEASE-READINESS-0.3.0-rc.3.md).
+[release notes](RELEASE-NOTES.md), the
+[RC3 validation record](docs/RELEASE-READINESS-0.3.0-rc.3.md), and the
+[RC4 validation record](docs/RELEASE-READINESS-0.3.0-rc.4.md).
 
 If it breaks, send `guest\logs\shell.log`. Previous sessions are
 preserved in `guest\logs\archive\`.

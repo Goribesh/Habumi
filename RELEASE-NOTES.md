@@ -1,5 +1,39 @@
 # Release notes
 
+## 0.3.0-rc.4 — English codebase/IPC cleanup and AGPL dependency removal (candidate)
+
+Prepared as an unsigned experimental prerelease candidate following `0.3.0-rc.3`:
+
+- **AGPL-3.0 dependency removed:** QEMU is now built with `--disable-jack`
+  (`Audio drivers: dsound sdl`). The runtime closure drops from 108 to **104
+  DLLs**, eliminating `libjack.dll`, `libdb-6.2.dll` (`AGPL-3.0-or-later`),
+  `libsystre-0.dll`, and `libtre-5.dll` (98 distinct license files present on
+  disk; zero AGPL-licensed DLLs remain).
+- **English codebase, runtime, logs and IPC:** renamed `qemu-nostro.exe` to
+  `habumi-qemu.exe`, logs to `shell.log`/`serial.log`, IPC pipes/mutex/class to
+  `HabumiShell.{instance,close,commands}`, `app/guscio/` to `app/shell/`, and
+  Italian module filenames and comments across `app/shell/`, `qemu/ui-winq/`,
+  `guest/`, scripts, and docs. Legacy compatibility remains for the `variante`
+  config key and Italian key-map aliases.
+- **Important pairing note:** `Habumi.exe` and `habumi-qemu.exe` share the
+  renamed `HabumiShell.*` IPC identifiers and must always be updated/packaged
+  together.
+- **Packaging fixes:** updated `app/scripts/prepare-native-release.ps1` module
+  list to English filenames, removed the four dropped DLLs from
+  `app/release/contenuto-native.txt`, updated `app/release/LICENSES/` to 104
+  DLLs, and hardened `guest/scripts/build-app-list.ps1` for Windows PowerShell
+  5.1 native stderr handling.
+
+Android `initramfs.img`, `maintenance-initramfs.img`, `kernel-guest-arm64`,
+`libvirglrenderer-1.dll`, and `opengl32.dll` are reused byte-identical from
+`0.3.0-rc.3` (shell script changes in `guest/scripts/` relative to `4b7ef33`
+are comment-only). Code signing, interactive audio/graceful-close confirmation
+for the candidate, repeated/long standby and hibernation, microphone capture,
+signed-in Play Store use, broader hardware coverage, and full
+copyright/dependency-source auditing remain open. See
+[RC4 readiness](docs/RELEASE-READINESS-0.3.0-rc.4.md) and
+[development status](docs/DEVELOPMENT-STATUS.md).
+
 ## 0.3.0-rc.3 — A4 desktop workflows, variant switch and playback fixes
 
 Published as an experimental unsigned prerelease (tag `0.3.0-rc.3`, build commit
