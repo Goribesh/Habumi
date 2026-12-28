@@ -136,14 +136,16 @@ GApps-to-Vanilla replacement passed on the development PC; full first-run
 cancellation/retry and both-direction automated coverage remain open. See
 [RELEASE-NOTES.md](RELEASE-NOTES.md).
 
-**Suspend/resume callbacks are observed, but repeated reliability is not
-established.** The test profile logged Windows Modern Standby and hibernation
-callbacks, paused the VM and suspended WHPX partition time; a fresh ADB query
-after resume reported boot readiness. On A5/RC3, one real 2.58-second S0
-Modern Standby cycle also resumed on the same QEMU process. These single
-observations do not establish reliability across repeated or longer
-standby/hibernate cycles or all host hardware. It also does not promise that
-the host is kept awake; no battery or power claim is made. See the [callback
+**Suspend/resume callbacks passed two consecutive S0 cycles on `0.3.0-rc.4`;
+longer cycles and hibernation remain open.** In addition to the earlier
+2.58-second A5/RC3 S0 check, `0.3.0-rc.4` resumed cleanly on the same QEMU
+process (PID `5524`) across two consecutive real Windows Modern Standby S0
+cycles on 28 December: a **5m 48s** `Lid` cycle (`350.8 s` paused) and a
+`Power Button`→`Input Mouse` cycle, with `sys.boot_completed=1`, foreground
+Home, IPC reconnect, and zero `AudioFlinger` underruns afterward. Hibernation
+(S4), repeated overnight cycles, interrupted startup/recovery, and other host
+hardware remain unvalidated. It also does not promise that the host is kept
+awake; no battery or power claim is made. See the [callback
 experiment](docs/NATIVE-VULKAN.md) and [async controls
 report](docs/NATIVE-VULKAN.md).
 
