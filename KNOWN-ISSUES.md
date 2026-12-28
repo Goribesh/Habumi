@@ -105,9 +105,15 @@ one Vulkan device and showed a valid launcher image. Its `gpuvkjson` output was
 and synthetic-overhead measurements are profile-specific and do not establish
 general performance. Other Qualcomm drivers, GPUs and apps remain unverified.
 
-**App-requested orientation changes remain unverified.** The manual rotate
-control passed on the RC2 candidate, but automatic changes requested by Android
-apps have not been accepted across apps and graphics paths.
+**App-requested orientation changes are not in `0.3.0-rc.4`; prototype verified
+on `main`.** In `0.3.0-rc.4`, manual rotation works but Android defaults to
+`mFixedToUserRotation=true`. Post-RC4 development (`e1e618d`) adds an
+asynchronous `mCurrentRotation` watcher (`app/shell/orientation.c`) that
+disables `fixed-to-user-rotation` after startup sync and passed isolated
+`ROTATION_0 -> ROTATION_90 -> ROTATION_0` live transitions (`2560x1600` /
+`1600x2560 at 120 Hz`) with `Aperture` on the development Surface Pro 11.
+Broader app/game testing, interactive touch/mouse verification during automatic
+transitions, and packaging into a future release remain open.
 
 **The boot animation occupies only part of the screen in the recorded setup.**
 Cropping versus scaling still needs verification before changing its dimensions.
