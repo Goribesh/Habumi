@@ -40,9 +40,16 @@ function New-Request([string]$name,[string]$schema='habumi.export-ui.v1',
     return [pscustomobject]@{Nonce=$nonce;Directory=$directory;Path=$requestPath}
 }
 function Run-Worker($request){
-    $output=@(& $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass `
-        -File $worker -RequestPath $request.Path 2>&1)
-    return [pscustomobject]@{ExitCode=$LASTEXITCODE;Output=($output -join "`n")}
+    $prevPreference=$ErrorActionPreference
+    $ErrorActionPreference='Continue'
+    try{
+        $output=@(& $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass `
+            -File $worker -RequestPath $request.Path 2>&1)
+        $code=$LASTEXITCODE
+    }finally{
+        $ErrorActionPreference=$prevPreference
+    }
+    return [pscustomobject]@{ExitCode=$code;Output=($output -join "`n")}
 }
 function Read-Status([string]$path){
     $bytes=[IO.File]::ReadAllBytes($path)
