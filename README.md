@@ -33,8 +33,9 @@ It distinguishes the published release from recent isolated-profile development.
 
 Two things that are choices rather than defects: the guest images are **pinned**
 to Waydroid OTA commit `026205c747d314865fa18398375ff3b0e7bd7f70` (build `20260927`), because an image that changed by itself would
-change the bugs by itself; and **comments and internal documentation are in
-Italian**, see [Language](#language) below.
+change the bugs by itself; and **legacy Italian aliases** (`variante` in
+`config.txt` and Italian key names in key maps) remain accepted for backwards
+compatibility with older profiles, see [Language](#language) below.
 
 **[0.3.0-rc.3 prerelease](https://github.com/Goribesh/Habumi/releases/tag/0.3.0-rc.3)**
 adds the app library, Windows app shortcuts, verified single-file export, a
@@ -145,16 +146,16 @@ to — some of them are not obvious and exist because breaking them cost time.
 
 ## Language
 
-The user interface, runtime diagnostics, this README, and the contributor
-documents are in English. Key-map profiles use English key names; legacy
-Italian key-name aliases remain readable.
-**Everything else — the source comments, and the documentation the scripts
-carry inside themselves — is in Italian.**
+The user interface, runtime diagnostics, source comments, design documents, this
+README, and contributor guides are in **English**. Module paths, binary names
+(`habumi-qemu.exe`), log names (`shell.log`, `serial.log`), and IPC names
+(`HabumiShell.*`) are English too.
 
-This is worth knowing before you clone. The comments in this codebase are not
-decoration: they carry why a measurement disproved a hypothesis, why a line
-exists, what was tried and failed. Translating them properly is planned work,
-not a `sed` command.
+For backwards compatibility with older profiles, the config reader still accepts
+the legacy `variante` key, and key maps still accept legacy Italian key-name
+aliases. Upstream patch diffs under `qemu/patches/`, `guest/patches/`, and
+`research/` retain original context so they continue applying cleanly. Some
+internal C identifiers and test assertion messages remain in Italian for now.
 
 This repository starts from a single commit, on purpose: it is a starting point,
 not an archive. The reasoning that matters is written where it belongs — next to

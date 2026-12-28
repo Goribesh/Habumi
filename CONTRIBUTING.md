@@ -6,13 +6,14 @@ because breaking it cost real time.
 
 ## Before anything else: the language
 
-Source comments and design documents are in **Italian**. The user interface and
-the documents in this folder are in English. Translating the interior is planned
-work — see the README — but it has not happened yet, so expect Italian when you
-open a `.c` file.
+The user interface, source comments, internal design docs (`app/SHELL.md`,
+`qemu/HOST-WINDOW.md`, `qemu/QEMU-BUILD.md`), and contributor guides are in
+**English**. Write new comments and documentation in English.
 
-Write new comments in the language of the file you are editing. A file half in
-each is worse than either.
+A few internal C identifiers, verbatim historical log/test strings, legacy
+compatibility aliases (`variante` in `config.txt`, Italian key names in key
+maps), and frozen upstream patch diffs remain unchanged to preserve behavior and
+patch applicability.
 
 ## Building
 
@@ -22,13 +23,13 @@ reports `x86_64` even under CLANGARM64.
 
 ```bash
 bash app/scripts/build-shell.sh    # builds runtime/bin/Habumi.exe
-bash app/scripts/test-shell.sh     # 13 suites, no virtual machine needed
+bash app/scripts/test-shell.sh     # 15 suites, no virtual machine needed
 ```
 
 Both must be run from MSYS2 CLANGARM64, with an **absolute path** to the script.
 
 The A3 settings and display checks are a separate native Windows recipe; they
-are not part of the 13 shell suites. With the MSYS2 CLANGARM64 compiler
+are not part of the 15 shell suites. With the MSYS2 CLANGARM64 compiler
 installed at its default path, run from PowerShell:
 
 ```powershell
@@ -49,7 +50,7 @@ the sources instead. No new runtime validation is implied by a documentation edi
 ## The rules
 
 **ASCII only, LF line endings, no tabs** in `.c`, `.h`, `.ps1` and
-`runtime/bin/config.txt`. Write `perche'`, never `perché`. The `.sh`
+`runtime/bin/config.txt`. The `.sh`
 scripts run inside WSL, where bash rejects a trailing CR.
 
 **Verify line endings on the committed blob, not the working tree.**
