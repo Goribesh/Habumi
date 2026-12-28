@@ -142,10 +142,11 @@ static void l_audio_compare_solo_se_acceso(void)
      * test tone, zero samples -- i.e. dropouts heard as choppy audio -- drop
      * from 37% to 14%, and the average peak rises from 0.0249 to 0.0360. */
     CHECK(strstr(buf, "-audiodev dsound,id=a0,out.fixed-settings=off") != NULL);
-    /* The host buffer must stay SMALL and the timer fast, because the guest
-     * opens PCM with a 21 ms buffer: with these two, dropouts drop from 14% to
-     * ZERO. A large buffer does the opposite (measured: 63%). */
-    CHECK(strstr(buf, "out.buffer-length=30000") != NULL);
+    /* The host buffer stays below the 4096-frame (85.3 ms) guest HAL ring so
+     * it cannot starve the guest, while absorbing 14-22 ms host/GPU gaps that
+     * wrapped the older 30 ms buffer (A/B on 28/12/2026: 100-101% played over
+     * 17/17 s at 80000 us vs 89-97% at 30000 us). */
+    CHECK(strstr(buf, "out.buffer-length=80000") != NULL);
     CHECK(strstr(buf, "timer-period=2500") != NULL);
     CHECK(strstr(buf, "virtio-sound-pci,audiodev=a0") != NULL);
 

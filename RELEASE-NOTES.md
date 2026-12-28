@@ -18,6 +18,12 @@ Prepared as an unsigned experimental prerelease candidate following `0.3.0-rc.3`
 - **Important pairing note:** `Habumi.exe` and `habumi-qemu.exe` share the
   renamed `HabumiShell.*` IPC identifiers and must always be updated/packaged
   together.
+- **DirectSound buffer fix (`80 ms`):** raised QEMU's DirectSound host buffer
+  from `30000` to `80000` us (`3840` frames, safely below the `4096`-frame /
+  `85.3 ms` guest HAL ring) in `app/shell/vm.c`. On a matched 48 kHz continuous
+  WAV A/B test, `winq-mix/s` `played` improved from `89–97%` (ring wraps on
+  14–52.5 ms host/GPU gaps causing audible pops) to `100–101%` across 17/17 s
+  with zero drops, `write_zero=0`, and audible pops removed.
 - **Packaging fixes:** updated `app/scripts/prepare-native-release.ps1` module
   list to English filenames, removed the four dropped DLLs from
   `app/release/contenuto-native.txt`, updated `app/release/LICENSES/` to 104
@@ -27,9 +33,11 @@ Prepared as an unsigned experimental prerelease candidate following `0.3.0-rc.3`
 Android `initramfs.img`, `maintenance-initramfs.img`, `kernel-guest-arm64`,
 `libvirglrenderer-1.dll`, and `opengl32.dll` are reused byte-identical from
 `0.3.0-rc.3` (shell script changes in `guest/scripts/` relative to `4b7ef33`
-are comment-only). Code signing, interactive audio/graceful-close confirmation
-for the candidate, repeated/long standby and hibernation, microphone capture,
-signed-in Play Store use, broader hardware coverage, and full
+are comment-only). Interactive validation confirmed `dsound` speaker playback
+(pop-free with the 80 ms buffer) and graceful window `X` shutdown
+(`HabumiShell.close` -> `reboot: Power down`, QEMU exit in `5266 ms`, 0 orphan
+processes). Code signing, repeated/long standby and hibernation, microphone
+capture, signed-in Play Store use, broader hardware coverage, and full
 copyright/dependency-source auditing remain open. See
 [RC4 readiness](docs/RELEASE-READINESS-0.3.0-rc.4.md) and
 [development status](docs/DEVELOPMENT-STATUS.md).

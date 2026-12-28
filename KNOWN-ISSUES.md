@@ -81,13 +81,14 @@ that every current session crashes. If it happens again, capture
 `adb logcat -b crash -d` and `adb shell dmesg` before restarting; the active
 serial log and its archived sessions are also useful.
 
-**Audio during physical interaction needs a controlled check.** The virtio-snd
-freeze and the measured starvation gaps were corrected, with a 4096-frame HAL
-ring removing the recorded 12 gaps per 30 seconds. Clicks during physical input
-were recorded, but Android touch sounds were enabled during those captures.
-The follow-up with touch sounds disabled was left pending. The residual clicks
-therefore are neither proven fixed nor conclusively attributed to an audio bug.
-The ring size is not a measurement of end-to-end audio latency.
+**Audio playback improved in `0.3.0-rc.4`; microphone and heavy-load audio
+remain open.** The virtio-snd freeze and measured starvation gaps were fixed
+with a 4096-frame (`85.3 ms`) HAL ring, and `0.3.0-rc.4` raises the host
+DirectSound buffer from 30 ms to 80 ms (`3840` frames) after a matched 48 kHz
+continuous WAV A/B eliminated host ring wraps (`100-101%` played across 17/17 s
+vs `89-97%` at 30 ms, with audible pops gone on the development PC). Audio under
+sustained heavy 3D GPU stalls (>80 ms), touch-sound-off interactive taps,
+end-to-end audio latency, and microphone capture remain unvalidated.
 
 ## Graphics and window
 

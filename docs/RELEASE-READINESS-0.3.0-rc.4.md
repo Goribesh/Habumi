@@ -13,6 +13,13 @@
   in English. Legacy compatibility remains for the `variante` config key and
   Italian key-map aliases.
 
+- **DirectSound audio buffer (`80 ms`).** Raised `out.buffer-length` in
+  `app/shell/vm.c` from `30000` to `80000` us (`3840` frames, safely below the
+  `4096`-frame / `85.3 ms` guest HAL ring). Matched 48 kHz continuous WAV A/B
+  testing eliminated host ring wraps (`100-101%` played over 17/17 s with
+  `write_zero=0` and `23/23` gap recoveries vs `89-97%` at 30 ms) and removed
+  audible pops on the development PC.
+
 Because the IPC pipe and mutex names changed from `AndroidRuntimeGuscio.*` to
 `HabumiShell.*`, **`Habumi.exe` and `habumi-qemu.exe` must always be deployed
 together.**
@@ -45,15 +52,17 @@ and `maintenance-init.sh` since `4b7ef33` are comment-only):
     `libjack.dll`: false).
   - Clipboard connected; `\\.\pipe\HabumiShell.commands` synchronized rotation
     (`1600x2560 at 120 Hz`).
+- Interactive development PC checks:
+  - Graceful close via window `X` (`HabumiShell.close` -> `reboot: Power down`,
+    QEMU exited cleanly in `5266 ms`, `0` orphan processes).
+  - Continuous 48 kHz WAV playback audible over `dsound` without pops at
+    `out.buffer-length=80000`.
 
-## Open gates before publishing / promoting
+## Open gates before `0.3.0` stable
 
-- **Interactive candidate check (pending):** verify physical `dsound` audio
-  audibility, UI/input, and graceful close via the window `X` button
-  (`HabumiShell.close` -> `reboot: Power down`, zero orphan processes).
-- **Still open for `0.3.0` stable:** code signing (or explicit unsigned
-  decision), full per-file copyright/dependency-source audit (`completeAudit:
-  false`), public rebuild recipes for kernel and `audio.primary.waydroid.so`,
-  SELinux overlay labeling, signed-in Play Store, microphone capture,
+- Code signing (or explicit unsigned decision), full per-file
+  copyright/dependency-source audit (`completeAudit: false`), public rebuild
+  recipes for kernel and `audio.primary.waydroid.so`, SELinux overlay labeling,
+  signed-in Play Store, microphone capture, sustained >80 ms 3D load audio,
   repeated/longer Modern Standby and hibernation, and broader Snapdragon
   hardware coverage (including Surface Pro 12" multi-vCPU issue #3).

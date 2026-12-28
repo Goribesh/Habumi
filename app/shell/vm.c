@@ -91,27 +91,23 @@ static const char *vm_append_extra(void)
 int vm_argomenti(const Config *c, char *buf, int max)
 {
     int n;
-    /* THE AUDIO FRAGMENT, built separately because host buffer length can now
-     * be changed externally FOR MEASUREMENT. Default stays 30000: shipped and
-     * measured, not changed without a justifying measurement.
+    /* THE AUDIO FRAGMENT, built separately because host buffer length can be
+     * overridden via WINQ_SND_BUFFER_US for measurement.
      *
-     * WHY REOPEN SOMETHING ALREADY DISCARDED. A 200 ms buffer with 5 ms timer
-     * had been tried and rejected (63% zero samples, more than twice as bad)
-     * with the explanation "a LARGE host buffer starves the guest" -- see the
-     * table below. That test changed TWO variables at once, and above all
-     * measured a guest whose virtio-snd driver behaved differently: on
-     * 03/08/2026 the driver was fixed to call snd_pcm_period_elapsed once per
-     * period with a reported position advancing one period at a time. The
-     * mechanism behind the rejection is gone, so it must be re-measured.
-     *
-     * Reason to retry, with numbers: the write-delay tail into the HAL
-     * measured on 03/08/2026 is 61.6 ms (mean 0.027, std 4.68) vs. a 30 ms
-     * buffer. A delay longer than the buffer causes silence, counted as 12
-     * dropouts in 30 s audible in headphones.
+     * Default raised from 30000 to 80000 us on 28/12/2026 after a matched A/B
+     * on a continuous click-free 48 kHz stereo WAV with the 4096-frame (85.3 ms)
+     * guest HAL ring:
+     *   30000 us: winq-mix/s played dropped to 89-97% (up to 110 ms/s lost);
+     *             snd-host free never exceeded 1920 B on 14-52.5 ms gaps
+     *             (ring wrapped -> audible pops/clicks).
+     *   80000 us: winq-mix/s played held 100-101% across 17/17 s (0 drops,
+     *             write_zero=0, rescue=0), recovering free=3840 B 23/23 times
+     *             on gaps up to 22 ms without starving the 4096-frame guest
+     *             ring (3840 < 4096 frames). Audible pops disappeared.
      *
      * Timer stays at 2500 us: change one variable at a time. */
     static char audio_frammento[192];
-    long buffer_us = 30000;
+    long buffer_us = 80000;
     const char *immagine;
     const char *dati;
 
@@ -190,8 +186,11 @@ int vm_argomenti(const Config *c, char *buf, int max)
          *
          *   out.fixed-settings=off  without it, QEMU opens at fixed 44100 and
          *                           resamples guest 48000 on every frame
-         *   out.buffer-length=30000 30 ms host buffer, close to the guest's
-         *                           21 ms: SMALL, not large
+         *   out.buffer-length=80000 80 ms host buffer (3840 frames), matched
+         *                           below the 4096-frame (85.3 ms) guest HAL
+         *                           ring; absorbs 14-22 ms host/GPU gaps
+         *                           without ring wraps (100-101% played across
+         *                           17/17 s vs 89-97% at 30000 us)
          *   timer-period=2500       poll the queue every 2.5 ms instead of 10
          *
          * Measured, zero-sample rate on the Windows meter with a continuous
