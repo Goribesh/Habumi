@@ -6,8 +6,8 @@
  * integrale e' nel file LICENSE alla radice di questo repository.
  */
 
-/* winq-rotella.c -- vedi winq-rotella.h per il perche' di questo file. */
-#include "winq-rotella.h"
+/* winq-wheel.c -- vedi winq-wheel.h per il perche' di questo file. */
+#include "winq-wheel.h"
 
 /* WHEEL_DELTA di Windows. Si ridichiara qui invece di includere windows.h
  * perche' includerlo renderebbe questo file non compilabile da solo, cioe'

@@ -6,17 +6,17 @@
  * integrale e' nel file LICENSE alla radice di questo repository.
  */
 
-/* test-winq-coda.c -- le prove della coda fra i due thread.
+/* test-winq-queue.c -- le prove della coda fra i due thread.
  *
  * Come test-winq-coord.c: una macro CHECK con contatore invece di assert().
  * assert si ferma al primo fallimento e sparisce sotto NDEBUG, e qui -- dove un
  * errore e' SILENZIOSO -- conviene vedere tutti i casi rotti in un colpo.
  *
  * Nessun include di QEMU, ed e' la proprieta' che questa prova esiste anche per
- * difendere: vedi il commento in cima a winq-coda.h. */
+ * difendere: vedi il commento in cima a winq-queue.h. */
 #include <stdio.h>
 #include <string.h>
-#include "winq-coda.h"
+#include "winq-queue.h"
 
 static int passati, falliti;
 

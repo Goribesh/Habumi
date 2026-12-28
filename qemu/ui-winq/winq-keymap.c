@@ -6,11 +6,11 @@
  * integrale e' nel file LICENSE alla radice di questo repository.
  */
 
-/* winq-mappa.c -- vedi winq-mappa.h per il confine che questo file rispetta. */
+/* winq-keymap.c -- vedi winq-keymap.h per il confine che questo file rispetta. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "winq-mappa.h"
+#include "winq-keymap.h"
 
 typedef struct {
     int     vk;          /* virtual-key di Windows */
@@ -29,7 +29,7 @@ struct Mappa {
     bool       joy_giu;
 
     /* Proporzioni dell'area cliente in pixel, zero finche' nessuno le ha
-     * dette. Vedi mappa_imposta_proporzioni in winq-mappa.h: servono a tenere
+     * dette. Vedi mappa_imposta_proporzioni in winq-keymap.h: servono a tenere
      * ROTONDO il raggio del joystick, che il formato esprime in permille del
      * lato corto mentre le coordinate sono in permille dei due lati. */
     int32_t    prop_w, prop_h;
@@ -105,7 +105,7 @@ void mappa_distruggi(Mappa *m)
 void mappa_imposta_proporzioni(Mappa *m, int larghezza_px, int altezza_px)
 {
     /* Una misura non positiva (finestra ridotta a icona) si registra come
-     * "non so": vedi winq-mappa.h. Non si tiene l'ultima buona, perche' allora
+     * "non so": vedi winq-keymap.h. Non si tiene l'ultima buona, perche' allora
      * il modulo continuerebbe a rispondere su proporzioni che non sono piu'
      * quelle dell'area cliente e nessuno saprebbe da dove vengono. */
     if (larghezza_px <= 0 || altezza_px <= 0) {
@@ -169,7 +169,7 @@ int mappa_pm_a_px(int pm, int lato_px)
 
     if (lato_px <= 0) return 0;
     px = ((int64_t)pm * lato_px + 500) / 1000;
-    /* La saturazione, non il troncamento: vedi winq-mappa.h. 1000 permille e'
+    /* La saturazione, non il troncamento: vedi winq-keymap.h. 1000 permille e'
      * legale nel formato e deve indicare l'ULTIMO pixel, non il primo fuori. */
     if (px > lato_px - 1) px = lato_px - 1;
     if (px < 0) px = 0;

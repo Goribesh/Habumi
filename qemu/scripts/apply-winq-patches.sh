@@ -98,11 +98,11 @@ command -v git >/dev/null 2>&1 || { echo "FERMO: serve git per applicare la patc
 # I NOSTRI SORGENTI SI COPIANO TUTTI, non per elenco.
 #
 # Qui c'era una lista scritta a mano con l'invito "i file dei task successivi si
-# aggiungono qui quando esistono". Non e' stato fatto: winq-rotella.c e
-# winq-rotella.h esistono nel repo, ui/meson.build li pretende (la patch di build
+# aggiungono qui quando esistono". Non e' stato fatto: winq-wheel.c e
+# winq-wheel.h esistono nel repo, ui/meson.build li pretende (la patch di build
 # li elenca), e la lista non li copiava. Invisibile sull'albero innestato, dove il
 # file c'e' da una copia a mano di allora; fatale su un albero vergine, dove
-# configure si ferma con "File winq-rotella.c does not exist" -- trovato il
+# configure si ferma con "File winq-wheel.c does not exist" -- trovato il
 # 13/08/2026 provando per la prima volta la ricostruzione da tarball.
 #
 # La glob winq* esclude da se' i test (test-winq-*.c) e i loro .exe, che nel

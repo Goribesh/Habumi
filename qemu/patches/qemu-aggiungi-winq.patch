@@ -41,7 +41,7 @@
 +  # spento (il caso di questa build) opengl_ss viene riversato in system_ss
 +  # da meson.build:3953-3957, quindi i simboli finiscono nello stesso
 +  # binario e non serve nient'altro.
-+  system_ss.add(files('winq-coord.c', 'winq-window.c', 'winq-ciclo.c', 'winq-input.c', 'winq-rotella.c', 'winq-coda.c', 'winq-mappa.c'))
++  system_ss.add(files('winq-coord.c', 'winq-window.c', 'winq-loop.c', 'winq-input.c', 'winq-wheel.c', 'winq-queue.c', 'winq-keymap.c'))
 +  system_ss.add(when: opengl, if_true: files('winq-present.c', 'winq-wgl.c'))
 +endif
 +

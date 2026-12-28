@@ -9,7 +9,7 @@
 /* test-clipboard-frame.c -- le prove della trama degli appunti e della guardia
  * contro l'eco.
  *
- * Come test-winq-coda.c: una macro CHECK con contatore invece di assert().
+ * Come test-winq-queue.c: una macro CHECK con contatore invece di assert().
  * assert si ferma al primo fallimento e sparisce sotto NDEBUG, e qui -- dove
  * ogni singolo guasto e' SILENZIOSO, perche' produce byte plausibili invece di
  * un errore -- conviene vedere tutti i casi rotti in un colpo.

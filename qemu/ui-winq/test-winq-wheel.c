@@ -6,13 +6,13 @@
  * integrale e' nel file LICENSE alla radice di questo repository.
  */
 
-/* test-winq-rotella.c -- si compila da solo, senza Windows ne' QEMU.
+/* test-winq-wheel.c -- si compila da solo, senza Windows ne' QEMU.
  *
  * Contatore invece di assert(): con assert() il primo fallimento interrompe il
  * programma e non si sa quali altri casi sarebbero passati. Stessa forma di
  * test-winq-coord.c. */
 #include <stdio.h>
-#include "winq-rotella.h"
+#include "winq-wheel.h"
 
 static int totali = 0;
 static int fallimenti = 0;

@@ -71,6 +71,6 @@ machines beyond the current development PC.
 - `app/shell/main.c`: message dispatch and state-machine progression; UI events are queued rather than doing long work in window callbacks.
 - `app/shell/commands.c`: asynchronous ADB control queue and rotation sequence.
 - `app/shell/pipe.c`: shell-to-QEMU named-pipe commands.
-- `qemu/ui-winq/winq-ciclo.c`: guest resolution update and request to resize the host window.
+- `qemu/ui-winq/winq-loop.c`: guest resolution update and request to resize the host window.
 - `qemu/ui-winq/winq-window.c`: HWND ownership, input, and posted resize handling.
 - `qemu/HOST-WINDOW.md`: threading and window-lifecycle constraints for the QEMU host window.

@@ -21,7 +21,7 @@
  * verificata a ogni esecuzione: la riga di app/scripts/test-shell.sh compila
  * test-clipboard-frame.c insieme AL SOLO clipboard-frame.c. Il giorno che questo
  * modulo cominciasse a chiamare il registro o un socket, quella prova non
- * compilerebbe piu'. E' la stessa proprieta' che winq-coda difende verso QEMU.
+ * compilerebbe piu'. E' la stessa proprieta' che winq-queue difende verso QEMU.
  *
  * IL FORMATO E' CONDIVISO CON L'APP DEL GUEST, che lo legge in Java con
  * DataInputStream.readInt() -- big-endian, cioe' l'ordine di rete. Su ARM64 il

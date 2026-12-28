@@ -6,11 +6,11 @@
  * integrale e' nel file LICENSE alla radice di questo repository.
  */
 
-/* test-winq-mappa.c -- le prove del modulo puro della mappa, senza VM. */
+/* test-winq-keymap.c -- le prove del modulo puro della mappa, senza VM. */
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
-#include "winq-mappa.h"
+#include "winq-keymap.h"
 
 static int falliti;
 
@@ -569,7 +569,7 @@ static void prova_impara_raggio_zero_rifiutato(void)
 /* Rilievo N4c: PROPORZIONI MAI IMPOSTATE, O A ZERO.
  *
  * E' il modulo appena creato e la finestra ridotta a icona. Il contratto
- * (winq-mappa.h) dice che allora ci si comporta come su un'area QUADRATA -- il
+ * (winq-keymap.h) dice che allora ci si comporta come su un'area QUADRATA -- il
  * raggio si somma tale e quale -- e soprattutto che non si divide per zero: le
  * conversioni per asse hanno il lato corto al denominatore, e nessuna prova
  * fissava questo caso. */
@@ -1174,7 +1174,7 @@ static void prova_salva_e_rileggi(void)
  * joystick, cioe' tasti che si scrivono e si leggono da se'. I tasti con nome
  * per esteso passano da vk_a_nome in scrittura e da nome_a_vk in lettura --
  * un giro diverso, mai provato da nessuna delle prove sopra. 0x20 e' il vk di
- * SPAZIO nella tabella tasti[] di winq-mappa.c: se vk_a_nome o nome_a_vk si
+ * SPAZIO nella tabella tasti[] di winq-keymap.c: se vk_a_nome o nome_a_vk si
  * disallineassero su un nome per esteso, questa prova (e non solo quella con
  * 'Q') se ne accorgerebbe. */
 static void prova_salva_e_rileggi_nome_esteso(void)

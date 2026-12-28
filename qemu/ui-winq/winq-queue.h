@@ -6,7 +6,7 @@
  * integrale e' nel file LICENSE alla radice di questo repository.
  */
 
-/* winq-coda.h -- la coda fra il thread della finestra e il ciclo principale.
+/* winq-queue.h -- la coda fra il thread della finestra e il ciclo principale.
  *
  * PERCHE' ESISTE. La pompa dei messaggi viveva dentro un timer del ciclo
  * principale di QEMU, quindi un ciclo modale di Windows -- tenere il bordo,
@@ -21,7 +21,7 @@
  * DefWindowProc ricostruirebbe il guasto, in silenzio.
  *
  * NIENTE QEMU QUI DENTRO, ed e' verificabile invece che promesso:
- * qemu/scripts/test-coda.sh compila winq-coda.c DA SOLO, senza l'albero di
+ * qemu/scripts/test-coda.sh compila winq-queue.c DA SOLO, senza l'albero di
  * QEMU e senza nessun altro sorgente di winq. Se un giorno questo modulo
  * cominciasse a chiamare QEMU, quella prova non compilerebbe piu'.
  *
@@ -61,7 +61,7 @@ enum {
  * I tre numeri sono ricopiati da InputMultiTouchType di QEMU invece di
  * includere l'enum, perche' includerlo porterebbe dentro QEMU e ucciderebbe la
  * proprieta' scritta in cima a questo file. Il rischio -- che un giorno QEMU li
- * rinumeri e nessuno se ne accorga -- e' chiuso in winq-ciclo.c da tre
+ * rinumeri e nessuno se ne accorga -- e' chiuso in winq-loop.c da tre
  * QEMU_BUILD_BUG_ON: se divergono, la compilazione si ferma. */
 enum {
     WINQ_TOCCO_BEGIN  = 0,

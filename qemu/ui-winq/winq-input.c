@@ -51,7 +51,7 @@
 #include "ui/console.h"
 #include "ui/input.h"
 #include "winq.h"
-#include "winq-rotella.h"
+#include "winq-wheel.h"
 
 /* Stato per dito, uno per tutta la vita del processo, come touch_slots in
  * ui/gtk.c:135. Non e' "nostro": lo scrive console_handle_touch_event, ed e'

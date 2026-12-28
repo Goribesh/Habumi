@@ -52,7 +52,7 @@ IDs identify independently reviewable work areas, not equal-sized units of work.
 | File and folder import | [Download-folder transfer](../app/shell/file.c), [drop orchestration](../app/shell/drop.c) | Windows -> Android exists; a bidirectional media browser does not. |
 | Text clipboard in both directions | [Host bridge](../app/shell/clipboard.c), [guest service](../guest/appunti-guest/AndroidManifest.xml) | Profile ports and installed guest helper must match; not image/file clipboard parity. |
 | Mouse, touch and multi-touch | [Input backend](../qemu/ui-winq/winq-input.c) | Physical touch after the new rotation transform still needs a live check. |
-| Keyboard-to-touch, WASD and click-to-learn | [Profile menu](../app/shell/main.c), [mapping grammar](../qemu/ui-winq/winq-mappa.c), [sample profile](../runtime/keymaps/default.txt) | This is a real mapper, but not the full graphical/control suite below. |
+| Keyboard-to-touch, WASD and click-to-learn | [Profile menu](../app/shell/main.c), [mapping grammar](../qemu/ui-winq/winq-keymap.c), [sample profile](../runtime/keymaps/default.txt) | This is a real mapper, but not the full graphical/control suite below. |
 | Home, Back, Recents, Power, volume | [Asynchronous controls](../app/shell/commands.c), [toolbar](../app/shell/window.c) | More hotkeys, mute and device choices remain separate work. |
 | Manual portrait/landscape rotation | [Live development record](NATIVE-INTERFACE-2026-10-15.md), [A3 acceptance](A3-SETTINGS-DISPLAY.md) | RC2 includes the shared-texture/input transform; automatic app-requested orientation remains open. |
 | CPU/RAM, resolution/DPI, refresh and audio configuration | [Settings](A3-SETTINGS-DISPLAY.md), [config parser](../app/shell/config.c) | RC2 exposes common fields in Settings with restart requirements; refresh advertisement is not proof of an app FPS limit. |
@@ -66,7 +66,7 @@ BlueStacks references: [settings][bs-settings], [performance modes][bs-performan
 [Eco mode][bs-eco], [memory trimming][bs-trim], [toolbar][bs-toolbar],
 [shortcuts][bs-shortcuts] and [pinning/mini mode][bs-pin]. Habumi evidence:
 [configuration](../app/shell/config.c), [toolbar](../app/shell/window.c),
-[startup refresh selection](../app/shell/vm.c), [display loop](../qemu/ui-winq/winq-ciclo.c),
+[startup refresh selection](../app/shell/vm.c), [display loop](../qemu/ui-winq/winq-loop.c),
 [window backend](../qemu/ui-winq/winq-window.c).
 
 | ID | Priority | Capability | Status | Work remaining in Habumi |
@@ -122,7 +122,7 @@ BlueStacks references: [instance manager][bs-instances], [synchronized actions][
 [macros][bs-macros], [an example of game-specific smart controls][bs-smart].
 Habumi evidence: [single-instance mutex and map menu](../app/shell/main.c),
 [command pipe](../app/shell/pipe.c), [VM drives](../app/shell/vm.c),
-[mapper](../qemu/ui-winq/winq-mappa.c), [learn mode](../qemu/ui-winq/winq-window.c).
+[mapper](../qemu/ui-winq/winq-keymap.c), [learn mode](../qemu/ui-winq/winq-window.c).
 
 | ID | Priority | Capability | Status | Work remaining in Habumi |
 | --- | --- | --- | --- | --- |

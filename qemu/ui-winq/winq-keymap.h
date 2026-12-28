@@ -6,11 +6,11 @@
  * integrale e' nel file LICENSE alla radice di questo repository.
  */
 
-/* winq-mappa.h -- la mappa dei tasti, e NIENTE ALTRO.
+/* winq-keymap.h -- la mappa dei tasti, e NIENTE ALTRO.
  *
  * Questo modulo non include Windows, non include QEMU e non tocca lo schermo:
  * prende un percorso, restituisce azioni in permille. E' la stessa proprieta'
- * di winq-coda.c e winq-coord.c, e serve a poterlo provare senza una VM.
+ * di winq-queue.c e winq-coord.c, e serve a poterlo provare senza una VM.
  * qemu/scripts/test-mappa.sh e' la documentazione eseguibile di questo
  * confine: se un giorno questo file cominciasse a chiamare Windows, quella
  * riga di compilazione smetterebbe di funzionare. */

@@ -932,7 +932,7 @@ static bool vm_lancia(void)
      * precedente, anche in un riavvio nella stessa istanza. Il valore
      * arriva a QEMU per ambiente e non per riga di comando perche' winq lo
      * rilegge ad ogni cambio di scanout e ad ogni rotazione (vedi
-     * winq_hz_da_annunciare in winq-ciclo.c): una riga di comando fissa
+     * winq_hz_da_annunciare in winq-loop.c): una riga di comando fissa
      * varrebbe solo all'avvio. */
     {
         SYSTEM_POWER_STATUS alimentazione;

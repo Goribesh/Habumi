@@ -21,6 +21,16 @@ Copy-Item -LiteralPath $lockPath -Destination (Join-Path $OutputRoot 'baseline-l
 if($LASTEXITCODE){throw 'Pinned QEMU source extraction failed.'}
 if(([IO.File]::ReadAllText((Join-Path $source 'VERSION'))).Trim() -ne $lock.QemuVersion){throw 'Wrong QEMU source version.'}
 $inputs=@()
+foreach($legacy in @('winq-ciclo.c','winq-coda.c','winq-coda.h','winq-mappa.c','winq-mappa.h','winq-rotella.c','winq-rotella.h','winq-risparmio.h')){
+    $oldPath=Join-Path $source ('ui/'+$legacy)
+    if(Test-Path -LiteralPath $oldPath){Remove-Item -LiteralPath $oldPath -Force}
+}
+$mesonUi=Join-Path $source 'ui/meson.build'
+if(Test-Path -LiteralPath $mesonUi){
+    $mesonText=[IO.File]::ReadAllText($mesonUi)
+    $mesonText=$mesonText.Replace('winq-ciclo.c','winq-loop.c').Replace('winq-rotella.c','winq-wheel.c').Replace('winq-coda.c','winq-queue.c').Replace('winq-mappa.c','winq-keymap.c')
+    [IO.File]::WriteAllText($mesonUi,$mesonText,[Text.UTF8Encoding]::new($false))
+}
 foreach($file in @(Get-ChildItem -LiteralPath (Join-Path $repo 'qemu/ui-winq') -File|Where-Object {$_.Name -like 'winq*' -and $_.Extension -in '.c','.h'})){
     $to=Join-Path $source ('ui/'+$file.Name)
     [IO.File]::WriteAllText($to,[IO.File]::ReadAllText($file.FullName).Replace("`r`n","`n"),[Text.UTF8Encoding]::new($false))

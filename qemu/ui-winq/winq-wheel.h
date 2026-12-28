@@ -6,7 +6,7 @@
  * integrale e' nel file LICENSE alla radice di questo repository.
  */
 
-/* winq-rotella.h -- da delta di Windows a scatti di rotella.
+/* winq-wheel.h -- da delta di Windows a scatti di rotella.
  *
  * PERCHE' UN FILE A PARTE e non una funzione dentro winq-input.c: quel file
  * include windows.h e mezzo QEMU, quindi non si compila da solo, quindi la sua

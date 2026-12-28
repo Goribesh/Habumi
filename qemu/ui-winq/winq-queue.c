@@ -6,9 +6,9 @@
  * integrale e' nel file LICENSE alla radice di questo repository.
  */
 
-/* winq-coda.c -- l'anello fra il thread della finestra e il ciclo principale.
+/* winq-queue.c -- l'anello fra il thread della finestra e il ciclo principale.
  *
- * Vedi winq-coda.h per il perche' di questo modulo e per la regola che fa
+ * Vedi winq-queue.h per il perche' di questo modulo e per la regola che fa
  * rispettare. Qui c'e' solo il come.
  *
  * UN LUCCHETTO E NON UN ANELLO SENZA LUCCHETTI. Con un produttore e un
@@ -25,7 +25,7 @@
  * proprieta' che test-coda.sh rende eseguibile. */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#include "winq-coda.h"
+#include "winq-queue.h"
 
 static CRITICAL_SECTION coda_lucchetto;
 static bool coda_pronta;

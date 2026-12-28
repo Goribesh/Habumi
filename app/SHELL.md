@@ -1039,7 +1039,7 @@ La spec (sezione 14) dichiarava la latenza aggiunta "non misurata". Il piano ori
 chiedeva di strumentare QEMU con due `QueryPerformanceCounter` (uno in
 `winq_mappa_intercetta`, uno nel drenaggio della coda). Non l'ho fatto, per
 decisione dell'utente: dopo la traduzione il percorso di un tocco sintetico e'
-bit per bit lo stesso di un dito vero -- stessa `winq-coda`, stessa iniezione
+bit per bit lo stesso di un dito vero -- stessa `winq-queue`, stessa iniezione
 `qemu_input_*` -- quindi il solo costo che la mappatura AGGIUNGE e' la
 traduzione stessa (`mappa_tasto`), non il resto del percorso che si paga
 comunque, mappa accesa o no.
@@ -1058,7 +1058,7 @@ tocchi), alternando pressione e rilascio, 5.000.000 di volte per corsa:
 
 **Cosa copre:** solo la ricerca e la produzione delle azioni dentro
 `mappa_tasto`, sulla mappa piu' grande possibile. **Cosa NON copre, e perche'
-non serve:** il resto del percorso -- l'accodamento in `winq-coda`, il
+non serve:** il resto del percorso -- l'accodamento in `winq-queue`, il
 drenaggio sul ciclo principale, `qemu_input_*` -- non e' cronometrato perche' e'
 identico a quello di un dito vero: non e' un costo che questa funzione
 aggiunge, e cronometrarlo misurerebbe QEMU, non la mappatura. Sotto il
@@ -1135,7 +1135,7 @@ nel guest arriva a quell'istante (T+1,05 s) e non a T+4 quando il tasto viene
 davvero rilasciato -- prova che senza la correzione sarebbe rimasta ambigua se
 i due istanti non fossero stati separati nel tempo.
 
-**I comandi del tubo si postano, non si mandano.** `winq-ciclo.c` li legge sul
+**I comandi del tubo si postano, non si mandano.** `winq-loop.c` li legge sul
 thread del ciclo principale; la mappa vive sul thread della finestra. Stessa
 regola gia' in vigore per `WINQ_MSG_DIMENSIONA`: `PostMessageA` con
 `WINQ_MSG_MAPPA_CARICA`/`_SPEGNI`/`_IMPARA`, mai `SendMessage`, che

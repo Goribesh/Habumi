@@ -10,12 +10,12 @@
  *
  * Qui c'e' la finestra, il suo thread, il wndproc e la traduzione dei messaggi
  * in record. Il disegno e il contesto GL stanno in winq-present.c; tutto cio'
- * che parla con QEMU sta in winq-ciclo.c.
+ * che parla con QEMU sta in winq-loop.c.
  *
  * LA REGOLA DI QUESTO FILE, E NON E' UNO STILE: IL WNDPROC NON CHIAMA NIENTE DI
  * QEMU. Non prende il BQL, non tocca winq.geom, non chiama
  * winq_handle_pointer_event. Traduce ogni messaggio in un record, lo accoda
- * (winq-coda.h) e sveglia il ciclo principale, che drena e chiama.
+ * (winq-queue.h) e sveglia il ciclo principale, che drena e chiama.
  *
  * PERCHE'. Fino al 04/08/2026 la pompa dei messaggi viveva dentro winq_tick,
  * cioe' un timer del ciclo principale di QEMU. Una finestra Win32 appartiene al
@@ -50,7 +50,7 @@
 #include "system/system.h"
 #include "ui/console.h"
 #include "winq.h"
-#include "winq-coda.h"
+#include "winq-queue.h"
 
 static HPOWERNOTIFY winq_power_notification;
 static HPOWERNOTIFY winq_power_callback_notification;
@@ -67,7 +67,7 @@ static WinqPowerSubscribe winq_power_subscribe;
 static const GUID winq_console_display_guid = {
     0x6fe69556, 0x704a, 0x47a0, {0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47}
 };
-#include "winq-mappa.h"
+#include "winq-keymap.h"
 
 WinqState winq;
 #include "winq-session.h"
@@ -387,7 +387,7 @@ static void winq_accoda_dimensione(int w, int h)
     winq_accoda_semplice(WINQ_REC_ESPONI);
 }
 
-/* LA MAPPA DEI TASTI (tastiera -> tocco), vedi winq-mappa.h.
+/* LA MAPPA DEI TASTI (tastiera -> tocco), vedi winq-keymap.h.
  *
  * La mappa vive SOLO su questo thread: nessun lucchetto, perche' i tasti
  * arrivano tutti qui (WM_KEYDOWN/UP) e nessun altro thread la tocca. I
@@ -400,7 +400,7 @@ static Mappa *winq_mappa;
 static bool   winq_mappa_accesa;
 
 /* Stato del modo impara. E' SEPARATO dallo stato interno del modulo
- * (m->imp_attivo, privato in winq-mappa.c) perche' questo file deve sapere,
+ * (m->imp_attivo, privato in winq-keymap.c) perche' questo file deve sapere,
  * PRIMA di chiamare il modulo, quale dei due percorsi seguire su un
  * WM_KEYDOWN o un WM_LBUTTONDOWN: se lo chiedesse al modulo dovrebbe
  * esistere una funzione che esponga imp_attivo, e non ce n'e' una -- il
@@ -408,7 +408,7 @@ static bool   winq_mappa_accesa;
  * mappa_impara_punto quello stato non deve influenzare nessun'altra
  * decisione presa altrove. winq_mappa_impara_percorso e' la seconda meta'
  * di un passaggio di proprieta': arriva con WINQ_MSG_MAPPA_IMPARA (g_strdup
- * da winq-ciclo.c), ma il messaggio si consuma subito mentre il modo impara
+ * da winq-loop.c), ma il messaggio si consuma subito mentre il modo impara
  * resta aperto magari per piu' di un evento (un tasto, poi un clic; per il
  * joystick due clic) -- quindi la stringa si ricopia qui e si libera solo
  * quando il modo impara si chiude, con mappa_salva o con un annullamento. */
@@ -590,7 +590,7 @@ static void winq_mappa_impara_chiudi(void)
  * spazi, quindi non si spezza con uno sscanf a campi).
  *
  * La stringa e' un passaggio di PROPRIETA' (g_strdup da chi posta, in
- * winq-ciclo.c) e va liberata qui in OGNI ramo, compresi quelli di errore:
+ * winq-loop.c) e va liberata qui in OGNI ramo, compresi quelli di errore:
  * altrimenti un comando malformato perde memoria a ogni tentativo.
  *
  * Riceve h per la stessa ragione di WINQ_MSG_MAPPA_CARICA e
@@ -923,9 +923,9 @@ static LRESULT CALLBACK winq_wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         POINTER_INFO pi;
         POINT p;
         /* int e non InputMultiTouchType: da qui in poi il tipo del tocco viaggia
-         * come numero dentro un record (WINQ_TOCCO_*, winq-coda.h), e l'enum di
+         * come numero dentro un record (WINQ_TOCCO_*, winq-queue.h), e l'enum di
          * QEMU non entra in questo file. Che i tre numeri combacino con quelli di
-         * QEMU e' verificato a COMPILAZIONE in winq-ciclo.c. */
+         * QEMU e' verificato a COMPILAZIONE in winq-loop.c. */
         int t;
 
         if (!GetPointerInfo(pid, &pi)) {
@@ -1214,7 +1214,7 @@ static LRESULT CALLBACK winq_wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 
     case WINQ_MSG_MAPPA_CARICA: {
         /* lParam e' un passaggio di PROPRIETA': g_strdup da chi posta
-         * (winq-ciclo.c), g_free da chi riceve, qui, in OGNI ramo. */
+         * (winq-loop.c), g_free da chi riceve, qui, in OGNI ramo. */
         char *percorso = (char *)lp;
         MappaAzione az[MAPPA_AZIONI_MAX];
         char err[128];
@@ -1484,10 +1484,10 @@ static int winq_iniziale_w, winq_iniziale_h;
  * Il resto e' gia' escluso, ognuno con una prova: non virglrenderer (esce 87
  * anche con virtio-gpu-pci), non Venus, non la forma della DLL (monolitica
  * come quella spedita), e nemmeno la DLL in se' -- con -display none QEMU
- * gira. E il battito non parte mai: le briciole in winq-ciclo.c non stampano
+ * gira. E il battito non parte mai: le briciole in winq-loop.c non stampano
  * nulla. Resta questo thread, l'unica altra cosa nostra viva in quel momento.
  *
- * Gemella di winq_traccia_avvio() in winq-ciclo.c: duplicata invece che
+ * Gemella di winq_traccia_avvio() in winq-loop.c: duplicata invece che
  * esportata perche' e' lo strumento di una diagnosi in corso, non un'API, e un
  * header nuovo per due righe costa piu' di quanto renda. */
 static void winq_traccia_finestra(const char *dove)
@@ -1564,7 +1564,7 @@ static void *winq_thread_corpo(void *opaque)
     /* SI ARRIVA QUI SOLO PER GUASTO, e va detto forte. Una macchina virtuale
      * viva senza finestra e' il guasto peggiore: QEMU invisibile, chiudibile
      * solo dal Task Manager. E' lo stesso ragionamento di
-     * winq_scadenza_scattata, in winq-ciclo.c.
+     * winq_scadenza_scattata, in winq-loop.c.
      *
      * Non si chiama qmp_quit da qui: vuole il BQL, e la regola di questo file e'
      * che non si chiama niente di QEMU. Si accoda, e il ciclo principale esce. */

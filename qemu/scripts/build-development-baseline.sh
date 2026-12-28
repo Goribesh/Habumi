@@ -14,6 +14,6 @@ cd "$build_dir"
 "$source_dir/configure" \
     --prefix=/clangarm64 --bindir=bin --with-suffix=qemu \
     --target-list=aarch64-softmmu --enable-virglrenderer --enable-opengl \
-    --enable-sdl --enable-whpx --disable-docs --disable-guest-agent
+    --enable-sdl --enable-whpx --disable-jack --disable-docs --disable-guest-agent
 ninja qemu-system-aarch64.exe -j "$jobs"
 ./qemu-system-aarch64.exe --version

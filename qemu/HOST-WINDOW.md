@@ -137,7 +137,7 @@ spostare la finestra intera non ferma piu' il guest. Dettaglio in
 
 **Il codice, in due file.** `winq-window.c` tiene la finestra e il suo thread; il suo
 `wndproc` non chiama **niente** di QEMU -- traduce ogni messaggio in un record e lo accoda
-(`winq-coda.h`). `winq-ciclo.c` tiene tutto cio' che gira sul ciclo principale, e il
+(`winq-queue.h`). `winq-loop.c` tiene tutto cio' che gira sul ciclo principale, e il
 drenaggio e' l'unico posto in cui quei record diventano chiamate a QEMU.
 
 **LA REGOLA DA NON ROMPERE, e chi tocca questi file la incontri qui: dal ciclo principale
@@ -254,8 +254,8 @@ Dopo, con un trascinamento sintetico di 40 passi: un solo `+0.1` iniziale, poi s
 | file | responsabilità | thread |
 |---|---|---|
 | `winq-window.c` | il thread della finestra, la finestra, il `wndproc`, la traduzione dei messaggi in record. **Non chiama niente di QEMU** | finestra |
-| `winq-ciclo.c` | `DisplayChangeListener`, drenaggio della coda, battito, presentazione a cadenza, tubo del guscio, annuncio della frequenza, risoluzione | principale |
-| `winq-coda.c` | la coda fra i due thread. Non include QEMU, e `qemu/scripts/test-coda.sh` lo compila da solo per renderlo verificabile | entrambi |
+| `winq-loop.c` | `DisplayChangeListener`, drenaggio della coda, battito, presentazione a cadenza, tubo del guscio, annuncio della frequenza, risoluzione | principale |
+| `winq-queue.c` | la coda fra i due thread. Non include QEMU, e `qemu/scripts/test-coda.sh` lo compila da solo per renderlo verificabile | entrambi |
 | `winq-present.c` | contesto GL (`DisplayGLCtxOps`), presentazione della texture di scanout e del percorso 2D | principale |
 | `winq-wgl.c` | il contesto host OpenGL desktop | principale |
 | `winq-input.c` | traduzione del tocco e della tastiera, compensazione di `BTN_TOUCH` | principale |

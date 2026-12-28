@@ -93,7 +93,7 @@ void winq_segnala_attivita(void);
  * chiudere. Vedi WINQ_MSG_DIMENSIONA qui sopra per la ragione per esteso.
  *
  * WINQ_MSG_MAPPA_CARICA e WINQ_MSG_MAPPA_IMPARA portano in LPARAM una
- * stringa allocata con g_strdup da chi posta (winq-ciclo.c) e liberata con
+ * stringa allocata con g_strdup da chi posta (winq-loop.c) e liberata con
  * g_free da chi riceve (winq-window.c). E' un passaggio di PROPRIETA', e va
  * rispettato anche nei rami di errore: dimenticarlo in un ramo perde memoria
  * a ogni comando che prende quella strada. WINQ_MSG_MAPPA_SPEGNI non porta
@@ -113,8 +113,8 @@ bool winq_create_window(int w, int h);
 
 /* --- le due funzioni che attraversano il confine fra i due file ---------
  *
- * Sono le UNICHE: winq-window.c e winq-ciclo.c si parlano attraverso queste,
- * attraverso la coda (winq-coda.h) e attraverso la struttura winq qui sopra.
+ * Sono le UNICHE: winq-window.c e winq-loop.c si parlano attraverso queste,
+ * attraverso la coda (winq-queue.h) e attraverso la struttura winq qui sopra.
  * Niente altro. Se questa lista si allunga, il confine si sta sfilacciando --
  * e' il segnale da guardare.
  *
@@ -126,10 +126,10 @@ bool winq_create_window(int w, int h);
 /* winq-window.c. Dichiara la consapevolezza del DPI, e va chiamata PRIMA che
  * esista qualunque finestra: la dichiarazione non ha effetto retroattivo su
  * una finestra gia' creata. Il chiamante e' winq_early_init, in
- * winq-ciclo.c. */
+ * winq-loop.c. */
 void winq_dpi_dichiara(void);
 
-/* winq-ciclo.c. Arma la scadenza di 30 s entro cui il guscio deve aver
+/* winq-loop.c. Arma la scadenza di 30 s entro cui il guscio deve aver
  * spento Android, dopo che la chiusura gli e' stata segnalata. E' un timer
  * di QEMU, quindi vive dal lato del ciclo principale; il chiamante e' il
  * drenaggio, quando gli arriva il record di chiusura. */

@@ -6,7 +6,7 @@
  * integrale e' nel file LICENSE alla radice di questo repository.
  */
 
-/* winq-ciclo.c -- il lato CICLO PRINCIPALE del backend -display winq.
+/* winq-loop.c -- il lato CICLO PRINCIPALE del backend -display winq.
  *
  * La divisione fra questo file e winq-window.c e' il confine fra i due thread,
  * ed e' scritta nei FILE invece che in un commento perche' un commento non si
@@ -14,7 +14,7 @@
  *
  *     winq-window.c   il thread della finestra. Win32, wndproc, traduzione dei
  *                     messaggi in record. Non chiama niente di QEMU.
- *     winq-ciclo.c    questo file. QEMU: il DisplayChangeListener, il
+ *     winq-loop.c    questo file. QEMU: il DisplayChangeListener, il
  *                     drenaggio della coda, il battito, la presentazione a
  *                     cadenza, il tubo dei comandi del guscio, l'annuncio
  *                     della frequenza, la risoluzione. Gira SEMPRE sul ciclo
@@ -43,8 +43,8 @@
 #include "system/whpx.h"
 #include "ui/console.h"
 #include "winq.h"
-#include "winq-coda.h"
-#include "winq-risparmio.h"
+#include "winq-queue.h"
+#include "winq-idle.h"
 
 /* Tutto questo stato appartiene al ciclo principale, mai al wndproc. */
 static QEMUTimer *winq_battito;
@@ -65,7 +65,7 @@ void winq_segnala_attivita(void)
 
 /* I TRE NUMERI DEL TOCCO DEVONO COMBACIARE.
  *
- * winq-coda.h ricopia i valori di InputMultiTouchType invece di includere QEMU,
+ * winq-queue.h ricopia i valori di InputMultiTouchType invece di includere QEMU,
  * perche' includerlo ucciderebbe la proprieta' per cui quel modulo si prova da
  * solo, senza l'albero di QEMU. Il rischio che qualcuno rinumeri quell'enum e
  * nessuno se ne accorga si chiude qui: se divergono, la compilazione si ferma.
