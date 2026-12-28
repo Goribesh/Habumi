@@ -27,7 +27,6 @@ runtime/bin/libcrypto-3-arm64.dll
 runtime/bin/libcurl-4.dll
 runtime/bin/libdatrie-1.dll
 runtime/bin/libdav1d-7.dll
-runtime/bin/libdb-6.2.dll
 runtime/bin/libdeflate.dll
 runtime/bin/libepoxy-0.dll
 runtime/bin/libexpat-1.dll
@@ -54,7 +53,6 @@ runtime/bin/libhogweed-7.dll
 runtime/bin/libiconv-2.dll
 runtime/bin/libidn2-0.dll
 runtime/bin/libintl-8.dll
-runtime/bin/libjack.dll
 runtime/bin/libjbig-0.dll
 runtime/bin/libjpeg-8.dll
 runtime/bin/libjxl.dll
@@ -93,11 +91,9 @@ runtime/bin/libspice-server-1.dll
 runtime/bin/libssh.dll
 runtime/bin/libssh2-1.dll
 runtime/bin/libssl-3-arm64.dll
-runtime/bin/libsystre-0.dll
 runtime/bin/libtasn1-6.dll
 runtime/bin/libthai-0.dll
 runtime/bin/libtiff-6.dll
-runtime/bin/libtre-5.dll
 runtime/bin/libunistring-5.dll
 runtime/bin/libusb-1.0.dll
 runtime/bin/libusbredirparser-1.dll

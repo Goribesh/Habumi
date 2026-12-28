@@ -46,9 +46,13 @@ if(-not (Test-Path -LiteralPath $dexFile -PathType Leaf)){throw 'D8 did not prod
 & $jar "-J-Djava.io.tmpdir=$workDirectory" '--create' '--file' $outputPath '-C' $dex 'classes.dex'
 if($LASTEXITCODE -ne 0){throw "jar failed with exit code $LASTEXITCODE"}
 
-$javaVersion=(& $java '-version' 2>&1|Out-String).Trim()
-$javacVersion=(& $javac '-version' 2>&1|Out-String).Trim()
-$d8Version=(& $java '-cp' $d8Jar 'com.android.tools.r8.D8' '--version' 2>&1|Out-String).Trim()
+$savedEap=$ErrorActionPreference
+$ErrorActionPreference='Continue'
+try{
+    $javaVersion=(& $java '-version' 2>&1|Out-String).Trim()
+    $javacVersion=(& $javac '-version' 2>&1|Out-String).Trim()
+    $d8Version=(& $java '-cp' $d8Jar 'com.android.tools.r8.D8' '--version' 2>&1|Out-String).Trim()
+}finally{$ErrorActionPreference=$savedEap}
 $report=[ordered]@{
     recipe='habumi-app-list-dexjar-v1'
     javaSourceSha256=(Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
