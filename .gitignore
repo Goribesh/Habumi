@@ -76,25 +76,25 @@ guest/images/cuttlefish/
 # sporco e rischia di committarli insieme a qualcosa d'altro.
 qemu/ui-winq/*.exe
 qemu/probe/*.exe
-app/guscio/*.exe
+app/shell/*.exe
 
 # adb e le sue DLL: binari di terze parti copiati a mano per le prove
 # manuali del canale adb, non vanno nella storia.
-app/guscio/adb.exe
-app/guscio/AdbWinApi.dll
-app/guscio/AdbWinUsbApi.dll
+app/shell/adb.exe
+app/shell/AdbWinApi.dll
+app/shell/AdbWinUsbApi.dll
 research/mesa-src/
 
 # Gli scarti delle prove del guscio. test-shell.sh compila ed esegue le suite
-# con la cartella corrente su app/guscio/, e i moduli del registro e
+# con la cartella corrente su app/shell/, e i moduli del registro e
 # dell'archivio ci creano dentro i loro percorsi RELATIVI: nasce cosi' un
-# app/guscio/guest/logs/ che e' un albero di prova, non del progetto.
+# app/shell/guest/logs/ che e' un albero di prova, non del progetto.
 # La riga "guest/logs/" piu' sopra non li copre, perche' un pattern che
 # contiene una barra e' ancorato alla cartella del .gitignore.
-# Senza queste righe finiscono in un commit al primo "git add app/guscio":
+# Senza queste righe finiscono in un commit al primo "git add app/shell":
 # e' successo, dodici file.
-app/guscio/guest/
-app/guscio/cartella-che-non-esiste/
+app/shell/guest/
+app/shell/cartella-che-non-esiste/
 
 # Le copie di sicurezza a mano, nella forma <file>.pre-<etichetta> che questo
 # progetto usa da sempre: habumi-qemu.exe.pre-mc-diag, config.txt.prima-prova,

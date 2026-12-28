@@ -37,9 +37,9 @@ foreach($file in $lock.PinnedFiles){
 $snapshot=Join-Path $OutputRoot 'shell-source'
 New-Item -ItemType Directory -Path $snapshot|Out-Null
 $inputs=@()
-foreach($file in @(Get-ChildItem -LiteralPath (Join-Path $repo 'app/guscio') -File|Where-Object Extension -in '.c','.h')){
+foreach($file in @(Get-ChildItem -LiteralPath (Join-Path $repo 'app/shell') -File|Where-Object Extension -in '.c','.h')){
     Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $snapshot $file.Name)
-    $inputs+=@{Path=('app/guscio/'+$file.Name);SHA256=(Get-FileHash -LiteralPath $file.FullName).Hash}
+    $inputs+=@{Path=('app/shell/'+$file.Name);SHA256=(Get-FileHash -LiteralPath $file.FullName).Hash}
 }
 $provenance=[ordered]@{SchemaVersion=1;DevelopmentBuild=$DevelopmentName;Published=$false;
     SourceCommit=(& git -C $repo rev-parse HEAD).Trim();
@@ -52,7 +52,7 @@ $provenance=[ordered]@{SchemaVersion=1;DevelopmentBuild=$DevelopmentName;Publish
     StartupScriptInput=@{Path='app/release/Start-Habumi.ps1';SHA256=(Get-FileHash -LiteralPath (Join-Path $repo 'app/release/Start-Habumi.ps1')).Hash};
     DataToolInputs=@(foreach($path in @('app/release/Manage-Data.ps1','app/release/Profile-Data.psm1','app/release/Profile-Growth.ps1','app/release/Profile-SystemInfo.ps1','app/release/Data-Worker.ps1')){@{Path=$path;SHA256=(Get-FileHash -LiteralPath (Join-Path $repo $path)).Hash}});
     MaintenanceBuild=$(if($MaintenanceBuildRoot){Get-Content -LiteralPath (Join-Path $MaintenanceBuildRoot 'maintenance-build.json') -Raw|ConvertFrom-Json}else{$null});
-    SourceDirty=[bool]@(& git -C $repo status --porcelain --untracked-files=normal -- app/guscio qemu/ui-winq app/scripts/prepare-development-baseline.ps1 qemu/scripts/build-development-baseline.ps1);
+    SourceDirty=[bool]@(& git -C $repo status --porcelain --untracked-files=normal -- app/shell qemu/ui-winq app/scripts/prepare-development-baseline.ps1 qemu/scripts/build-development-baseline.ps1);
     ExperimentalOmxProbe=$true;ExperimentalSystemUiNullProbe=$true;
     ReproducibilityScope='Clean shell/QEMU build, pinned binary dependencies; not a bit-identical rebuild of every third-party component.'}
 $provenancePath=Join-Path $OutputRoot 'development-build.json'

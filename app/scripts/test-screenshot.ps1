@@ -9,7 +9,7 @@ try {
     $adb = Join-Path $root ('fake adb Unicode-' + [char]0xE9 + '.exe')
     & $Clang -std=c11 -Wall -Werror -municode -D_WIN32_WINNT=0x0601 `
         (Join-Path $PSScriptRoot 'test-screenshot-probe.c') `
-        (Join-Path $repo 'app/guscio/screenshot.c') `
+        (Join-Path $repo 'app/shell/screenshot.c') `
         -lole32 -luuid -lwindowscodecs -o $probe
     if ($LASTEXITCODE) { throw 'Screenshot probe compilation failed.' }
     & $Clang -std=c11 -Wall -Werror -municode `

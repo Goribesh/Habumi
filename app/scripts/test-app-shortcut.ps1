@@ -2,7 +2,7 @@
 [CmdletBinding()]param([string]$MsysBin='C:/msys64/clangarm64/bin')
 $ErrorActionPreference='Stop'
 $repoRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
-$source=Join-Path $repoRoot 'app/guscio'
+$source=Join-Path $repoRoot 'app/shell'
 $checks=Join-Path $env:USERPROFILE 'Desktop/Habumi-Workspace/Builds/Checks'
 $runRoot=Join-Path $checks ('A4-shortcut-'+[string][char]0x00E9+'-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $runRoot -Force|Out-Null

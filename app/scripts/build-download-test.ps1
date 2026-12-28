@@ -8,7 +8,7 @@ New-Item -ItemType Directory -Path $output -Force|Out-Null
 $compiler=Join-Path $MsysBin 'clang.exe'
 $exe=Join-Path $output 'test-scarica.exe'
 & $compiler -std=c11 -O2 -Wall -Werror `
-    (Join-Path $repoRoot 'app/guscio/test-scarica.c') -lbcrypt -o $exe
+    (Join-Path $repoRoot 'app/shell/test-download.c') -lbcrypt -o $exe
 if($LASTEXITCODE){throw 'Downloader failure-path test compile failed.'}
 Push-Location $output
 try{

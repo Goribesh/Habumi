@@ -11,7 +11,7 @@ transition is used. Both processes and the existing GL/render thread ownership
 remain separate. Viewport changes affect the presentation area, not Android's
 framebuffer resolution. Rotation keeps the existing shared-texture transform.
 
-The canonical wire definition is `app/guscio/habumi-session.h`; the QEMU build
+The canonical wire definition is `app/shell/habumi-session.h`; the QEMU build
 recipe copies this exact header and records its hash. The local duplex pipe has
 one session-specific name, rejects remote clients and verifies peer process IDs.
 Version 1 negotiates capabilities for hello, viewport and focus. Frames identify

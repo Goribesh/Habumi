@@ -47,26 +47,26 @@ IDs identify independently reviewable work areas, not equal-sized units of work.
 
 | Capability | Habumi evidence | Remaining boundary |
 | --- | --- | --- |
-| Android 13 applications | [Runtime guide](NATIVE-VULKAN.md), [VM launch](../app/guscio/vm.c) | ARM64-focused; no claim that every Android app runs. BlueStacks also documents [Android 13][bs-android13]. |
-| APK drag/drop install | [APK detection/install](../app/guscio/apk.c), [drop orchestration](../app/guscio/rilascio.c) | Ordinary APKs; archive/split-package management is separate below. |
-| File and folder import | [Download-folder transfer](../app/guscio/file.c), [drop orchestration](../app/guscio/rilascio.c) | Windows -> Android exists; a bidirectional media browser does not. |
-| Text clipboard in both directions | [Host bridge](../app/guscio/appunti.c), [guest service](../guest/appunti-guest/AndroidManifest.xml) | Profile ports and installed guest helper must match; not image/file clipboard parity. |
+| Android 13 applications | [Runtime guide](NATIVE-VULKAN.md), [VM launch](../app/shell/vm.c) | ARM64-focused; no claim that every Android app runs. BlueStacks also documents [Android 13][bs-android13]. |
+| APK drag/drop install | [APK detection/install](../app/shell/apk.c), [drop orchestration](../app/shell/drop.c) | Ordinary APKs; archive/split-package management is separate below. |
+| File and folder import | [Download-folder transfer](../app/shell/file.c), [drop orchestration](../app/shell/drop.c) | Windows -> Android exists; a bidirectional media browser does not. |
+| Text clipboard in both directions | [Host bridge](../app/shell/clipboard.c), [guest service](../guest/appunti-guest/AndroidManifest.xml) | Profile ports and installed guest helper must match; not image/file clipboard parity. |
 | Mouse, touch and multi-touch | [Input backend](../qemu/ui-winq/winq-input.c) | Physical touch after the new rotation transform still needs a live check. |
-| Keyboard-to-touch, WASD and click-to-learn | [Profile menu](../app/guscio/main.c), [mapping grammar](../qemu/ui-winq/winq-mappa.c), [sample profile](../runtime/keymaps/default.txt) | This is a real mapper, but not the full graphical/control suite below. |
-| Home, Back, Recents, Power, volume | [Asynchronous controls](../app/guscio/comandi.c), [toolbar](../app/guscio/finestra.c) | More hotkeys, mute and device choices remain separate work. |
+| Keyboard-to-touch, WASD and click-to-learn | [Profile menu](../app/shell/main.c), [mapping grammar](../qemu/ui-winq/winq-mappa.c), [sample profile](../runtime/keymaps/default.txt) | This is a real mapper, but not the full graphical/control suite below. |
+| Home, Back, Recents, Power, volume | [Asynchronous controls](../app/shell/commands.c), [toolbar](../app/shell/window.c) | More hotkeys, mute and device choices remain separate work. |
 | Manual portrait/landscape rotation | [Live development record](NATIVE-INTERFACE-2026-10-15.md), [A3 acceptance](A3-SETTINGS-DISPLAY.md) | RC2 includes the shared-texture/input transform; automatic app-requested orientation remains open. |
-| CPU/RAM, resolution/DPI, refresh and audio configuration | [Settings](A3-SETTINGS-DISPLAY.md), [config parser](../app/guscio/config.c) | RC2 exposes common fields in Settings with restart requirements; refresh advertisement is not proof of an app FPS limit. |
-| GApps/vanilla selection with separate data | [Variants](../app/guscio/varianti.c), [switch flow](../app/guscio/main.c) | One running VM, two variants of the pinned image family; not multi-instance or multi-version Android. |
-| Playback and capture audio paths | [VM audio wiring](../app/guscio/vm.c), [known audio limits](../KNOWN-ISSUES.md) | Default host routing; wider app, latency and device-selection validation remains. |
-| Boot/shutdown checks and session logs | [VM lifecycle](../app/guscio/vm.c), [logging](../app/guscio/registro.c), [log archives](../app/guscio/archivio.c) | Log archiving is not a backup of Android apps/data. |
+| CPU/RAM, resolution/DPI, refresh and audio configuration | [Settings](A3-SETTINGS-DISPLAY.md), [config parser](../app/shell/config.c) | RC2 exposes common fields in Settings with restart requirements; refresh advertisement is not proof of an app FPS limit. |
+| GApps/vanilla selection with separate data | [Variants](../app/shell/variants.c), [switch flow](../app/shell/main.c) | One running VM, two variants of the pinned image family; not multi-instance or multi-version Android. |
+| Playback and capture audio paths | [VM audio wiring](../app/shell/vm.c), [known audio limits](../KNOWN-ISSUES.md) | Default host routing; wider app, latency and device-selection validation remains. |
+| Boot/shutdown checks and session logs | [VM lifecycle](../app/shell/vm.c), [logging](../app/shell/log.c), [log archives](../app/shell/archive.c) | Log archiving is not a backup of Android apps/data. |
 
 ## Settings, power and window tools
 
 BlueStacks references: [settings][bs-settings], [performance modes][bs-performance],
 [Eco mode][bs-eco], [memory trimming][bs-trim], [toolbar][bs-toolbar],
 [shortcuts][bs-shortcuts] and [pinning/mini mode][bs-pin]. Habumi evidence:
-[configuration](../app/guscio/config.c), [toolbar](../app/guscio/finestra.c),
-[startup refresh selection](../app/guscio/vm.c), [display loop](../qemu/ui-winq/winq-ciclo.c),
+[configuration](../app/shell/config.c), [toolbar](../app/shell/window.c),
+[startup refresh selection](../app/shell/vm.c), [display loop](../qemu/ui-winq/winq-ciclo.c),
 [window backend](../qemu/ui-winq/winq-window.c).
 
 | ID | Priority | Capability | Status | Work remaining in Habumi |
@@ -93,9 +93,9 @@ BlueStacks references: [settings][bs-settings], [performance modes][bs-performan
 BlueStacks references: [media manager][bs-media], [toolbar APK/XAPK and capture][bs-toolbar],
 [recording][bs-recording], [desktop app shortcuts][bs-app-shortcuts],
 [backup/restore][bs-backup], [disk cleanup][bs-cleanup], [updates/settings][bs-settings],
-[problem reporting][bs-report]. Habumi evidence: [APK](../app/guscio/apk.c),
-[file transfer](../app/guscio/file.c), [initial data creation](../app/guscio/dati.c),
-[logging](../app/guscio/registro.c), [release validation](RELEASE-READINESS-0.3.0-rc.2.md).
+[problem reporting][bs-report]. Habumi evidence: [APK](../app/shell/apk.c),
+[file transfer](../app/shell/file.c), [initial data creation](../app/shell/data.c),
+[logging](../app/shell/log.c), [release validation](RELEASE-READINESS-0.3.0-rc.2.md).
 
 | ID | Priority | Capability | Status | Work remaining in Habumi |
 | --- | --- | --- | --- | --- |
@@ -120,8 +120,8 @@ BlueStacks references: [instance manager][bs-instances], [synchronized actions][
 [control overlay/menu][bs-controls-menu], [scheme import/export][bs-control-transfer],
 [gamepads][bs-gamepad], [gamepad modes/vibration][bs-gamepad-settings],
 [macros][bs-macros], [an example of game-specific smart controls][bs-smart].
-Habumi evidence: [single-instance mutex and map menu](../app/guscio/main.c),
-[command pipe](../app/guscio/tubo.c), [VM drives](../app/guscio/vm.c),
+Habumi evidence: [single-instance mutex and map menu](../app/shell/main.c),
+[command pipe](../app/shell/pipe.c), [VM drives](../app/shell/vm.c),
 [mapper](../qemu/ui-winq/winq-mappa.c), [learn mode](../qemu/ui-winq/winq-window.c).
 
 | ID | Priority | Capability | Status | Work remaining in Habumi |
@@ -147,8 +147,8 @@ Habumi evidence: [single-instance mutex and map menu](../app/guscio/main.c),
 
 BlueStacks references: [device settings and ADB][bs-settings],
 [location/shake/offline actions][bs-toolbar], [screen translation][bs-translation].
-Habumi evidence: [VM device launch](../app/guscio/vm.c),
-[configuration](../app/guscio/config.c), [host/guest helper inventory](../guest).
+Habumi evidence: [VM device launch](../app/shell/vm.c),
+[configuration](../app/shell/config.c), [host/guest helper inventory](../guest).
 
 | ID | Priority | Capability | Status | Work remaining in Habumi |
 | --- | --- | --- | --- | --- |

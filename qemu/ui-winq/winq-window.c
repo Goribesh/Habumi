@@ -1307,7 +1307,7 @@ static void winq_dimensiona_cliente(int w, int h)
         /* Zero e' cio' che GetDpiForWindow ritorna per un handle non valido:
          * si ricade sul riferimento invece di propagarlo, o il calcolo del
          * bordo darebbe una cornice assurda. Stessa guardia, stessa ragione,
-         * di dpi_di_finestra in app/guscio/dpi.c. */
+         * di dpi_di_finestra in app/shell/dpi.c. */
         if (!dpi) {
             dpi = 96;
         }

@@ -234,7 +234,7 @@ sed 's/\r$//' "$ROOT/app/release/Start.cmd" | sed 's/$/\r/' > "$STAGE/Start.cmd"
 
 echo "=== 4. controllo della struttura"
 # Il prodotto calcola la propria radice dall'eseguibile (due livelli sopra
-# runtime\bin\, guscio_radice_calcola in app/guscio/adb.c) e la VERIFICA
+# runtime\bin\, guscio_radice_calcola in app/shell/adb.c) e la VERIFICA
 # prima di usarla: senza una radice riconosciuta non parte, ed e' esattamente
 # questo il bloccante gia' pagato una volta (il doppio clic che non faceva
 # NIENTE). Se l'albero composto qui avesse una struttura diversa da quella

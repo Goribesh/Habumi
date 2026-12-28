@@ -115,7 +115,7 @@ for f in "$HERE"/ui-winq/winq*.c "$HERE"/ui-winq/winq*.h; do
     COPIATI=$((COPIATI + 1))
 done
 echo "=== $COPIATI sorgenti winq copiati in ui/"
-cp "$HERE/../app/guscio/habumi-session.h" "$SRC/ui/"
+cp "$HERE/../app/shell/habumi-session.h" "$SRC/ui/"
 
 # E CIO' CHE meson PRETENDE DEVE ESSERCI, verificato prima di arrivare a
 # configure: l'errore di meson arriva dopo minuti di risoluzione delle
@@ -320,7 +320,7 @@ echo "=== $QUANTI marcatori su $QUANTI presenti"
 # ACCETTAZIONE, che non e' "si applicano" ma "ricostruiscono cio' che compila":
 # partendo dal tarball, sei dei sette file toccati risultano IDENTICI all'albero
 # innestato. Il settimo (audio/audio-mixeng-be.c) differisce per due righe di
-# commento in cui la patch e' piu' aggiornata dell'albero (app/guscio/vm.c contro
+# commento in cui la patch e' piu' aggiornata dell'albero (app/shell/vm.c contro
 # il vecchio phase3/guscio/vm.c): il ricostruito e' piu' corretto dell'originale.
 #
 # E' cosi' che si e' scoperto WINQ_SUBMIT_SENZA_CTX0, 47 righe che vivevano solo

@@ -64,7 +64,7 @@ warning — fix what it points at.
 
 **`git add` with explicit file paths.** Never `git add -A`, and be careful with
 directory paths too: the test suites create scratch files under
-`app/guscio/`, and adding the directory sweeps them in.
+`app/shell/`, and adding the directory sweeps them in.
 
 **One commit per logical change**, and write *why* in the message, not what. The
 diff already says what.

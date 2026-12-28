@@ -239,7 +239,7 @@ static bool winq_wgl_formato(HWND hwnd)
  * si tace: il comportamento e' quello di sempre.
  *
  * WINQ_GL_FLUSH_WAIT=yes riporta l'attesa senza ricompilare, ed e' la chiave
- * gl_flush_wait di config.txt che arriva fin qui (vedi app/guscio/vm.c). */
+ * gl_flush_wait di config.txt che arriva fin qui (vedi app/shell/vm.c). */
 static bool winq_wgl_attesa_richiesta(void)
 {
     static int acceso = -1;

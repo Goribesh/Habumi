@@ -154,11 +154,11 @@ coexist:
 
 | where | what is fixed |
 |---|---|
-| `app/guscio/main.c` | the single-instance mutex, `HabumiShell.instance` |
-| `app/guscio/tubo.c` | the command pipe, `\\.\pipe\HabumiShell.commands`, created with `nMaxInstances = 1` |
+| `app/shell/main.c` | the single-instance mutex, `HabumiShell.instance` |
+| `app/shell/pipe.c` | the command pipe, `\\.\pipe\HabumiShell.commands`, created with `nMaxInstances = 1` |
 | `runtime/bin/config.txt` | `adb_port`, chosen in a file rather than assigned |
 | `runtime/bin/config.txt` | `clipboard_port`, same |
-| `app/guscio/vm.c` | one writable `data.img`, opened `cache=writeback` |
+| `app/shell/vm.c` | one writable `data.img`, opened `cache=writeback` |
 
 Two things make this cheaper than it looks. `system.img` and `vendor.img` are
 passed to QEMU `readonly=on`, so instances can share them: a new instance costs

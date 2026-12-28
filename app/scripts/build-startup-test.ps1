@@ -3,7 +3,7 @@
 param([string]$MsysBin='C:/msys64/clangarm64/bin')
 $ErrorActionPreference='Stop'
 $repoRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
-$source=Join-Path $repoRoot 'app/guscio'
+$source=Join-Path $repoRoot 'app/shell'
 $output=Join-Path $repoRoot 'research/results/ui-startup-20261013'
 New-Item -ItemType Directory -Path $output -Force|Out-Null
 $compiler=Join-Path $MsysBin 'clang.exe'

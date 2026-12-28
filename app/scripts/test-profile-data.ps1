@@ -73,7 +73,7 @@ try{MustFail {Export-HabumiDiagnostics -ProfileRoot $fixture -Destination (Join-
 if($CrossProcessProbe){
   $cc=Join-Path $MsysBin 'clang.exe';if(-not(Test-Path $cc)){throw "Missing clang: $cc"}
   $probe=Join-Path $fixture 'runtime/bin/profile-lock-probe.exe'
-  & $cc -std=c11 -Wall -Werror -O2 (Join-Path $repo 'app/guscio/test-profilo-lock.c') '-o' $probe
+  & $cc -std=c11 -Wall -Werror -O2 (Join-Path $repo 'app/shell/test-profile-lock.c') '-o' $probe
   if($LASTEXITCODE -ne 0){throw "clang probe compile failed: $LASTEXITCODE"}
   $old=Get-Location;Push-Location $fixture
   try{$proc=Start-Process -FilePath $probe -WindowStyle Hidden -PassThru -WorkingDirectory $fixture; $until=(Get-Date).AddSeconds(10);while(-not(Test-Path 'lock-ready.txt') -and (Get-Date) -lt $until){Start-Sleep -Milliseconds 50};Check (Test-Path 'lock-ready.txt') 'cross-process probe acquired fixture profile lock';MustFail {Export-HabumiDiagnostics -ProfileRoot $fixture -Destination (Join-Path $root 'cross-process-diag')} 'cross-process exclusive lock rejects concurrent operation';$proc.WaitForExit();Check ($proc.ExitCode -eq 0) 'cross-process lock probe exits cleanly'}finally{Pop-Location}

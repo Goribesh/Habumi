@@ -71,7 +71,7 @@ foreach($relative in $paths){
     New-Item -ItemType Directory -Path (Split-Path $to -Parent) -Force|Out-Null
     if($relative -notin @('runtime/bin/Habumi.exe','runtime/bin/config.txt')){Copy-Item -LiteralPath $from -Destination $to}
 }
-$source=Join-Path $repoRoot 'app/guscio'
+$source=Join-Path $repoRoot 'app/shell'
 if($ShellSourceDirectory){$source=(Resolve-Path -LiteralPath $ShellSourceDirectory).Path}
 $modules=@('main','finestra','vm','comandi','adb','config','registro','tubo','dpi','apk','file','rilascio','archivio','appunti','appunti-trama','varianti','dati','scarica','hyperv','sessione','config-edit','config-save','settings','fullscreen','screenshot','app-target','app-shortcut','app-library','file-export')
 $files=@($modules|ForEach-Object {Join-Path $source "$_.c"})

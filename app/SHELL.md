@@ -8,11 +8,11 @@
 
 Il supervisore Win32 che avvia QEMU con Android dentro, mostra i suoi progressi, e lo spegne pulito comunque lo si chieda -- da un bottone, da una finestra, o da Windows stesso.
 
-Sorgenti in `app/guscio/`, compilati in `runtime/bin/Habumi.exe` da `app/scripts/build-shell.sh`.
+Sorgenti in `app/shell/`, compilati in `runtime/bin/Habumi.exe` da `app/scripts/build-shell.sh`.
 
 ## Cos'e' e cosa non e'
 
-E' un supervisore, non un'interfaccia: apre QEMU, lo sorveglia con una macchina a stati (`vm.c`), e mostra in una finestra propria cio' che sta succedendo (`finestra.c`) -- le fasi dell'avvio col loro tempo, i bottoni hardware che Android non ha, il registro (`registro.c`) dove finiscono le tre sorgenti che contano: le decisioni del guscio, lo stderr di QEMU, la seriale del guest.
+E' un supervisore, non un'interfaccia: apre QEMU, lo sorveglia con una macchina a stati (`vm.c`), e mostra in una finestra propria cio' che sta succedendo (`window.c`) -- le fasi dell'avvio col loro tempo, i bottoni hardware che Android non ha, il registro (`log.c`) dove finiscono le tre sorgenti che contano: le decisioni del guscio, lo stderr di QEMU, la seriale del guest.
 
 **Non tocca la finestra di Android.** Quella e' `-display winq` (`qemu/ui-winq/`, vedi `qemu/HOST-WINDOW.md`): un'altra finestra Win32, quella dove il guest disegna e dove arrivano tocco e tastiera. Il guscio non ne conosce il contenuto, solo il ciclo di vita del processo che la possiede -- e un evento con nome (`HabumiShell.close`) che quella finestra segnala quando l'utente la chiude.
 
@@ -62,8 +62,8 @@ nuove, `test-varianti` e `test-dati` -- senza che nessuno tornasse a sommare. Co
 , ricontando con lo stesso comando invece che a mente: **556**.
 
 **Le dipendenze dichiarate in `test-shell.sh` sono la documentazione ESEGUIBILE dei confini.**
-Ogni prova linka solo i moduli che il suo modulo ha diritto di usare: se `rilascio.c` cominciasse
-a chiamare `vm_stato()`, la sua prova **non compilerebbe**. E' cosi' che «`rilascio.c` non dipende
+Ogni prova linka solo i moduli che il suo modulo ha diritto di usare: se `drop.c` cominciasse
+a chiamare `vm_stato()`, la sua prova **non compilerebbe**. E' cosi' che «`drop.c` non dipende
 da `vm.c`» resta vero invece di restare scritto in un commento.
 
 Due righe non sono conteggi e non vanno lette come tali. `test-file` **stampa la
@@ -97,7 +97,7 @@ runtime\bin\Habumi.exe --argomenti    (* stampa la riga di comando che darebbe a
 
 ## Le chiavi di configurazione
 
-`runtime/bin/config.txt`. Non serve per avviare: le chiavi assenti prendono il default, e un valore illeggibile non ferma nulla -- viene ignorato e la ragione finisce nel registro (`config_carica` in `app/guscio/config.c`, mai una riga generica "valore non valido").
+`runtime/bin/config.txt`. Non serve per avviare: le chiavi assenti prendono il default, e un valore illeggibile non ferma nulla -- viene ignorato e la ragione finisce nel registro (`config_carica` in `app/shell/config.c`, mai una riga generica "valore non valido").
 
 | chiave | default | intervallo | note |
 |---|---|---|---|
@@ -208,7 +208,7 @@ La finestra ha risposto `TRUE` (non ha rifiutato la chiusura), ha innescato lo s
 
 ## Quale meccanismo di rotazione e' servito
 
-**Non basta lo scambio delle dimensioni.** Il tubo con nome (`\\.\pipe\HabumiShell.commands`, `tubo.c`) manda a `winq` la risoluzione scambiata (`larghezza`/`altezza` invertite), e `winq` la applica davvero al device virtio-gpu (`dpy_set_ui_info` accetta, il device notifica `VIRTIO_GPU_EVENT_DISPLAY` al guest). Misurato: dopo il comando, `wm size`, `mRotation`, l'orientamento (`dumpsys | grep -E "land|port"`) e uno screencap restano ESATTAMENTE quelli di prima, non solo "coricati" -- il guest non si e' riconfigurato affatto in risposta all'evento.
+**Non basta lo scambio delle dimensioni.** Il tubo con nome (`\\.\pipe\HabumiShell.commands`, `pipe.c`) manda a `winq` la risoluzione scambiata (`larghezza`/`altezza` invertite), e `winq` la applica davvero al device virtio-gpu (`dpy_set_ui_info` accetta, il device notifica `VIRTIO_GPU_EVENT_DISPLAY` al guest). Misurato: dopo il comando, `wm size`, `mRotation`, l'orientamento (`dumpsys | grep -E "land|port"`) e uno screencap restano ESATTAMENTE quelli di prima, non solo "coricati" -- il guest non si e' riconfigurato affatto in risposta all'evento.
 
 **E' servito anche `user_rotation` via adb.** Il ripiego che effettivamente ruota lo schermo: `adb shell settings put system accelerometer_rotation 0` (altrimenti Android ripristina da solo la propria scelta) seguito da `adb shell settings put system user_rotation <0 o 1>`. Il verso si decide leggendo la stessa chiave che si sta per scrivere e invertendola -- non da "wm size", che in questo QEMU non cambia mai, e che quindi sceglierebbe sempre lo stesso verso e non tornerebbe mai indietro (misurato: con quella logica, due pressioni consecutive hanno dato `user_rotation=1` entrambe le volte).
 
@@ -329,7 +329,7 @@ durante un'installazione: la riga del kernel che nominava il pid giusto e' esist
 perduta al riavvio successivo. Di quel crash restano solo le righe copiate a mano prima di
 riavviare.
 
-Ora `archivio.c` **sposta** il file di prima invece di distruggerlo:
+Ora `archive.c` **sposta** il file di prima invece di distruggerlo:
 
 ```
 guest/logs/archive/serial-20260804-151016.log
@@ -480,8 +480,8 @@ ogni copia.
 | pezzo | dove |
 |---|---|
 | `guest/appunti-guest/` | l'app Android, firmata di piattaforma, in `/system/app/` |
-| `app/guscio/appunti-trama.{c,h}` | modulo PURO: trama, guardia contro l'eco, tetto. 50 prove, si compila da solo |
-| `app/guscio/appunti.c` | server su `127.0.0.1`, `AddClipboardFormatListener` sulla finestra del guscio |
+| `app/shell/appunti-trama.{c,h}` | modulo PURO: trama, guardia contro l'eco, tetto. 50 prove, si compila da solo |
+| `app/shell/clipboard.c` | server su `127.0.0.1`, `AddClipboardFormatListener` sulla finestra del guscio |
 | `guest/scripts/android-initramfs-init.sh` | l'overlay che mette l'APK in `/system/app` |
 
 **Il canale e' TCP verso `10.0.2.2`**, cioe' l'host visto dal guest attraverso la SLIRP che
@@ -960,10 +960,10 @@ quanti buffer tornano indietro. Senza quelle tre righe si continuava a discutere
 
   **C'era un ostacolo di metodo, non di codice, e e' stato rimosso.** Le prove si
   distruggevano a ogni avvio: `vm.c` cancellava `guest/logs/serial.log` in `vm_apri` (per
-  non leggere un `boot_completed` di due ore prima) e `registro.c` apriva il registro con `"w"`
+  non leggere un `boot_completed` di due ore prima) e `log.c` apriva il registro con `"w"`
   (per non prendere per nuovo un messaggio del penultimo avvio). Due scelte **giuste** che insieme
   rendevano impossibile indagare un guasto che capita una volta ogni qualche ora: i dati
-  sono sopravvissuti solo perche' letti a mano prima del riavvio successivo. Ora `archivio.c`
+  sono sopravvissuti solo perche' letti a mano prima del riavvio successivo. Ora `archive.c`
   **sposta** i due file invece di distruggerli (vedi la sezione sull'archivio piu' sotto), e il
   file attivo nasce pulito come prima.
 
@@ -983,7 +983,7 @@ quanti buffer tornano indietro. Senza quelle tre righe si continuava a discutere
 - **L'audio esce dal guest ma nessuna app dell'immagine lo produce**: vedi la sezione dell'audio qui sotto. Il difetto non e' nell'audio, e' che `com.android.providers.media.module` muore in ciclo.
 - **RISOLTO -- la memoria esterna non si montava, e la causa era una riga di manifest.** Il sintomo era una fila: `emulated;0 unmountable`, `/sdcard` con `Permission denied`, MediaProvider morto in ciclo, niente `content://media`, niente suonerie, niente screenshot, e Spotify che sembrava andare in crash (era un ANR). **Una sola causa:** `/vendor/etc/vintf/manifest.xml` dichiarava `android.hardware.media.omx@1.0` con `IOmx` e `IOmxStore`, e in `/vendor/bin/hw/` quel servizio **non esiste**. Chi chiedeva la lista dei codec restava appeso su hwservicemanager: lo stack dell'ANR lo dice esatto -- `MediaProvider.onCreate` -> `TranscodeHelperImpl.hasHDRPlugin` -> `MediaCodec.createDecoderByType` -> `MediaCodecList::getInstance` -> `BpMediaPlayerService::getCodecList` -> `ioctl` sul binder, per sempre. Senza `onCreate` niente sessione FUSE, senza sessione il volume non si monta, e il provider veniva riavviato in ciclo. **Il rimedio** e' togliere quella dichiarazione dal manifest del vendor: i codec software ci sono gia' altrove (APEX `com.android.media.swcodec` e `manifest_media_c2_software.xml`), quindi non si perde nulla. Dopo: `emulated;0 mounted`, `/sdcard` scrivibile, MediaProvider vivo, screenshot che funzionano, Spotify in primo piano con zero ANR. `vendor.img` e' stata modificata; la copia precedente e' `guest/images/android/riserva-mesa26.2/vendor.img.pre-omx`.
 - **Nessun installer**: si spedisce una cartella (`runtime/bin/`), non un pacchetto. Nessuna voce di registro, nessun collegamento creato in automatico.
-- **I bottoni hardware costano 100-300 ms l'uno**: ogni pressione lancia un processo `adb.exe` nuovo (vedi `app/guscio/adb.c`). Non e' stato misurato se questo dia fastidio all'uso reale: una sessione `adb shell` persistente per abbatterlo e' rimandata a dopo la misura.
+- **I bottoni hardware costano 100-300 ms l'uno**: ogni pressione lancia un processo `adb.exe` nuovo (vedi `app/shell/adb.c`). Non e' stato misurato se questo dia fastidio all'uso reale: una sessione `adb shell` persistente per abbatterlo e' rimandata a dopo la misura.
 - **La scadenza di Windows sullo spegnimento e' misurata di misura, non con margine.** Vedi la sezione sopra: 4485 ms contro pochi secondi concessi da Windows. Un margine stretto, non un margine comodo.
 - **L'evento con nome che segnala la chiusura della finestra di Android muore col processo del guscio.** Se il guscio muore PRIMA che l'utente chiuda quella finestra, la chiusura successiva ricade sul comportamento duro di prima di questo lavoro (vedi "il guscio muore" sopra). Non e' un peggioramento, ma non e' protetto.
 - **La rotazione resta un ripiego software** (vedi sopra): il device lato host fa la propria parte, il guest no, e la causa non e' nota.
@@ -1016,7 +1016,7 @@ Il guscio dichiara `PER_MONITOR_AWARE_V2` come prima istruzione di `main()`, pri
 
 Il layout vive in una funzione sola (`fin_disponi`), che riceve il DPI e scala ogni costante: la creazione, `WM_SIZE` e `WM_DPICHANGED` la chiamano tutte e tre. Il **carattere** si scala con i controlli, o crescono loro e il testo no — il sintomo sarebbe bottoni grandi con scritte minuscole.
 
-**`WM_DPICHANGED` è implementato, e non è provato — nemmeno in simulazione.** Non è una mancanza di un secondo monitor: `WM_DPICHANGED` porta il rettangolo suggerito come un **puntatore** in `lParam`, e il messaggio non è marshallato. Una `SendMessage` da un processo esterno — l'unico modo di "simularlo" dal di fuori, come farebbe uno script di verifica — farebbe dereferenziare al guscio un indirizzo valido solo nello spazio di memoria del *mittente*: letture di spazzatura, o un crash. Farlo per davvero costerebbe una di due cose: codice di prova scritto **dentro** il prodotto apposta per l'occasione, oppure `VirtualAllocEx` + `WriteProcessMemory` per piazzare il `RECT` nello spazio del guscio da fuori — scrivere nella memoria di un processo vivo per il solo scopo di provarlo. Nessuna delle due è stata pagata per un gestore di quattro righe. Quello che resta vero: il gestore c'è (`fin_wndproc`, ramo `WM_DPICHANGED`, in `app/guscio/finestra.c`), applica il rettangolo suggerito con `SetWindowPos` e richiama `fin_disponi` sul client risultante — lo stesso percorso già verificato di `WM_SIZE`. Il sintomo, se qualcosa non regge, sarà visibile subito al primo monitor con scala diversa collegato — finestra sfocata o della dimensione sbagliata — e non silenzioso.
+**`WM_DPICHANGED` è implementato, e non è provato — nemmeno in simulazione.** Non è una mancanza di un secondo monitor: `WM_DPICHANGED` porta il rettangolo suggerito come un **puntatore** in `lParam`, e il messaggio non è marshallato. Una `SendMessage` da un processo esterno — l'unico modo di "simularlo" dal di fuori, come farebbe uno script di verifica — farebbe dereferenziare al guscio un indirizzo valido solo nello spazio di memoria del *mittente*: letture di spazzatura, o un crash. Farlo per davvero costerebbe una di due cose: codice di prova scritto **dentro** il prodotto apposta per l'occasione, oppure `VirtualAllocEx` + `WriteProcessMemory` per piazzare il `RECT` nello spazio del guscio da fuori — scrivere nella memoria di un processo vivo per il solo scopo di provarlo. Nessuna delle due è stata pagata per un gestore di quattro righe. Quello che resta vero: il gestore c'è (`fin_wndproc`, ramo `WM_DPICHANGED`, in `app/shell/window.c`), applica il rettangolo suggerito con `SetWindowPos` e richiama `fin_disponi` sul client risultante — lo stesso percorso già verificato di `WM_SIZE`. Il sintomo, se qualcosa non regge, sarà visibile subito al primo monitor con scala diversa collegato — finestra sfocata o della dimensione sbagliata — e non silenzioso.
 
 **Un secondo limite dichiarato:** la scala per `scala_guest` si legge con `GetDpiForSystem`, cioè dallo schermo primario, perché la risoluzione del guest si decide prima che la finestra di Android esista. Su più schermi con scale diverse quel valore può non essere quello dello schermo su cui la finestra finirà.
 
@@ -1335,7 +1335,7 @@ dichiara i propri moduli: puo' essere tutta verde mentre il PRODOTTO non
 collega.** E' successo durante questo lavoro: tutte le suite verdi e
 `build-shell.sh` fermo su `undefined symbol: var_da_testo`, perche' lo
 script di build non era stato aggiornato per collegare il nuovo modulo
-`varianti.c`. Chi aggiunge un modulo lancia ANCHE `build-shell.sh`, non solo
+`variants.c`. Chi aggiunge un modulo lancia ANCHE `build-shell.sh`, non solo
 `test-shell.sh`.
 
 **Questo checkout ha `core.autocrlf` attivo: un `grep` sul file nell'albero
@@ -1358,7 +1358,7 @@ parola.
 ## Riferimenti
 
 - `qemu/HOST-WINDOW.md` -- il backend `-display winq`, la finestra dove Android disegna
-- `app/guscio/guscio.h` -- i tipi e le firme condivise fra i moduli del guscio
+- `app/shell/shell.h` -- i tipi e le firme condivise fra i moduli del guscio
 - `.superpowers/sdd/gu-task-8-report.md` -- il rapporto di questo task, coi numeri letterali di questa verifica
 
 - `.superpowers/sdd/sv-task-1-report.md` .. `sv-task-6-report.md`, `sv-riprova-report.md`, `sv-task-7-report.md` -- i rapporti del selettore di varianti, con le prove passo per passo
@@ -1595,7 +1595,7 @@ hypervisor Windows»** non e' attiva, QEMU esce subito, tre volte di fila, e l'a
 Fino a oggi chi installava vedeva un errore di QEMU e doveva **indovinare** che il rimedio era
 una funzionalita' di Windows: non c'era nessuna riga che la nominasse.
 
-`app/guscio/hyperv.c` lo chiede a Windows prima di partire.
+`app/shell/hyperv.c` lo chiede a Windows prima di partire.
 
 ### Perche' `WHvGetCapability` e non QEMU
 
@@ -1707,7 +1707,7 @@ Il muro vero non era la lingua: era **la virtualizzazione**. `-accel whpx` era c
 controllo, e chi non aveva la «Piattaforma hypervisor Windows» attiva vedeva un errore di QEMU
 e doveva indovinare che il rimedio fosse una funzionalita' di Windows.
 
-`app/guscio/hyperv.c` lo chiede a `WHvGetCapability` -- non a QEMU, che costerebbe un processo
+`app/shell/hyperv.c` lo chiede a `WHvGetCapability` -- non a QEMU, che costerebbe un processo
 a ogni avvio e dedurrebbe da una stringa. **Tre esiti e non due**: «non sono riuscito a
 chiederlo» non e' «non c'e'», e solo `HYPERV_NO` ferma.
 
@@ -1818,7 +1818,7 @@ vero, e lo trovera' sepolto.
 
 ### Il filtro, e perche' conta invece di nascondere
 
-`vm_riga_omx()` in `app/guscio/vm.c` riconosce la riga sul **nome esatto del servizio** --
+`vm_riga_omx()` in `app/shell/vm.c` riconosce la riga sul **nome esatto del servizio** --
 non sulla parola `omx`, cosi' un messaggio diverso che parli di OMX continua a comparire.
 Le righe riconosciute non finiscono nel registro, ma:
 

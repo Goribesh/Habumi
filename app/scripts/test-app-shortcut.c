@@ -7,7 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <wchar.h>
-#include "../guscio/app-shortcut.h"
+#include "../shell/app-shortcut.h"
 
 #define CHECK(expression) do { \
     if (!(expression)) { \

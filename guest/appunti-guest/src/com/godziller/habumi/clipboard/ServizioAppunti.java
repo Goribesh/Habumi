@@ -26,7 +26,7 @@ import java.nio.charset.StandardCharsets;
  * cosi' il guscio non deve sapere quando la VM esiste, e un riavvio del guest
  * si ripara da se'.
  *
- * LA TRAMA, identica al lato host (app/guscio/appunti-trama.c): 4 byte
+ * LA TRAMA, identica al lato host (app/shell/clipboard-frame.c): 4 byte
  * big-endian di lunghezza, poi il testo UTF-8 senza terminatore. Non righe
  * terminate da newline, perche' gli appunti sono multiriga di natura e con la
  * lunghezza davanti non serve nessuna protezione dei caratteri.

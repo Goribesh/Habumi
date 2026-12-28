@@ -59,7 +59,7 @@ machines beyond the current development PC.
 
 **Chosen direction:** Follow the Windows theme with a clean, compact layout and native controls. Respect the Windows light/dark preference consistently across the shell.
 
-**Bounded changes:** (1) clarify the startup/status area and group hardware actions into a compact, consistently sized toolbar; (2) distinguish power, navigation, and device controls through restrained Windows-native styling while preserving IDs and enabled states; (3) add clear hierarchy to the log with a visible label and readable native styling, keeping selection/copy and current tail/truncation behavior. The existing `fin_disponi` layout in `app/guscio/finestra.c` is the natural home for geometry changes. No new visual assets are established in the app, so do not assume or invent a brand asset set or introduce a framework rewrite.
+**Bounded changes:** (1) clarify the startup/status area and group hardware actions into a compact, consistently sized toolbar; (2) distinguish power, navigation, and device controls through restrained Windows-native styling while preserving IDs and enabled states; (3) add clear hierarchy to the log with a visible label and readable native styling, keeping selection/copy and current tail/truncation behavior. The existing `fin_disponi` layout in `app/shell/window.c` is the natural home for geometry changes. No new visual assets are established in the app, so do not assume or invent a brand asset set or introduce a framework rewrite.
 
 **Complete when:** The native shell builds and the redesigned controls remain usable at supported DPI settings and narrow/resized window sizes; the functional control and rotation checks from phase 4 still pass, and the log remains selectable and bounded.
 
@@ -67,10 +67,10 @@ machines beyond the current development PC.
 
 ## UI source map
 
-- `app/guscio/finestra.c`: native window, phase/status text, nine hardware buttons, log control, DPI-aware layout, and presentation of log updates.
-- `app/guscio/main.c`: message dispatch and state-machine progression; UI events are queued rather than doing long work in window callbacks.
-- `app/guscio/comandi.c`: asynchronous ADB control queue and rotation sequence.
-- `app/guscio/tubo.c`: shell-to-QEMU named-pipe commands.
+- `app/shell/window.c`: native window, phase/status text, nine hardware buttons, log control, DPI-aware layout, and presentation of log updates.
+- `app/shell/main.c`: message dispatch and state-machine progression; UI events are queued rather than doing long work in window callbacks.
+- `app/shell/commands.c`: asynchronous ADB control queue and rotation sequence.
+- `app/shell/pipe.c`: shell-to-QEMU named-pipe commands.
 - `qemu/ui-winq/winq-ciclo.c`: guest resolution update and request to resize the host window.
 - `qemu/ui-winq/winq-window.c`: HWND ownership, input, and posted resize handling.
 - `qemu/HOST-WINDOW.md`: threading and window-lifecycle constraints for the QEMU host window.

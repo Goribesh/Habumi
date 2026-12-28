@@ -7,7 +7,7 @@ $fixture = Join-Path $checks ([guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $fixture -Force | Out-Null
 
 try {
-    $guscio = Join-Path $repo 'app/guscio'
+    $guscio = Join-Path $repo 'app/shell'
     $editTest = Join-Path $fixture 'test-config-edit.exe'
     & $Clang -std=c11 -Wall -Werror `
         (Join-Path $guscio 'test-config-edit.c') `

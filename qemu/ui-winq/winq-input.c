@@ -408,7 +408,7 @@ void winq_key(WPARAM vk, LPARAM info, bool premuto)
  * Sia virtio_mouse_handler (BTN|REL) sia virtio_multitouch_handler (BTN|MTT)
  * rivendicano i BTN.
  *
- * La riga di comando (app/guscio/vm.c) lega tastiera e multitouch alla
+ * La riga di comando (app/shell/vm.c) lega tastiera e multitouch alla
  * console con display=gpu0 e lascia il mouse NON legato. Quindi:
  *   - il tocco, mandato con winq.con, viene preso al primo giro dal multitouch;
  *   - la rotella, mandata con NULL, salta tutto il primo giro (con con == NULL

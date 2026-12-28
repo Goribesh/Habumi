@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../guscio/screenshot.h"
+#include "../shell/screenshot.h"
 
 static char *utf8(const wchar_t *s)
 {

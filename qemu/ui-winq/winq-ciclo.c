@@ -241,7 +241,7 @@ static void winq_tubo_esegui(const char *comando)
 
 /* Chiude la connessione lato server con questo client e rimette subito
  * l'unica istanza in ascolto per il prossimo. QUESTA CHIAMATA MANCAVA, ed
- * era il difetto critico trovato dalla revisione: guscio/tubo.c apre, scrive
+ * era il difetto critico trovato dalla revisione: shell/pipe.c apre, scrive
  * e chiude un handle client a ogni comando (scelta motivata li'), ma quando
  * il client chiude, l'istanza SERVER resta CONNESSA a un client che non c'e'
  * piu' finche' qualcuno non chiama DisconnectNamedPipe. Con nMaxInstances = 1
@@ -302,7 +302,7 @@ static void winq_tubo_passo(void)
                 winq_tubo_esegui(accumulo);
             }
             quanti = 0;
-            /* Il comando e' completo: guscio/tubo.c apre, scrive e chiude a
+            /* Il comando e' completo: shell/pipe.c apre, scrive e chiude a
              * ogni comando, quindi a questo punto il client e' gia' sparito o
              * sta sparendo. Si disconnette e si riarma SUBITO, prima che il
              * prossimo giro della pompa possa accettare un nuovo client: vedi

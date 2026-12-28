@@ -195,7 +195,7 @@ audio=on
 #
 # The two differ ONLY in the system and data images -- vanilla uses system.img
 # and data.img, gapps uses system-gapps.img and data-gapps.img, chosen from a
-# table in app/guscio/varianti.c (var_percorsi). NO FILE IS EVER MOVED to
+# table in app/shell/variants.c (var_percorsi). NO FILE IS EVER MOVED to
 # change variant: only this line changes, and at the next start the shell reads
 # the right pair.
 #
