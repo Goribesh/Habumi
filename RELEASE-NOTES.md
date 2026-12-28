@@ -1,8 +1,9 @@
 # Release notes
 
-## 0.3.0-rc.4 — English codebase/IPC cleanup and AGPL dependency removal (candidate)
+## 0.3.0-rc.4 — English codebase/IPC cleanup, AGPL removal and 80 ms audio buffer
 
-Prepared as an unsigned experimental prerelease candidate following `0.3.0-rc.3`:
+Tagged as an unsigned experimental prerelease (`0.3.0-rc.4`, build commit
+`6c1343f`) following `0.3.0-rc.3`:
 
 - **AGPL-3.0 dependency removed:** QEMU is now built with `--disable-jack`
   (`Audio drivers: dsound sdl`). The runtime closure drops from 108 to **104
@@ -29,6 +30,12 @@ Prepared as an unsigned experimental prerelease candidate following `0.3.0-rc.3`
   `app/release/contenuto-native.txt`, updated `app/release/LICENSES/` to 104
   DLLs, and hardened `guest/scripts/build-app-list.ps1` for Windows PowerShell
   5.1 native stderr handling.
+
+Prepared assets and SHA-256 digests (`0.3.0-rc.4`, build commit `6c1343f`):
+
+- `Habumi-0.3.0-rc.4.zip`: `ea59d7ffe52cdda69b9500651d7ac466ad0e8008efaf3411027aba2c25e94ccd` (129,764,595 bytes)
+- `Habumi-0.3.0-rc.4-corresponding-source.zip`: `aea09d70ebdcae7e9f98a59b4951c395059fa1c8013dd051f44e4dcb80110a0f` (405,177,132 bytes)
+- `SHA256SUMS.txt`: `da08f79447a94a1796acbae155e5ff20fa9d131a7d04e3ba7ba74589648ee8ea` (199 bytes)
 
 Android `initramfs.img`, `maintenance-initramfs.img`, `kernel-guest-arm64`,
 `libvirglrenderer-1.dll`, and `opengl32.dll` are reused byte-identical from
