@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-# Prepara e compila sorgenti verificati senza usare il vecchio albero QEMU.
+# Prepares and builds verified sources without touching the old QEMU tree.
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$QemuSourceArchive,
       [Parameter(Mandatory)][string]$OutputRoot,

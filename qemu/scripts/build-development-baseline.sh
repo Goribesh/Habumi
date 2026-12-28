@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
-# Compila soltanto l'albero isolato preparato dalla ricetta PowerShell.
+# Builds only the isolated tree prepared by the PowerShell recipe.
 set -euo pipefail
 source_dir="$(cygpath -u "$1")"
 build_dir="$(cygpath -u "$2")"

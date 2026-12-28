@@ -1,39 +1,37 @@
 #!/bin/bash
-# Compila QEMU 11.0.3 in MSYS2 CLANGARM64, solo il target aarch64.
+# Builds QEMU 11.0.3 in MSYS2 CLANGARM64, aarch64 target only.
 #
-# Perche' dai sorgenti: il backend di display -display winq e' codice dentro QEMU,
-# e a un binario pacchettizzato non si aggiunge. La versione e' fissata a quella
-# che gia' usiamo (mingw-w64-clang-aarch64-qemu 11.0.3-1), cosi' l'unica variabile
-# e' la nostra aggiunta, non un cambio di versione mascherato.
+# Why from source: the -display winq backend lives inside QEMU and cannot be
+# added to a packaged binary. The version is pinned to match what we already
+# use (mingw-w64-clang-aarch64-qemu 11.0.3-1) so our addition is the only
+# variable, not a disguised version upgrade.
 #
-# Si compila SOLO aarch64-softmmu: gli altri target triplicherebbero il tempo
-# senza servire a nulla, dato che questo progetto emula solo aarch64.
+# Only aarch64-softmmu is built: other targets would triple build time with no
+# benefit because this project only emulates aarch64.
 set -euo pipefail
 VER="${QEMU_VERSION:-11.0.3}"
 SRC="$HOME/qemu-$VER"
 JOBS="${JOBS:-$(nproc)}"
 
-# Toolchain sbagliata produce un binario che si compila senza errori ma non
-# serve a nulla: MSVC su questa macchina non ha target ARM64, quindi senza
-# l'ambiente CLANGARM64 attivo 'clang' o non esiste o e' quello di un altro
-# sottosistema MSYS2 (MINGW64, UCRT64...) e produce codice x86_64.
+# The wrong toolchain compiles cleanly into a useless binary: MSVC on this
+# machine has no ARM64 target here, and outside CLANGARM64 'clang' is either
+# missing or targets another MSYS2 subsystem (MINGW64, UCRT64...) and emits
+# x86_64 code.
 if ! command -v clang >/dev/null 2>&1 || [ "$(clang -dumpmachine)" != "aarch64-w64-windows-gnu" ]; then
-    echo "ERRORE: serve l'ambiente MSYS2 CLANGARM64 (clang -dumpmachine deve" >&2
-    echo "rispondere aarch64-w64-windows-gnu). Lanciare con:" >&2
+    echo "ERROR: MSYS2 CLANGARM64 environment required (clang -dumpmachine must" >&2
+    echo "return aarch64-w64-windows-gnu). Launch with:" >&2
     echo "  MSYSTEM=CLANGARM64 /c/msys64/usr/bin/bash.exe -lc \"bash $0\"" >&2
     exit 1
 fi
 
-# 'diff' non fa parte della toolchain CLANGARM64: tests/qapi-schema/meson.build
-# lo invoca durante 'configure' anche se --target-list esclude i test e anche
-# se si costruisce solo qemu-system-aarch64.exe, perche' meson CONFIGURA tutta
-# la cartella tests/ a prescindere da cosa verra' poi chiesto a ninja. Senza
-# 'diff', configure fallisce a meta' con "ERROR: Program 'diff' not found or
-# not executable" dopo aver gia' speso tempo a risolvere tutto il resto. Sta
-# nel pacchetto msys 'diffutils' (senza prefisso mingw-w64-clang-aarch64-,
-# perche' e' uno strumento dell'ambiente MSYS, non della cross-toolchain).
+# 'diff' is not part of the CLANGARM64 toolchain: tests/qapi-schema/meson.build
+# invokes it during 'configure' even when --target-list excludes tests and we
+# only build qemu-system-aarch64.exe, because meson CONFIGURES all of tests/
+# regardless of what ninja builds. Without 'diff', configure fails halfway with
+# "ERROR: Program 'diff' not found or not executable". It lives in the MSYS
+# 'diffutils' package (no mingw-w64-clang-aarch64- prefix).
 if ! command -v diff >/dev/null 2>&1; then
-    echo "ERRORE: manca 'diff'. Installare con:" >&2
+    echo "ERROR: 'diff' is missing. Install with:" >&2
     echo "  pacman -S --needed diffutils" >&2
     exit 1
 fi
@@ -41,41 +39,23 @@ fi
 if [ ! -d "$SRC" ]; then
     cd "$HOME"
     [ -f "qemu-$VER.tar.xz" ] || curl -fL -O "https://download.qemu.org/qemu-$VER.tar.xz"
-    # NECESSARIO, non un'ottimizzazione: l'estrazione COMPLETA (senza questi
-    # --exclude) FALLISCE su questa macchina, provato di persona con la
-    # primissima versione di questo script, identica a quella del piano,
-    # senza alcuna esclusione: "tar -xf" e' uscito con stato 2 elencando
-    # symlink non creati sotto roms/ e tests/lcitool/. La causa: l'archivio
-    # ha 72 symlink (42 in roms/, 16 in tests/, 7 in subprojects/, 7 in
-    # rust/) e puntano tutti a file che ESISTONO nel tarball (es.
-    # "alpine-322-prep.sh -> alpine-prep.sh") -- non sono penzolanti in se'.
-    # Falliscono perche' su MSYS2, quando manca il privilegio nativo per
-    # creare symlink (niente Developer Mode, utente non amministratore), la
-    # creazione del symlink ripiega su un hard link, che richiede che il
-    # bersaglio esista GIA' SUL DISCO nel momento in cui tar lo processa: e'
-    # un problema di ORDINE nello stream dell'archivio, non di contenuto
-    # mancante. I simlink di subprojects/ e rust/ non hanno mai fallito
-    # nelle prove fatte (il loro bersaglio capita prima nello stream); quelli
-    # di roms/ e tests/lcitool/ si, sistematicamente, perche' l'archivio li
-    # scrive in quell'ordine ad ogni estrazione (e' deterministico, non va
-    # a fortuna). Escludere quelle due cartelle e' anche un risparmio quasi
-    # totale sui tempi (roms/ e' l'85% dei file dell'archivio: 71737 su
-    # 84758), ma il motivo per cui l'esclusione c'e' e' che senza non si
-    # estrae affatto, non che si estrae piu' lentamente.
+    # REQUIRED, not just an optimization: a FULL extraction (without these
+    # --exclude flags) FAILS on this machine with exit status 2 listing
+    # uncreated symlinks under roms/ and tests/lcitool/. The archive has 72
+    # symlinks (42 in roms/, 16 in tests/, 7 in subprojects/, 7 in rust/) that
+    # all point to files that DO exist in the tarball. On MSYS2 without native
+    # symlink privileges (no Developer Mode, non-admin), symlink creation falls
+    # back to hard links, which require the target to already exist on disk at
+    # extraction time -- an archive ordering issue, not missing content.
+    # Excluding roms/ and tests/lcitool/ also saves ~85% of extracted files
+    # (71,737 of 84,758).
     #
-    # roms/ contiene i sorgenti per RICOSTRUIRE i firmware (SeaBIOS, u-boot,
-    # edk2, skiboot...); i blob gia' compilati che QEMU usa a runtime stanno
-    # in pc-bios/ e vengono estratti comunque. Verificato che roms/ non serve
-    # a costruire qemu-system-aarch64.exe leggendo configure e i meson.build:
-    # configure cita roms/SLOF solo dentro "if have_target s390x-softmmu",
-    # mai eseguito con --target-list=aarch64-softmmu; pc-bios/meson.build e
-    # tests/{functional,qtest}/meson.build usano "roms" come nome di
-    # variabile meson, non come riferimento alla cartella.
+    # roms/ holds sources to REBUILD firmware (SeaBIOS, u-boot, edk2, skiboot...);
+    # the prebuilt blobs QEMU uses at runtime live in pc-bios/ and are still
+    # extracted. configure only mentions roms/SLOF under s390x-softmmu.
     #
-    # tests/lcitool/ e' la copia vendorizzata del progetto esterno
-    # libvirt-ci, usata dalla pipeline GitLab per preparare le immagini CI
-    # (docker/VM) su cui girano i test: non e' letta da meson/ninja per
-    # costruire l'emulatore.
+    # tests/lcitool/ is the vendored libvirt-ci project used by GitLab CI to
+    # prepare container/VM images and is not read when building the emulator.
     set +e
     tar -xf "qemu-$VER.tar.xz" \
         --exclude="qemu-$VER/roms/*" \
@@ -83,67 +63,39 @@ if [ ! -d "$SRC" ]; then
     tar_status=$?
     set -e
     if [ "$tar_status" -ne 0 ]; then
-        echo "ERRORE: 'tar -xf' e' uscito con stato $tar_status. Con ogni" >&2
-        echo "probabilita' sono altri symlink dell'archivio caduti nello" >&2
-        echo "stesso problema di roms/ e tests/lcitool/ (vedi commento sopra:" >&2
-        echo "hard link verso un bersaglio non ancora estratto, per mancanza" >&2
-        echo "del privilegio nativo di symlink su MSYS2). Leggere l'elenco" >&2
-        echo "sopra per capire quale altra cartella va esclusa e aggiungerla" >&2
-        echo "agli --exclude. $SRC e' rimasta a meta': cancellarla a mano" >&2
-        echo "prima di ritentare, altrimenti il prossimo avvio la trova gia'" >&2
-        echo "presente e salta l'estrazione senza completarla." >&2
+        echo "ERROR: 'tar -xf' exited with status $tar_status. Likely additional" >&2
+        echo "symlinks in the archive hit the same MSYS2 hard-link ordering" >&2
+        echo "issue described above. Check the output above to see which folder" >&2
+        echo "to add to --exclude. $SRC is incomplete: delete it manually before" >&2
+        echo "retrying, or the next run will see it exists and skip extraction." >&2
         exit 1
     fi
 fi
 
 cd "$SRC"
 if [ ! -f build/build.ninja ]; then
-    # Le opzioni rispecchiano cio' che serve al progetto: virglrenderer per il
-    # ponte, opengl per il percorso GL, sdl per mantenere il confronto A/B con
-    # -display sdl finche' -display winq non esiste ancora.
+    # Options match what the project needs: virglrenderer for the bridge,
+    # opengl for the GL path, sdl for A/B comparison with -display sdl.
     #
-    # --disable-tests: l'opzione NON ESISTE in QEMU 11.0.3 (ne' in configure
-    # ne' in meson_options.txt: "ERROR: unknown option --disable-tests").
-    # Non serve comunque, perche' chiediamo a ninja solo il target
-    # qemu-system-aarch64.exe: i test non vengono costruiti a meno che non
-    # si chieda esplicitamente "ninja test".
+    # --disable-tests does NOT exist in QEMU 11.0.3 (neither in configure nor
+    # meson_options.txt: "ERROR: unknown option --disable-tests"). It is also
+    # unnecessary because we ask ninja only for qemu-system-aarch64.exe.
     #
-    # --disable-guest-agent: qga (QEMU Guest Agent, il servizio Windows per
-    # l'integrazione host<->guest) richiede windmc per compilare il suo
-    # messaggio di risorse .mc. windmc non esiste in NESSUN repo MSYS2
-    # (verificato con "pacman -F windmc" dopo "pacman -Fy" su tutti i repo:
-    # nessun risultato), quindi con guest-agent lasciato al suo default
-    # "auto" configure fallisce con "ERROR: Program 'windmc' not found or
-    # not executable" dentro qga/meson.build. Non ci serve: costruiamo solo
-    # l'emulatore, non il servizio guest.
+    # --disable-guest-agent: qga requires windmc to compile its .mc resource
+    # messages, and windmc does not exist in any MSYS2 repo (checked with
+    # "pacman -F windmc" after "pacman -Fy"). We only build the emulator.
     #
-    # --prefix=/clangarm64 --bindir=bin --with-suffix=qemu: SENZA QUESTI
-    # l'avvio fallisce con "failed to find romfile "efi-virtio.rom"" anche
-    # se il file c'e' in runtime/share/qemu -- il sintomo inganna perche'
-    # parla di un file presente. A runtime QEMU non usa percorsi assoluti
-    # compilati: ricalcola il RELATIVO fra CONFIG_BINDIR e
-    # CONFIG_QEMU_DATADIR e lo applica alla cartella dell'eseguibile.
+    # --disable-jack: Habumi uses dsound only; disabling JACK removes libjack.dll
+    # and its transitive AGPL-3.0-or-later dependency libdb-6.2.dll.
     #
-    # Il colpevole e' configs/meson/windows.txt, un native-file che meson
-    # carica sempre su Windows e che impone la convenzione "tutto in una
-    # cartella sola" tipica dei programmi Windows: "bindir = ''" e
-    # "qemu_suffix = ''". Con bindir vuoto il relativo verso share/ e' solo
-    # "share/", senza "..": cerca in runtime/bin/share invece che in
-    # runtime/bin/../share = runtime/share. --prefix da solo non basta a
-    # correggerlo, perche' quei due valori restano vuoti qualunque sia il
-    # prefisso finche' non li si sovrascrive esplicitamente (il file stesso
-    # lo dice: "can still be overridden on the command line").
-    #
-    # --bindir=bin e --with-suffix=qemu sono le opzioni di configure che
-    # sovrascrivono quei due default (viste in scripts/meson-buildoptions.sh
-    # come -Dbindir=bin e -Dqemu_suffix=qemu), e ricreano il layout MSYS2
-    # bin/ accanto a share/qemu/ -- lo stesso che assemble_runtime.py
-    # riproduce in runtime/. --prefix=/clangarm64 resta comunque necessario:
-    # senza, il prefisso finisce dentro build/pyvenv (il venv Python di
-    # configure) invece che nel prefisso reale del pacchetto MSYS2. Non si
-    # esegue mai "ninja install", quindi questi tre valori servono solo ai
-    # percorsi compilati dentro il binario: nessun file di pacman viene
-    # toccato o sovrascritto.
+    # --prefix=/clangarm64 --bindir=bin --with-suffix=qemu: WITHOUT THESE,
+    # startup fails with "failed to find romfile \"efi-virtio.rom\"" even when
+    # the file exists in runtime/share/qemu. At runtime QEMU computes the
+    # relative path between CONFIG_BINDIR and CONFIG_QEMU_DATADIR from the
+    # executable directory. configs/meson/windows.txt sets bindir='' and
+    # qemu_suffix='' by default, which makes QEMU look in runtime/bin/share
+    # instead of runtime/share. These flags restore the MSYS2 layout (bin/
+    # beside share/qemu/). We never run "ninja install", so pacman is untouched.
     ./configure \
         --prefix=/clangarm64 \
         --bindir=bin \
@@ -157,10 +109,9 @@ if [ ! -f build/build.ninja ]; then
         --disable-docs \
         --disable-guest-agent
 fi
-# Idempotente per costruzione: se build/build.ninja esiste gia', configure non
-# viene rieseguito e ninja ricompila solo i file cambiati rispetto all'ultima
-# corsa, non l'intero albero.
+# Idempotent by design: if build/build.ninja already exists, configure is
+# skipped and ninja rebuilds only changed files.
 ninja -C build qemu-system-aarch64.exe -j "$JOBS"
 ls -l build/qemu-system-aarch64.exe
 ./build/qemu-system-aarch64.exe --version | head -1
-echo "=== QEMU-COMPILATO"
+echo "=== QEMU-BUILT"

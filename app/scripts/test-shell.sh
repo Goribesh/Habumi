@@ -1,10 +1,10 @@
 #!/bin/bash
-# app/scripts/test-shell.sh -- le prove del guscio, senza VM.
+# app/scripts/test-shell.sh -- shell unit tests, no VM required.
 #
-# Va lanciato in MSYS2 CLANGARM64, non in Git Bash: 'clang' li' o non esiste o
-# e' quello di un altro sottosistema. Con percorso assoluto, perche' quella
-# shell parte dalla propria home:
-#   MSYSTEM=CLANGARM64 /c/msys64/usr/bin/bash.exe -lc "bash <radice-del-progetto>/app/scripts/test-shell.sh"
+# Must run in MSYS2 CLANGARM64, not Git Bash: 'clang' is either missing there
+# or belongs to another subsystem. Use an absolute path because that shell
+# starts in its own home directory:
+#   MSYSTEM=CLANGARM64 /c/msys64/usr/bin/bash.exe -lc "bash <project-root>/app/scripts/test-shell.sh"
 set -euo pipefail
 cd "$(dirname "$0")/../shell"
 
@@ -13,59 +13,53 @@ for prova in log config vm dpi adb apk file drop archive clipboard-frame variant
     if [ ! -f "test-$prova.c" ]; then
         continue
     fi
-    # LE DIPENDENZE SONO LA DOCUMENTAZIONE ESEGUIBILE DEI CONFINI: se un modulo
-    # comincia a chiamare qualcosa che non e' nella sua riga, la prova non compila.
-    # E' cosi' che "drop.c non dipende da vm.c" resta vero invece di restare
-    # scritto. log.c tira dentro archive.c dal 04/08/2026, quindi chi linka
-    # il registro linka anche quello.
+    # DEPENDENCIES ARE EXECUTABLE BOUNDARY DOCUMENTATION: if a module starts
+    # calling something not listed on its line, the test fails to compile.
+    # That is how "drop.c does not depend on vm.c" stays true instead of just
+    # written down. log.c has depended on archive.c since 2026-08-04, so
+    # anything linking log.c also links archive.c.
     extra="log.c archive.c"
     if [ "$prova" = "log" ]; then extra="archive.c"; fi
-    # config.c chiama var_da_testo (variants.c) dalla riga "variante": chi
-    # linka config.c, direttamente o dentro il proprio extra, deve linkare
-    # anche variants.c, o il link fallisce con "undefined symbol: var_da_testo"
-    # a prescindere da cosa la singola prova chiami davvero -- e' cosi' per
-    # config stesso e per ognuna delle righe qui sotto che include config.c.
+    # config.c calls var_da_testo (variants.c) for the "variant" key: anything
+    # linking config.c, directly or via extra, must also link variants.c, or
+    # linking fails with "undefined symbol: var_da_testo" regardless of what
+    # the individual test calls.
     if [ "$prova" = "config" ]; then extra="log.c archive.c variants.c"; fi
     if [ "$prova" = "vm" ]; then extra="log.c archive.c config.c adb.c variants.c commands.c dpi.c pipe.c session.c -lbcrypt"; fi
     if [ "$prova" = "dpi" ]; then extra="log.c archive.c config.c variants.c"; fi
     if [ "$prova" = "adb" ]; then extra="log.c archive.c config.c variants.c"; fi
     if [ "$prova" = "apk" ]; then extra="log.c archive.c config.c adb.c variants.c"; fi
-    # file.c e archive.c non registrano e non eseguono: funzioni pure piu' due
-    # chiamate a Win32, zero dipendenze dagli altri moduli del guscio.
+    # file.c and archive.c neither log nor spawn processes: pure functions plus
+    # two Win32 calls, zero dependencies on other shell modules.
     if [ "$prova" = "file" ]; then extra=""; fi
     if [ "$prova" = "archive" ]; then extra=""; fi
-    # clipboard-frame.c e' PURO: niente Winsock, niente windows.h, niente moduli del
-    # guscio -- solo <stdint.h> <stdbool.h> <string.h> <stddef.h>. Questa riga
-    # vuota e' il confine reso eseguibile: il giorno che quel modulo chiamasse il
-    # registro o aprisse un socket, la sua prova non compilerebbe. Il formato di
-    # trama e la guardia contro l'eco si provano cosi' in millisecondi, senza VM
-    # e senza emulatore, che e' l'unico modo per cui vengono provati davvero.
+    # clipboard-frame.c is PURE: no Winsock, no windows.h, no shell modules --
+    # only <stdint.h> <stdbool.h> <string.h> <stddef.h>. This empty line is
+    # the executable boundary: if it ever calls the logger or opens a socket,
+    # its test stops compiling. Framing and echo guard are tested in
+    # milliseconds without a VM or emulator.
     if [ "$prova" = "clipboard-frame" ]; then extra=""; fi
-    # variants.c e' PURO come clipboard-frame.c: niente Win32, niente rete, nessun
-    # modulo del guscio. Questa riga vuota e' il confine reso eseguibile.
+    # variants.c is PURE like clipboard-frame.c: no Win32, no networking, no
+    # shell modules. This empty line enforces that boundary.
     if [ "$prova" = "variants" ]; then extra=""; fi
-    # hyperv.c non dipende da NIENTE del guscio: carica una DLL di Windows e
-    # legge un intero. Questa riga vuota e' il confine reso eseguibile -- il
-    # giorno che quel modulo scrivesse nel registro, la sua prova non
-    # compilerebbe, ed e' voluto: e' chiamato PRIMA che la finestra esista.
+    # hyperv.c depends on NOTHING in the shell: it loads a Windows DLL and
+    # reads an integer. This empty line enforces that boundary -- it is called
+    # BEFORE the window exists.
     if [ "$prova" = "hyperv" ]; then extra=""; fi
     if [ "$prova" = "app-target" ]; then extra=""; fi
     if [ "$prova" = "app-library" ]; then extra="app-target.c app-shortcut.c -lshell32 -lole32 -luuid -lgdi32"; fi
-    # data.c tocca Win32 (tar.exe, GetFileAttributesA, MoveFileExA) e ORA
-    # anche log.c: dati_sposta_con_riprova (condivisa con
-    # variante_estrai_immagine in main.c, vedi il commento su di lei in
-    # shell.h) scrive nel registro ogni tentativo di spostamento fallito e
-    # riprovato -- cosa che dati_comando_estrai e dati_cartella_temp, le sole
-    # funzioni pure di questo modulo, non facevano. log.c tira dentro
-    # archive.c (vedi il commento generale sopra), quindi entrambi vanno
-    # linkati.
+    # data.c uses Win32 (tar.exe, GetFileAttributesA, MoveFileExA) and NOW
+    # also log.c: dati_sposta_con_riprova (shared with variante_estrai_immagine
+    # in main.c, see its comment in shell.h) logs every failed and retried move,
+    # unlike the pure functions dati_comando_estrai and dati_cartella_temp.
+    # log.c pulls in archive.c, so both must be linked.
     if [ "$prova" = "data" ]; then extra="log.c archive.c"; fi
-    # drop.c registra, legge la Config, esegue adb e chiama i due moduli che
-    # sanno installare e copiare. NON dipende da vm.c: lo stato gli arriva come
-    # parametro, e per questo il guardiano si prova senza la macchina a stati.
+    # drop.c logs, reads Config, runs adb, and calls the install and copy
+    # modules. It does NOT depend on vm.c: state is passed as a parameter so
+    # the guard can be tested without the state machine.
     if [ "$prova" = "drop" ]; then extra="log.c archive.c config.c adb.c apk.c file.c variants.c"; fi
-    # test-vm include vm.c per esercitare la seriale fra due lanci; non si
-    # collega una seconda copia dello stesso modulo.
+    # test-vm.c #includes vm.c to exercise the serial log across two launches;
+    # do not link a second copy of the same module.
     modulo="$prova.c"
     if [ "$prova" = "vm" ]; then modulo=""; fi
     clang -std=c11 -Wall -Werror -o "test-$prova.exe" "test-$prova.c" $modulo $extra

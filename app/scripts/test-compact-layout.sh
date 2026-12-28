@@ -1,21 +1,21 @@
 #!/bin/bash
 set -euo pipefail
 
-radice="$(cd "$(dirname "$0")/../.." && pwd)"
+root="$(cd "$(dirname "$0")/../.." && pwd)"
 clang_bin="${CLANG:-clang}"
 if [ -n "${HABUMI_COMPACT_TEST_OUT:-}" ]; then
-    uscita="$HABUMI_COMPACT_TEST_OUT"
-    mkdir -p "$uscita"
-    pulisci=0
+    output="$HABUMI_COMPACT_TEST_OUT"
+    mkdir -p "$output"
+    cleanup=0
 else
-    uscita="$(mktemp -d)"
-    pulisci=1
+    output="$(mktemp -d)"
+    cleanup=1
 fi
-if [ "$pulisci" -eq 1 ]; then
-    trap 'rm -rf "$uscita"' EXIT
+if [ "$cleanup" -eq 1 ]; then
+    trap 'rm -rf "$output"' EXIT
 fi
 
-"$clang_bin" -std=c11 -Wall -Werror -I "$radice/app/shell" \
-    -o "$uscita/test-layout-compatto" \
-    "$radice/app/shell/test-compact-layout.c"
-"$uscita/test-layout-compatto"
+"$clang_bin" -std=c11 -Wall -Werror -I "$root/app/shell" \
+    -o "$output/test-compact-layout" \
+    "$root/app/shell/test-compact-layout.c"
+"$output/test-compact-layout"

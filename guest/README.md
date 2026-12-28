@@ -1,116 +1,121 @@
-# Fase 1 — struttura di build ed esecuzione
+# Phase 1 — build and run layout
 
-Tutto ciò che serve per costruire ed eseguire lo stack si ottiene con un comando:
+Everything needed to build and run the stack is invoked with a single command:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File guest\scripts\build-all.ps1
 ```
 
-È idempotente. Se manca qualcosa della toolchain, si ferma indicando il comando `pacman` da
-eseguire invece di installarlo di nascosto: quei comandi richiedono elevazione e vanno visti.
+It is idempotent. If part of the toolchain is missing, it stops and prints the
+`pacman` command to run instead of installing silently, because those commands
+require elevation and should be visible.
 
-## Cosa produce
+## What it produces
 
 ```
-runtime/                        autonomo, rigenerabile, git-ignored (~470 MB)
+runtime/                        self-contained, regenerable, git-ignored (~470 MB)
 ├── bin/
-│   ├── qemu-system-aarch64.exe QEMU 11.0.3 ARM64 nativo, whpx + venus
-│   ├── libvirglrenderer-1.dll  il nostro ponte: Venus + shim Win32
-│   └── *.dll                   105 dipendenze da clangarm64/bin
-├── share/qemu/                 firmware (edk2-aarch64-code.fd), keymap, ROM
-└── vulkan/                     ICD dzn: driver Vulkan dell'host
+│   ├── qemu-system-aarch64.exe native ARM64 QEMU 11.0.3, whpx + venus
+│   ├── libvirglrenderer-1.dll  our bridge: Venus + Win32 shim
+│   └── *.dll                   runtime dependencies from clangarm64/bin
+├── share/qemu/                 firmware (edk2-aarch64-code.fd), keymaps, ROMs
+└── vulkan/                     dzn ICD: host Vulkan driver fallback
 ```
 
-**Perché una directory nostra e non l'installazione MSYS2.** QEMU importa
-`libvirglrenderer-1.dll` per nome, e Windows la cerca nella directory dell'eseguibile prima che
-nel PATH: non esiste una variabile d'ambiente per sostituire il ponte. Durante le sonde si è
-copiata la DLL dentro `C:\msys64\clangarm64\bin`, cioè in un albero gestito da pacman — al primo
-`pacman -Syu` la modifica sparirebbe, e nel frattempo ogni altro programma che usa quel QEMU
-vedrebbe il nostro ponte. `assemble_runtime.py` copia invece QEMU e la chiusura delle sue
-dipendenze in `runtime/`, e MSYS2 resta intatto.
+**Why our own directory instead of the MSYS2 installation.** QEMU imports
+`libvirglrenderer-1.dll` by name, and Windows searches the executable directory
+before `PATH`: there is no environment variable to swap the bridge. During early
+probes we copied the DLL into `C:\msys64\clangarm64\bin` (managed by pacman),
+where the next `pacman -Syu` would overwrite it and every other QEMU user would
+see our bridge. `assemble_runtime.py` instead copies QEMU and its dependency
+closure into `runtime/`, leaving MSYS2 untouched.
 
-Due dettagli che quella chiusura deve gestire, e che si scoprono solo sbagliandoli:
+Two subtle details that closure must handle (discovered the hard way):
 
-- **`libEGL.dll` e `libGLESv2.dll` non compaiono in nessuna tabella di import.** libepoxy le
-  risolve a runtime con `LoadLibrary`, quindi `objdump -p` non le vede. Senza di esse QEMU muore
-  di segfault appena `-display egl-headless` crea un contesto. Su questa piattaforma le fornisce
-  **ANGLE**, che traduce GLES in D3D11: è il motivo per cui il GL dell'host è accelerato
-  sull'Adreno senza bisogno della Mesa d3d12 in `research/mesa`.
-- **l'indice delle DLL disponibili va costruito in minuscolo.** I nomi negli import non hanno un
-  case garantito (`MFPlat.DLL`, `KERNEL32.dll`): un confronto sensibile al case fa sembrare di
-  sistema una dipendenza reale, che quindi non viene copiata.
+- **`libEGL.dll` and `libGLESv2.dll` do not appear in any import table.**
+  `libepoxy` loads them at runtime with `LoadLibrary`, so `objdump -p` does not
+  see them. Without them, QEMU segfaults as soon as `-display egl-headless`
+  creates a context. On this platform they come from **ANGLE**, which translates
+  GLES to D3D11 — that is why host GL is accelerated on Adreno without needing
+  the Mesa d3d12 build in `research/mesa`.
+- **The available-DLL index must be built in lowercase.** Import table names do
+  not have guaranteed casing (`MFPlat.DLL`, `KERNEL32.dll`): a case-sensitive
+  lookup makes a real dependency look like a system DLL and skips copying it.
 
-## Dipendenze esterne
+## External dependencies
 
-| cosa | dove | perché non è nel repo |
+| Item | Location | Why not in repo |
 |---|---|---|
-| toolchain e QEMU | MSYS2 CLANGARM64 | pacchetti di sistema, ~1 GB |
-| sorgenti del ponte | `research/winq-virgl/` (clone di `winq-emu-virglrenderer` ramo `alpha10`) | terze parti; le nostre modifiche stanno in `research/patches/` e sono versionate |
-| ICD Vulkan host | `research/mesa/dzn/` | scaricato da `research/scripts/get-mesa.ps1` |
-| immagini guest | `guest/images/` | grandi e riscaricabili |
+| Toolchain and QEMU | MSYS2 CLANGARM64 | system packages, ~1 GB |
+| Bridge sources | `research/winq-virgl/` (clone of `winq-emu-virglrenderer` branch `alpha10`) | third-party; our changes live in `research/patches/` and are tracked |
+| Host Vulkan ICD | `research/mesa/dzn/` | downloaded by `research/scripts/get-mesa.ps1` |
+| Guest images | `guest/images/` | large and re-downloadable |
 
-Le patch in `research/patches/` **non sono opzionali**:
+The patches in `research/patches/` are **not optional**:
 
-- `0001` — `impl_tss_dtor_invoke()` è dichiarata in stile K&R e clang 22 promuove
-  `-Wstrict-prototypes` a errore sotto il `-Werror=pedantic` che il meson di virglrenderer
-  imposta. Senza, non compila.
-- `0002` — `create_eventfd` su Windows non poteva riuscire, e QEMU imbocca quel percorso da sé.
-  Senza, ogni contesto Venus fallisce.
+- `0001` — `impl_tss_dtor_invoke()` is declared K&R-style and clang 22 promotes
+  `-Wstrict-prototypes` to an error under virglrenderer meson's
+  `-Werror=pedantic`. Without it, compilation fails.
+- `0002` — `create_eventfd` on Windows could never succeed, and QEMU hits that
+  path automatically. Without it, every Venus context fails.
 
-## Pilotare un guest
+## Driving a guest
 
-`guest/scripts/guest_console.py` esegue QEMU e ne guida la console seriale leggendo l'output,
-invece di sparare comandi a tempo fisso. Gli scenari sono file di direttive; i percorsi sono
-relativi alla radice del repo.
+`guest/scripts/guest_console.py` runs QEMU and drives its serial console by
+reading output rather than sending commands on fixed timers. Scenarios are
+directive files; paths are relative to the repository root.
 
 ```powershell
 python guest\scripts\guest_console.py guest\scripts\probe-venus.scenario `
     --qemu runtime\bin\qemu-system-aarch64.exe --log guest\logs\venus.log
 ```
 
-Ogni passo riporta il tempo impiegato, e un passo che non arriva entro il suo timeout viene
-mostrato con le ultime righe ricevute. Serve a capire *dove* si blocca senza attendere la somma
-di tutte le pause: il boot di Alpine risulta 23,7 s contro i 65 s che si stavano attendendo a
-vuoto.
+Each step reports elapsed time, and a step that misses its timeout prints the
+last lines received. That shows *where* things stalled without waiting for the
+sum of all timeouts: Alpine boot measured 23.7 s versus the 65 s previously
+waited blindly.
 
-Scenari presenti:
+Included scenarios:
 
-| file | domanda a cui risponde |
+| File | Question answered |
 |---|---|
-| `probe-venus.scenario` | la catena Venus arriva fino a dzn? |
-| `probe-venus-debug.scenario` | quale ICD trova il loader del guest e cosa risponde |
-| `probe-gl-chain.scenario` | la catena OpenGL è accelerata? |
-| `probe-dri-inventory.scenario` | quali driver DRI ha il guest |
-| `probe-virgl-why.scenario` | perché manca il driver virgl |
+| `probe-venus.scenario` | Does the Venus chain reach dzn? |
+| `probe-venus-debug.scenario` | Which ICD does the guest loader find and how does it reply? |
+| `probe-gl-chain.scenario` | Is the OpenGL chain accelerated? |
+| `probe-dri-inventory.scenario` | Which DRI drivers does the guest have? |
+| `probe-virgl-why.scenario` | Why is the virgl driver missing? |
 
-## Parametri che non si scelgono a caso
+## Parameters that are not arbitrary
 
-- **`hostmem` non oltre 256M.** `blob=on` richiede `hostmem`, ma con `hostmem=512M` il firmware
-  del guest non trova alcun block device (`map: No mapping found`): il BAR non entra nella
-  finestra MMIO PCI della macchina `virt` e impedisce il mapping degli altri device. Misurato su
-  questa macchina; a 256M il guest boota.
-- **`VK_DRIVER_FILES` non va impostata**, ed è controintuitivo. La chiave
-  `HKLM\SOFTWARE\Khronos\Vulkan\Drivers` è vuota, da cui sembrava che senza indicare un ICD il
-  loader non trovasse nulla. Invece i driver di questa macchina si registrano **per device**: per
-  default il loader espone tre device, fra cui l'Adreno con driver **Qualcomm nativo** a Vulkan
-  1.3.295 e 147 estensioni, e due dzn a 1.2.350. Forzando un manifest dzn — il nostro o quello di
-  sistema — `vkCreateInstance` sull'host fallisce sempre con `-1`, verificato anche fuori da QEMU.
+- **`hostmem` no higher than 256M.** `blob=on` requires `hostmem`, but with
+  `hostmem=512M` guest firmware finds no block device (`map: No mapping found`):
+  the BAR does not fit in the `virt` machine's PCI MMIO window and blocks
+  mapping other devices. Measured on this machine; at 256M the guest boots.
+- **`VK_DRIVER_FILES` must not be set**, counterintuitively.
+  `HKLM\SOFTWARE\Khronos\Vulkan\Drivers` is empty, making it look like the
+  loader needs an explicit ICD. In reality drivers on this machine register
+  **per device**: by default the loader exposes three devices, including the
+  Adreno with the **native Qualcomm** driver (Vulkan 1.3.295, 147 extensions)
+  and two dzn devices (1.2.350). Forcing a dzn manifest — ours or the system's
+  — makes `vkCreateInstance` fail with `-1` on the host, verified outside QEMU.
 
+  `runtime/vulkan/` remains in the runtime as an explicit fallback, not the
+  default.
 
-  `runtime/vulkan/` resta nel runtime come ripiego esplicito, non come impostazione predefinita.
+- **`WINQ_DEVICE_EXCLUDE=Direct3D12` is required on this machine.** Of the three
+  host devices, both dzn devices hang indefinitely in `vkDeviceWaitIdle` when the
+  guest destroys the device, and any guest enumerating all devices (such as
+  `vulkaninfo`) hangs forever. The native Qualcomm driver completes the full
+  lifecycle. The bridge also accepts `WINQ_DEVICE_KEEP=<text>` for positive
+  selection.
 
-- **`WINQ_DEVICE_EXCLUDE=Direct3D12` serve, su questa macchina.** Dei tre device host, i due dzn
-  bloccano indefinitamente in `vkDeviceWaitIdle` quando il guest distrugge il device, e un guest
-  che enumera tutti i device — `vulkaninfo` lo fa — si appende per sempre. Il device con driver
-  Qualcomm nativo completa invece l'intero ciclo di vita. Il ponte accetta anche
-  `WINQ_DEVICE_KEEP=<testo>` per la selezione positiva.
-
-- **`WINQ_DIAG=1` accende la diagnostica del ponte**, che scrive in
-  `%LOCALAPPDATA%\winq-emu\virglrenderer.log`: nomi dei comandi Venus, batch del ring, fasi
-  dello smontaggio del device, device host esposti al guest. È l'unico modo per capire dove si
-  ferma qualcosa dentro il renderer — e va tenuto spento quando non serve, perché scrive una
-  riga per comando.
-- **niente `-nographic` insieme a `-display`.** `-nographic` imposta il display a `none` e
-  vince sull'opzione precedente, per cui `virtio-gpu-gl-pci` viene rifiutato con *the display
-  backend does not have OpenGL support enabled*. Per avere console seriale e GL insieme si usa
-  `-serial stdio` (o `-serial tcp:` come fa `guest_console.py`).
+- **`WINQ_DIAG=1` enables bridge diagnostics**, written to
+  `%LOCALAPPDATA%\winq-emu\virglrenderer.log`: Venus command names, ring
+  batches, device teardown phases, and host devices exposed to the guest. This
+  is the only way to see where something stalls inside the renderer — keep it
+  off otherwise because it logs one line per command.
+- **Never combine `-nographic` with `-display`.** `-nographic` forces the
+  display to `none` and overrides earlier options, causing `virtio-gpu-gl-pci`
+  to fail with *the display backend does not have OpenGL support enabled*. To
+  get both serial console and GL, use `-serial stdio` (or `-serial tcp:` like
+  `guest_console.py`).
