@@ -75,11 +75,13 @@ All 102 distinct license text files referenced by the inventory are present in
 `app/release/LICENSES/`.
 
 **Remaining audit gap, not hidden:** full per-component copyright and
-dependency-source auditing is still incomplete (`completeAudit: false`). In
-particular, generic GPL metadata for `gmp` lacks a version (both GPL-2.0 and
-GPL-3.0 texts are included without mapping one to a specific binary), and `lz4`
-covers both BSD-2-Clause library sources and non-library GPL tools. Details in
-`app/release/LICENSES/DLL-MSYS2-NOTA.txt` and `RUNTIME-INVENTORY.json`.
+dependency-source archiving is still incomplete (`completeAudit: false`).
+See the generated table in `app/release/LICENSES/THIRD-PARTY-SUMMARY.md` (which
+also records upstream `gmp` 6.3.0 `LGPL-3.0-or-later OR GPL-2.0-or-later` and
+`lz4` 1.10.0 `lib/` `BSD-2-Clause` clarifications, and flags
+`libdb-6.2.dll` / `AGPL-3.0-or-later` pulled in via `jack2` for review).
+Additional details are in `app/release/LICENSES/DLL-MSYS2-NOTA.txt` and
+`RUNTIME-INVENTORY.json`.
 
 ## Android Platform Tools
 
