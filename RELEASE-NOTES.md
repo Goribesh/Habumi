@@ -1,5 +1,42 @@
 # Release notes
 
+## 0.3.0-rc.5 — Applied GPU/display read-back, app-requested rotation, and V02/V04/V05 checks
+
+Prepared as an unsigned experimental prerelease (`0.3.0-rc.5`) building on
+`0.3.0-rc.4` (`104` DLLs, zero AGPL-3.0, English runtime/IPC/logs, `80 ms`
+DirectSound host buffer):
+
+- **Applied GPU and display read-back (`G01` / `G29`):** `More > Settings`
+  (`app/shell/settings.c`) and diagnostic export
+  (`app/release/Profile-SystemInfo.ps1`) now read bounded head/tail segments of
+  `guest/logs/shell.log` to display actual `GL_RENDERER`, `GL_VERSION`, guest
+  resolution, refresh rate, vCPU, memory, GL backend, and variant — never
+  inferred from `config.txt` when the log is absent (`test-profile-system-info`:
+  `33` checks passed).
+- **Asynchronous app-requested orientation sync (`H03`):** new
+  `app/shell/orientation.{c,h}` module (`test-orientation`: `29/29`, total
+  `16/16` shell suites + IPC passing) disables `fixed-to-user-rotation` after
+  startup sync and polls `mCurrentRotation` every `750 ms`, yielding/cancelling
+  on manual UI commands. Verified live on `ROTATION_0 -> ROTATION_90 ->
+  ROTATION_0` (`2560x1600` / `1600x2560 at 120 Hz`) with `Aperture`.
+- **Expanded validation (`V02` / `V04` / `V05`):**
+  - `V02`: `build-download-test.ps1` passed (hash, failure cleanup, cancel) and
+    automated `GApps -> Vanilla -> GApps` round-trip confirmed stock SystemUI
+    on Vanilla, strict data isolation, marker preservation, and clean shutdowns.
+  - `V04`: touch-sound-off audio check confirmed zero `AudioFlinger` underruns
+    and `16` vs `86-105` `snd-host` events (with one isolated `52.6 ms` GPU
+    stall dip to `93% played`).
+  - `V05`: two consecutive real Windows Modern Standby S0 cycles passed on the
+    same `habumi-qemu.exe` process (`5m 48s` Lid + `4.5 s` Power Button).
+- **Test reliability:** hardened `app/scripts/test-export-worker.ps1` for
+  Windows PowerShell 5.1 native `stderr` (`PASS: 12` checks).
+
+QEMU (`habumi-qemu.exe`, `--disable-jack`), `initramfs.img`,
+`maintenance-initramfs.img`, `kernel-guest-arm64`, `libvirglrenderer-1.dll`,
+and `opengl32.dll` are reused byte-identical from `0.3.0-rc.4`. See
+[RC5 readiness and `0.3.0` triage](docs/RELEASE-READINESS-0.3.0-rc.5.md) and
+[development status](docs/DEVELOPMENT-STATUS.md).
+
 ## 0.3.0-rc.4 — English codebase/IPC cleanup, AGPL removal and 80 ms audio buffer
 
 Published as an unsigned experimental prerelease
