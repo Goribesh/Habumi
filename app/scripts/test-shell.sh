@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../shell"
 
 esito=0
-for prova in log config vm dpi adb apk file drop archive clipboard-frame variants data hyperv app-target app-library; do
+for prova in log config vm dpi adb apk file drop archive clipboard-frame variants data hyperv app-target app-library orientation; do
     if [ ! -f "test-$prova.c" ]; then
         continue
     fi
@@ -48,6 +48,7 @@ for prova in log config vm dpi adb apk file drop archive clipboard-frame variant
     if [ "$prova" = "hyperv" ]; then extra=""; fi
     if [ "$prova" = "app-target" ]; then extra=""; fi
     if [ "$prova" = "app-library" ]; then extra="app-target.c app-shortcut.c -lshell32 -lole32 -luuid -lgdi32"; fi
+    if [ "$prova" = "orientation" ]; then extra="log.c archive.c dpi.c config.c variants.c"; fi
     # data.c uses Win32 (tar.exe, GetFileAttributesA, MoveFileExA) and NOW
     # also log.c: dati_sposta_con_riprova (shared with variante_estrai_immagine
     # in main.c, see its comment in shell.h) logs every failed and retried move,
@@ -61,7 +62,7 @@ for prova in log config vm dpi adb apk file drop archive clipboard-frame variant
     # test-vm.c #includes vm.c to exercise the serial log across two launches;
     # do not link a second copy of the same module.
     modulo="$prova.c"
-    if [ "$prova" = "vm" ]; then modulo=""; fi
+    if [ "$prova" = "vm" ] || [ "$prova" = "orientation" ]; then modulo=""; fi
     clang -std=c11 -Wall -Werror -o "test-$prova.exe" "test-$prova.c" $modulo $extra
     ./"test-$prova.exe" || esito=1
 done

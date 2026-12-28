@@ -73,7 +73,7 @@ foreach($relative in $paths){
 }
 $source=Join-Path $repoRoot 'app/shell'
 if($ShellSourceDirectory){$source=(Resolve-Path -LiteralPath $ShellSourceDirectory).Path}
-$modules=@('main','window','vm','commands','adb','config','log','pipe','dpi','apk','file','drop','archive','clipboard','clipboard-frame','variants','data','download','hyperv','session','config-edit','config-save','settings','fullscreen','screenshot','app-target','app-shortcut','app-library','file-export')
+$modules=@('main','window','vm','commands','adb','config','log','pipe','dpi','apk','file','drop','archive','clipboard','clipboard-frame','variants','data','download','hyperv','session','config-edit','config-save','settings','fullscreen','screenshot','app-target','app-shortcut','app-library','file-export','orientation')
 $files=@($modules|ForEach-Object {Join-Path $source "$_.c"})
 $files+=Join-Path $repoRoot 'app/release/data-job.c'
 & (Join-Path $MsysBin 'clang.exe') -std=c11 -Wall -Werror -O2 -mwindows -o (Join-Path $stage 'runtime/bin/Habumi.exe') @files -luser32 -lgdi32 -lcomctl32 -lshell32 -lws2_32 -lwinhttp -lbcrypt -ladvapi32 -lole32 -luuid -lwindowscodecs -lcomdlg32

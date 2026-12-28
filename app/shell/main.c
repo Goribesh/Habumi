@@ -25,6 +25,7 @@
 #include "screenshot.h"
 #include "app-library.h"
 #include "file-export.h"
+#include "orientation.h"
 
 #define GUSCIO_MUTEX  "HabumiShell.instance"
 
@@ -2656,6 +2657,8 @@ int main(int argc, char **argv)
      * message loop (the only place WM_CLOSE can arrive from). */
     finestra_messaggi_guscio(guscio_messaggio);
     comandi_schermo_callback(finestra_schermo);
+    comandi_rotazione_callback(orientamento_notifica);
+    orientamento_schermo_callback(finestra_schermo);
 
     if (!RegisterHotKey(finestra_handle(), ID_HOTKEY_TASTI,
                         MOD_CONTROL | MOD_ALT, 'T')) {
@@ -2797,6 +2800,7 @@ int main(int argc, char **argv)
         if (msg.message == WM_TIMER && msg.hwnd == finestra_handle() && msg.wParam != UI_CONTROLLI_TIMER) {
             VmStato s = vm_passo();
             apps_tick(&g_c,s==VM_PRONTO,g_chiudendo);
+            orientamento_tick(&g_c,s==VM_PRONTO,g_chiudendo);
 
             if (g_chiusura &&
                 WaitForSingleObject(g_chiusura, 0) == WAIT_OBJECT_0) {
@@ -2914,6 +2918,7 @@ int main(int argc, char **argv)
         bool appunti_fermi = appunti_ferma();
         bool sessione_fermata = sessione_ferma();
         screenshot_stop();
+        orientamento_reset();
         bool apps_stopped=apps_shutdown();
 
         vm_chiudi();

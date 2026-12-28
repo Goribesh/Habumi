@@ -296,6 +296,7 @@ typedef enum {
 bool comandi_accoda(const Config *c, ComandoUi tipo, int valore);
 void comandi_passo(void);
 void comandi_schermo_callback(void (*callback)(int, int));
+void comandi_rotazione_callback(void (*callback)(int, int, unsigned));
 bool comandi_annulla(void);
 bool comandi_in_corso(void);
 /* VM timer fallback retries retained cancellation without dispatching commands. */

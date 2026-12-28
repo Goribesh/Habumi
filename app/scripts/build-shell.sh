@@ -31,7 +31,7 @@ clang -std=c11 -Wall -Werror -O2 -mwindows \
       -o ../../runtime/bin/Habumi.exe \
       main.c window.c vm.c commands.c adb.c config.c log.c pipe.c dpi.c apk.c \
       file.c drop.c archive.c clipboard.c clipboard-frame.c variants.c \
-      data.c download.c hyperv.c session.c config-edit.c config-save.c settings.c fullscreen.c screenshot.c app-target.c app-shortcut.c app-library.c file-export.c ../release/data-job.c \
+      data.c download.c hyperv.c session.c config-edit.c config-save.c settings.c fullscreen.c screenshot.c app-target.c app-shortcut.c app-library.c file-export.c orientation.c ../release/data-job.c \
       -luser32 -lgdi32 -lcomctl32 -lshell32 -lws2_32 -lwinhttp -lbcrypt -ladvapi32 -lole32 -luuid -lwindowscodecs -lcomdlg32
 
 echo "done: runtime/bin/Habumi.exe"

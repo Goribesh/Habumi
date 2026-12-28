@@ -13,7 +13,9 @@ static int testa, quanti, fase, larghezza, altezza, rotazione;
 static AdbComando *cliente;
 static bool attiva, annullando;
 static void (*schermo_callback)(int, int);
+static void (*rotazione_callback)(int, int, unsigned);
 void comandi_schermo_callback(void (*callback)(int, int)) { schermo_callback = callback; }
+void comandi_rotazione_callback(void (*callback)(int, int, unsigned)) { rotazione_callback = callback; }
 static ULONGLONG iniziata;
 static const char *nomi[] = {"power", "volume up", "volume down", "home",
                             "back", "recent apps", "rotation", "density",
@@ -137,6 +139,7 @@ void comandi_passo(void)
             unsigned rotazione_host = (4 - destinazione) % 4;
             bool consegnato = tubo_risoluzione_ruotata(w, h, rotazione_host);
             if (consegnato && schermo_callback) { schermo_callback(w, h); }
+            if (consegnato && rotazione_callback) { rotazione_callback(larghezza, altezza, destinazione); }
             if (!consegnato) {
                 registro_riga(REG_GUSCIO, "rotation: command pipe did not deliver the presentation target");
             }
