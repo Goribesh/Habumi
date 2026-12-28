@@ -135,11 +135,14 @@ measurement. The frame budget at the shipped 120 Hz is 8.3 ms.
 ## Host and lifecycle
 
 **Only one Android variant runs at a time.** Vanilla and GApps profiles have
-separate data images and are selected at startup. RC3 keeps stock SystemUI on
+separate data images and are selected at startup. RC4 keeps stock SystemUI on
 the verified Vanilla build, applies the compatibility probe on GApps, and
 prevents QEMU from inheriting the image-verification handle. In-place
-GApps-to-Vanilla replacement passed on the development PC; full first-run
-cancellation/retry and both-direction automated coverage remain open. See
+GApps-to-Vanilla menu replacement passed on RC3, and automated
+`GApps -> Vanilla -> GApps` round-trip verification (`v02-switch-test`, 28
+December) confirmed strict data isolation and marker preservation alongside
+`build-download-test.ps1` (hash, failure cleanup, and cancellation). Live
+first-run UI download/cancel/retry dialogs over the network remain open. See
 [RELEASE-NOTES.md](RELEASE-NOTES.md).
 
 **Suspend/resume callbacks passed two consecutive S0 cycles on `0.3.0-rc.4`;
