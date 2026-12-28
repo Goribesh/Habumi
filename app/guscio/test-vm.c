@@ -227,7 +227,7 @@ static void la_variante_sceglie_le_immagini(void)
  * stringa che vm_argomenti scrive.
  *
  * Si saltano di proposito i percorsi che non cominciano con "guest/":
- * runtime/bin/qemu-nostro.exe e' l'eseguibile stesso, mai un argomento passato
+ * runtime/bin/habumi-qemu.exe e' l'eseguibile stesso, mai un argomento passato
  * a se stesso, e adb.exe non c'entra con la riga di comando di QEMU (lo apre
  * un processo separato). Non e' una svista: sono gli unici due elementi di
  * vm_necessari che non hanno nulla da cercare in buf. */
@@ -421,19 +421,19 @@ static void il_riavvio_chiude_il_proprio_lettore_prima_di_ruotare(void)
     CHECK(SetCurrentDirectoryA(radice));
     CHECK(CreateDirectoryA("guest", NULL));
     CHECK(CreateDirectoryA("guest/logs", NULL));
-    f = fopen("guest/logs/sessione-viva.log", "wb");
+    f = fopen("guest/logs/serial.log", "wb");
     CHECK(f != NULL);
     if (f) {
         fputs("prova della sessione precedente\n", f);
         fclose(f);
     }
-    vm_seriale = fopen("guest/logs/sessione-viva.log", "rb");
+    vm_seriale = fopen("guest/logs/serial.log", "rb");
     CHECK(vm_seriale != NULL);
     vm_seriale_pos = 0;
     vm_seriale_frammento = false;
     CHECK(vm_segui_seriale() == 1);
     CHECK(!strcmp(vm_punto_seriale, "prova della sessione precedente"));
-    f = fopen("guest/logs/sessione-viva.log", "ab");
+    f = fopen("guest/logs/serial.log", "ab");
     CHECK(f != NULL);
     if (f) {
         fputs("[ 35.210] calling chr_dev_init", f);
@@ -441,7 +441,7 @@ static void il_riavvio_chiude_il_proprio_lettore_prima_di_ruotare(void)
     }
     CHECK(vm_segui_seriale() == 0);
     CHECK(!strcmp(vm_punto_seriale, "prova della sessione precedente"));
-    f = fopen("guest/logs/sessione-viva.log", "ab");
+    f = fopen("guest/logs/serial.log", "ab");
     CHECK(f != NULL);
     if (f) {
         fputs("+0x0/0xa8 @ 1\n", f);
@@ -449,7 +449,7 @@ static void il_riavvio_chiude_il_proprio_lettore_prima_di_ruotare(void)
     }
     CHECK(vm_segui_seriale() == 1);
     CHECK(!strcmp(vm_punto_seriale, "calling chr_dev_init"));
-    f = fopen("guest/logs/sessione-viva.log", "ab");
+    f = fopen("guest/logs/serial.log", "ab");
     CHECK(f != NULL);
     if (f) {
         for (int i = 0; i < 1200; i++) { fputc('x', f); }
@@ -458,21 +458,21 @@ static void il_riavvio_chiude_il_proprio_lettore_prima_di_ruotare(void)
     }
     CHECK(vm_segui_seriale() > 1);
     CHECK(!vm_punto_seriale[0]);
-    CHECK(!DeleteFileA("guest/logs/sessione-viva.log"));
+    CHECK(!DeleteFileA("guest/logs/serial.log"));
     CHECK(GetLastError() == ERROR_SHARING_VIOLATION);
     config_default(&c);
     vm_c = &c;
-    /* Il lancio fallisce perche' runtime/bin/qemu-nostro.exe non esiste qui.
+    /* Il lancio fallisce perche' runtime/bin/habumi-qemu.exe non esiste qui.
      * La rotazione deve pero' essere gia' riuscita, senza perdere la prova. */
     CHECK(!vm_lancia());
     CHECK(vm_seriale == NULL);
     CHECK(!vm_punto_seriale[0] && !vm_blocco_silenzio && !vm_seriale_frammento);
-    CHECK(GetFileAttributesA("guest/logs/sessione-viva.log") ==
+    CHECK(GetFileAttributesA("guest/logs/serial.log") ==
           INVALID_FILE_ATTRIBUTES);
-    ricerca = FindFirstFileA("guest/logs/archivio/sessione-viva-*.log", &dato);
+    ricerca = FindFirstFileA("guest/logs/archive/serial-*.log", &dato);
     CHECK(ricerca != INVALID_HANDLE_VALUE);
     if (ricerca != INVALID_HANDLE_VALUE) {
-        snprintf(archivio, sizeof(archivio), "guest/logs/archivio/%s",
+        snprintf(archivio, sizeof(archivio), "guest/logs/archive/%s",
                  dato.cFileName);
         f = fopen(archivio, "rb");
         CHECK(f != NULL);
@@ -485,8 +485,8 @@ static void il_riavvio_chiude_il_proprio_lettore_prima_di_ruotare(void)
         CHECK(DeleteFileA(archivio));
     }
     vm_chiudi();
-    DeleteFileA("guest/logs/sessione-viva.log");
-    CHECK(RemoveDirectoryA("guest/logs/archivio"));
+    DeleteFileA("guest/logs/serial.log");
+    CHECK(RemoveDirectoryA("guest/logs/archive"));
     CHECK(RemoveDirectoryA("guest/logs"));
     CHECK(RemoveDirectoryA("guest"));
     CHECK(SetCurrentDirectoryA(precedente));
@@ -514,7 +514,7 @@ static void qemu_non_crea_console_e_conserva_stderr(void)
     CHECK(CreateDirectoryA("runtime/bin", NULL));
     CHECK(CreateDirectoryA("guest", NULL));
     CHECK(CreateDirectoryA("guest/logs", NULL));
-    CHECK(CopyFileA(self, "runtime/bin/qemu-nostro.exe", TRUE));
+    CHECK(CopyFileA(self, "runtime/bin/habumi-qemu.exe", TRUE));
     config_default(&c);
     vm_c = &c;
     CHECK(SetEnvironmentVariableA("HABUMI_VM_CONSOLE_PROBE", "1"));
@@ -541,7 +541,7 @@ static void qemu_non_crea_console_e_conserva_stderr(void)
     }
     vm_chiudi();
     vm_c = NULL;
-    CHECK(DeleteFileA("runtime/bin/qemu-nostro.exe"));
+    CHECK(DeleteFileA("runtime/bin/habumi-qemu.exe"));
     CHECK(DeleteFileA("console-probe.txt"));
     CHECK(RemoveDirectoryA("runtime/bin"));
     CHECK(RemoveDirectoryA("runtime"));

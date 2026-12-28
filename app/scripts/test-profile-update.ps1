@@ -16,7 +16,7 @@ function Build-Package([string]$Name,[string]$Version,[string]$ExeText,[switch]$
     New-Item -ItemType Directory -Path $source|Out-Null
     Write-Bytes (Join-Path $source 'Habumi.exe') ([Text.Encoding]::UTF8.GetBytes($ExeText))
     Write-Bytes (Join-Path $source 'runtime/bin/Habumi.exe') ([Text.Encoding]::UTF8.GetBytes($ExeText+'-runtime'))
-    Write-Bytes (Join-Path $source 'runtime/bin/qemu-nostro.exe') ([byte[]](1,2,3,4))
+    Write-Bytes (Join-Path $source 'runtime/bin/habumi-qemu.exe') ([byte[]](1,2,3,4))
     Write-Bytes (Join-Path $source 'runtime/bin/config.txt') ([Text.Encoding]::UTF8.GetBytes('package-default-must-not-install'))
     Write-Bytes (Join-Path $source 'runtime/keymaps/default.txt') ([Text.Encoding]::UTF8.GetBytes('package-map-must-not-install'))
     Write-Bytes (Join-Path $source 'runtime/empty-data.zip') ([byte[]](9,8,7))
@@ -35,7 +35,7 @@ function Build-Package([string]$Name,[string]$Version,[string]$ExeText,[switch]$
 function New-Profile([string]$Path){
     New-Item -ItemType Directory -Path (Join-Path $Path 'runtime/bin') -Force|Out-Null
     Write-Bytes (Join-Path $Path 'runtime/bin/Habumi.exe') ([Text.Encoding]::UTF8.GetBytes('old-runtime'))
-    Write-Bytes (Join-Path $Path 'runtime/bin/qemu-nostro.exe') ([byte[]](0,0))
+    Write-Bytes (Join-Path $Path 'runtime/bin/habumi-qemu.exe') ([byte[]](0,0))
     Write-Bytes (Join-Path $Path 'runtime/bin/config.txt') ([Text.Encoding]::UTF8.GetBytes('user-config'))
     Write-Bytes (Join-Path $Path 'runtime/keymaps/default.txt') ([Text.Encoding]::UTF8.GetBytes('user-keymap'))
     Write-Bytes (Join-Path $Path 'guest/images/android/data.img') ([Text.Encoding]::UTF8.GetBytes('user-data'))
@@ -117,7 +117,7 @@ Expect-Failure {Install-HabumiUpdate -ProfileRoot $versionProfile -ArchivePath $
 Assert-Update ([IO.File]::ReadAllText((Join-Path $versionProfile 'runtime/bin/Habumi.exe')) -eq 'old-runtime') 'Downgrade refusal changed software.'
 
 $lockedProfile=Join-Path $fixture 'locked-replacement';New-Profile $lockedProfile
-$held=[IO.File]::Open((Join-Path $lockedProfile 'runtime/bin/qemu-nostro.exe'),[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+$held=[IO.File]::Open((Join-Path $lockedProfile 'runtime/bin/habumi-qemu.exe'),[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
 try{Expect-Failure {Install-HabumiUpdate -ProfileRoot $lockedProfile -ArchivePath $package.Zip -ExpectedSHA256 $package.SHA -PackageFilesPath $package.Manifest} 'Locked replacement did not fail.'}finally{$held.Dispose()}
 Assert-Update ([IO.File]::ReadAllText((Join-Path $lockedProfile 'runtime/bin/Habumi.exe')) -eq 'old-runtime') 'Failed replacement did not roll back previous writes.'
 Assert-Update (-not(Test-Path -LiteralPath (Join-Path $lockedProfile 'software-update.lock'))) 'Verified rollback left an active marker.'

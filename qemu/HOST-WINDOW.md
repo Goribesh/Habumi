@@ -93,7 +93,7 @@ Sono tutte misurate su questa macchina. Il sintomo è scritto perché è ciò ch
 
 **`getevent` bufferizza.** Leggere il file mentre il processo gira conta meno di quanto c'è. Si legge **dopo** l'uscita. Sintomo: una registrazione piena letta come «zero eventi».
 
-**I log vecchi ingannano.** `guest/logs/sessione-viva.log` e `qemu-stderr.log` restano dopo la VM. Sintomo: un `boot_completed` di due ore prima preso per la prova appena fatta, o un'asserzione vecchia riportata come nuova. Cancellarli prima di ogni prova, o guardarne l'mtime.
+**I log vecchi ingannano.** `guest/logs/serial.log` e `qemu-stderr.log` restano dopo la VM. Sintomo: un `boot_completed` di due ore prima preso per la prova appena fatta, o un'asserzione vecchia riportata come nuova. Cancellarli prima di ogni prova, o guardarne l'mtime.
 
 **Il dispositivo di puntamento deve accordarsi al backend.** `virtio-mouse` dichiara `MASK_BTN` ma non `MASK_MTT`; `virtio-multitouch` il contrario per i `REL`. QEMU **non avvisa** quando un evento non ha destinatario: `qemu_input_find_handler` (`ui/input.c:101-122`) lo scarta in silenzio. Sintomo con il dispositivo sbagliato: al guest arrivano i `BTN_TOUCH` ma **non le posizioni** — Android sa che un dito è appoggiato e non sa dove, quindi «il tocco non fa nulla» mentre ogni verifica sul codice risulta corretta. Misurato: 398 eventi consegnati a `virtio-mouse-device`, zero al multitouch che non c'era. Il lanciatore ora lo risolve da sé con `-Puntatore auto`.
 

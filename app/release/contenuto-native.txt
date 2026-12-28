@@ -1,5 +1,5 @@
 # Native Vulkan prerelease allowlist. No installed Android data or logs.
-# The unused stock qemu-system-aarch64.exe is excluded; Habumi launches qemu-nostro.exe.
+# The unused stock qemu-system-aarch64.exe is excluded; Habumi launches habumi-qemu.exe.
 runtime/bin/AdbWinApi.dll
 runtime/bin/AdbWinUsbApi.dll
 runtime/bin/Habumi.exe
@@ -111,7 +111,7 @@ runtime/bin/nss3.dll
 runtime/bin/nssutil3.dll
 runtime/bin/opengl32.dll
 runtime/bin/qemu-img.exe
-runtime/bin/qemu-nostro.exe
+runtime/bin/habumi-qemu.exe
 runtime/bin/zlib1.dll
 runtime/share/qemu/QEMU,cgthree.bin
 runtime/share/qemu/QEMU,tcx.bin

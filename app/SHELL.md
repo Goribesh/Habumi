@@ -14,7 +14,7 @@ Sorgenti in `app/guscio/`, compilati in `runtime/bin/Habumi.exe` da `app/scripts
 
 E' un supervisore, non un'interfaccia: apre QEMU, lo sorveglia con una macchina a stati (`vm.c`), e mostra in una finestra propria cio' che sta succedendo (`finestra.c`) -- le fasi dell'avvio col loro tempo, i bottoni hardware che Android non ha, il registro (`registro.c`) dove finiscono le tre sorgenti che contano: le decisioni del guscio, lo stderr di QEMU, la seriale del guest.
 
-**Non tocca la finestra di Android.** Quella e' `-display winq` (`qemu/ui-winq/`, vedi `qemu/HOST-WINDOW.md`): un'altra finestra Win32, quella dove il guest disegna e dove arrivano tocco e tastiera. Il guscio non ne conosce il contenuto, solo il ciclo di vita del processo che la possiede -- e un evento con nome (`AndroidRuntimeGuscio.chiusura`) che quella finestra segnala quando l'utente la chiude.
+**Non tocca la finestra di Android.** Quella e' `-display winq` (`qemu/ui-winq/`, vedi `qemu/HOST-WINDOW.md`): un'altra finestra Win32, quella dove il guest disegna e dove arrivano tocco e tastiera. Il guscio non ne conosce il contenuto, solo il ciclo di vita del processo che la possiede -- e un evento con nome (`HabumiShell.close`) che quella finestra segnala quando l'utente la chiude.
 
 **Non e' un installer.** Si spedisce una cartella (`runtime/bin/`): l'eseguibile, le DLL di QEMU, `adb.exe` accanto, `config.txt`. Nessun pacchetto, nessuna voce di registro, nessun collegamento creato da solo.
 
@@ -87,7 +87,7 @@ mentre la riga in testa diceva ancora 385. La lezione e' sempre la stessa e orma
 quattro occorrenze: questi numeri si
 ricopiano da un'esecuzione vera, non si aggiornano a mente sommando il proprio contributo.
 
-Nessuna di queste prove avvia QEMU: costerebbe due minuti ciascuna. Il ciclo di vita vero (`vm_apri`/`vm_passo`/`vm_avvia_spegnimento`) si verifica avviando `runtime/bin/Habumi.exe` dalla radice del progetto e guardando la finestra e `guest/logs/sessione-viva.log`.
+Nessuna di queste prove avvia QEMU: costerebbe due minuti ciascuna. Il ciclo di vita vero (`vm_apri`/`vm_passo`/`vm_avvia_spegnimento`) si verifica avviando `runtime/bin/Habumi.exe` dalla radice del progetto e guardando la finestra e `guest/logs/serial.log`.
 
 Due modi senza VM, per verificare la configurazione senza pagare l'avvio:
 ```
@@ -127,7 +127,7 @@ Tutte misurate su questa macchina, ognuna con l'ultima riga di seriale che la co
 
 | via | come si esce | esito misurato | ultima riga di seriale |
 |---|---|---|---|
-| chiudere la finestra del guscio | `WM_CLOSE` su `AndroidRuntimeGuscio` | spegnimento pulito di Android, poi QEMU esce da se' | `reboot: Power down` |
+| chiudere la finestra del guscio | `WM_CLOSE` su `HabumiShell` | spegnimento pulito di Android, poi QEMU esce da se' | `reboot: Power down` |
 | chiudere la finestra di Android, guscio attivo | `WM_CLOSE` su `winq`, relayato al guscio via evento con nome | QEMU esce da se' in **4485 ms** | `reboot: Power down` |
 | il guscio muore | due casi, opposti (vedi sotto) | vedi sotto | vedi sotto |
 | Windows si spegne | `WM_QUERYENDSESSION` alla finestra del guscio | vedi sotto | vedi sotto |
@@ -176,7 +176,7 @@ al codice per ottenerla, e infatti e' stata trovata per necessita', non progetta
 
 **Chiudere la finestra del guscio.** `fin_wndproc` intercetta `WM_CLOSE`, non lo lascia scendere a `DefWindowProc`: si rimanda a `main.c` (`WM_APP+1`), che chiama `vm_avvia_spegnimento()` se Android e' pronto o in avvio. `adb_spegni` manda `reboot -p`, Android si spegne, QEMU esce da se', il guscio distrugge la propria finestra solo allora (`VM_USCITO`). Se QEMU e' gia' uscito da se' (`VM_MORTA`) o l'avvio e' fallito (`VM_FALLITA`), si chiude senza aspettare adb: nulla da spegnere.
 
-**Chiudere la finestra di Android col guscio attivo.** La finestra `winq` non chiude piu' QEMU direttamente (`qmp_quit`): segnala l'evento con nome `AndroidRuntimeGuscio.chiusura` e ARMA da sola una scadenza di 30 s, nel caso il guscio non risponda. Il guscio lo vede al giro successivo del proprio timer (ogni 500 ms) e prende la stessa via dello spegnimento pulito. Misurato: **4485 ms** dal `WM_CLOSE` a QEMU uscito, ultima riga `reboot: Power down`.
+**Chiudere la finestra di Android col guscio attivo.** La finestra `winq` non chiude piu' QEMU direttamente (`qmp_quit`): segnala l'evento con nome `HabumiShell.close` e ARMA da sola una scadenza di 30 s, nel caso il guscio non risponda. Il guscio lo vede al giro successivo del proprio timer (ogni 500 ms) e prende la stessa via dello spegnimento pulito. Misurato: **4485 ms** dal `WM_CLOSE` a QEMU uscito, ultima riga `reboot: Power down`.
 
 **Il guscio muore, due casi opposti.**
 - *Ucciso DOPO che la chiusura e' stata segnalata* (l'utente chiude la finestra di Android, il guscio muore prima di finire lo spegnimento): l'evento e' gia' stato letto, ma il guscio non c'e' piu' per portare a termine `adb_spegni`/attendere QEMU. La scadenza di 30 s armata da `winq` stesso scatta: la guardia in QEMU esce da sola. Misurato: **31,24 s** dal `WM_CLOSE`, nessuno zombie.
@@ -199,7 +199,7 @@ finestra del guscio trovata: hwnd=1311816
 invio WM_QUERYENDSESSION
 risposta a WM_QUERYENDSESSION: 1 (atteso: 1/TRUE)
 riga 'reboot: Power down' trovata dopo 4067,59 ms dall'invio
-nessun processo Habumi/qemu-nostro vivo dopo 4086,08 ms dall'invio
+nessun processo Habumi/habumi-qemu vivo dopo 4086,08 ms dall'invio
 ```
 
 La finestra ha risposto `TRUE` (non ha rifiutato la chiusura), ha innescato lo stesso spegnimento pulito delle altre vie d'uscita, e sia la riga finale di seriale sia l'uscita di entrambi i processi sono arrivate a circa **4,07 s** dall'invio -- coerente con i 4485 ms misurati in quella verifica per lo stesso percorso interno (`vm_avvia_spegnimento` -> `adb_spegni` -> `reboot -p`), che `WM_QUERYENDSESSION` si limita a richiamare tramite lo stesso `WM_APP+1` di un `WM_CLOSE`.
@@ -208,7 +208,7 @@ La finestra ha risposto `TRUE` (non ha rifiutato la chiusura), ha innescato lo s
 
 ## Quale meccanismo di rotazione e' servito
 
-**Non basta lo scambio delle dimensioni.** Il tubo con nome (`\\.\pipe\AndroidRuntimeGuscio.comandi`, `tubo.c`) manda a `winq` la risoluzione scambiata (`larghezza`/`altezza` invertite), e `winq` la applica davvero al device virtio-gpu (`dpy_set_ui_info` accetta, il device notifica `VIRTIO_GPU_EVENT_DISPLAY` al guest). Misurato: dopo il comando, `wm size`, `mRotation`, l'orientamento (`dumpsys | grep -E "land|port"`) e uno screencap restano ESATTAMENTE quelli di prima, non solo "coricati" -- il guest non si e' riconfigurato affatto in risposta all'evento.
+**Non basta lo scambio delle dimensioni.** Il tubo con nome (`\\.\pipe\HabumiShell.commands`, `tubo.c`) manda a `winq` la risoluzione scambiata (`larghezza`/`altezza` invertite), e `winq` la applica davvero al device virtio-gpu (`dpy_set_ui_info` accetta, il device notifica `VIRTIO_GPU_EVENT_DISPLAY` al guest). Misurato: dopo il comando, `wm size`, `mRotation`, l'orientamento (`dumpsys | grep -E "land|port"`) e uno screencap restano ESATTAMENTE quelli di prima, non solo "coricati" -- il guest non si e' riconfigurato affatto in risposta all'evento.
 
 **E' servito anche `user_rotation` via adb.** Il ripiego che effettivamente ruota lo schermo: `adb shell settings put system accelerometer_rotation 0` (altrimenti Android ripristina da solo la propria scelta) seguito da `adb shell settings put system user_rotation <0 o 1>`. Il verso si decide leggendo la stessa chiave che si sta per scrivere e invertendola -- non da "wm size", che in questo QEMU non cambia mai, e che quindi sceglierebbe sempre lo stesso verso e non tornerebbe mai indietro (misurato: con quella logica, due pressioni consecutive hanno dato `user_rotation=1` entrambe le volte).
 
@@ -319,9 +319,9 @@ mouse. Il percorso e' verificato in tutti i pezzi tranne quel gesto.
 ## L'archivio delle prove
 
 Due file del guscio nascono puliti a ogni avvio, e per due ragioni buone: la seriale
-(`guest/logs/sessione-viva.log`, cancellata in `vm_apri`) perche' un log vecchio farebbe contare
+(`guest/logs/serial.log`, cancellata in `vm_apri`) perche' un log vecchio farebbe contare
 righe di un avvio precedente e dichiarare sano un kernel inchiodato; il registro
-(`guest/logs/registro-guscio.log`, aperto con `"w"`) perche' un registro che si accumula fa
+(`guest/logs/shell.log`, aperto con `"w"`) perche' un registro che si accumula fa
 prendere per nuovo un messaggio del penultimo avvio.
 
 **Insieme rendevano impossibile indagare un guasto raro.** `system_server` e' morto
@@ -332,8 +332,8 @@ riavviare.
 Ora `archivio.c` **sposta** il file di prima invece di distruggerlo:
 
 ```
-guest/logs/archivio/sessione-viva-20260804-151016.log
-guest/logs/archivio/registro-guscio-20260804-151015.log
+guest/logs/archive/serial-20260804-151016.log
+guest/logs/archive/shell-20260804-151015.log
 ```
 
 | dettaglio | com'e', e perche' |
@@ -733,7 +733,7 @@ mke2fs -q -t ext4 -b 4096 -N 262144 -L data data.img
 ### Due modi di perdere tempo, pagati entrambi
 
 **Il guscio vuole la cartella corrente sulla radice del progetto**, perche' dentro
-usa percorsi relativi (`runtime\bin\qemu-nostro.exe`). Lanciato da altrove la
+usa percorsi relativi (`runtime\bin\habumi-qemu.exe`). Lanciato da altrove la
 finestra si apre lo stesso e la porta 15556 pure, ma QEMU non parte e il registro
 resta **vuoto**: le poche righe gia' scritte restano nel buffer perche' nessun
 `[qemu]` arriva a farlo scaricare. Sembra un blocco, e' una cartella sbagliata.
@@ -959,7 +959,7 @@ quanti buffer tornano indietro. Senza quelle tre righe si continuava a discutere
   famiglia" era generoso.
 
   **C'era un ostacolo di metodo, non di codice, e e' stato rimosso.** Le prove si
-  distruggevano a ogni avvio: `vm.c` cancellava `guest/logs/sessione-viva.log` in `vm_apri` (per
+  distruggevano a ogni avvio: `vm.c` cancellava `guest/logs/serial.log` in `vm_apri` (per
   non leggere un `boot_completed` di due ore prima) e `registro.c` apriva il registro con `"w"`
   (per non prendere per nuovo un messaggio del penultimo avvio). Due scelte **giuste** che insieme
   rendevano impossibile indagare un guasto che capita una volta ogni qualche ora: i dati
@@ -1153,11 +1153,11 @@ la prova.
 ### Due buchi del progetto, trovati facendo questo lavoro (non riguardano la mappatura)
 
 **`qemu/scripts/build-qemu.sh` si ferma a `ninja` e non schiera il binario**
-in `runtime/bin/qemu-nostro.exe`. Chi compila e poi prova, prova il binario
+in `runtime/bin/habumi-qemu.exe`. Chi compila e poi prova, prova il binario
 VECCHIO -- ed e' costato una diagnosi sbagliata durante il quella verifica (`comando
-non riconosciuto sul tubo`, con la causa vera che era un `qemu-nostro.exe` del
+non riconosciuto sul tubo`, con la causa vera che era un `habumi-qemu.exe` del
 04/08 ancora in uso). Lo schieramento va fatto a mano; la riserva del binario
-precedente e' `runtime/bin/qemu-nostro.exe.prima-mappa`.
+precedente e' `runtime/bin/habumi-qemu.exe.prima-mappa`.
 
 **Questa build di QEMU non ha `-Werror` davvero attivo.** L'albero viene da un
 tarball senza `.git` (QEMU abilita `-Werror` di default solo per alberi con
@@ -1469,7 +1469,7 @@ scritta accanto.
 | viaggia | perche' |
 |---|---|
 | `kernel-guest-arm64`, `initramfs.img` | sono nostri e non esistono a monte |
-| `qemu-nostro.exe` + DLL e `share/` **sfoltiti** | nostro (QEMU + `winq`), e le sue dipendenze |
+| `habumi-qemu.exe` + DLL e `share/` **sfoltiti** | nostro (QEMU + `winq`), e le sue dipendenze |
 | `Habumi.exe`, `adb.exe` e le due DLL | il guscio e gli strumenti |
 | `empty-data.zip`, `config.txt`, `mappe/default.txt` | i dati di partenza |
 | `README.txt` (in CRLF), `LICENSES/` | la GPL di QEMU non e' facoltativa |
@@ -1522,7 +1522,7 @@ condivisa con il vendor) perche' 728 MB sono minuti e una finestra che non pompa
 
 - la `fopen` del registro falliva, e il prodotto girava **senza registro** -- proprio il file
   che si chiede a chi segnala un problema;
-- `-serial file:guest/logs/sessione-viva.log` non si apriva, **QEMU usciva subito**, tre
+- `-serial file:guest/logs/serial.log` non si apriva, **QEMU usciva subito**, tre
   volte di fila, e l'avvio falliva del tutto.
 
 Una cartella vuota non e' un file, quindi non poteva stare in `contenuto.txt`. La crea
@@ -1599,7 +1599,7 @@ una funzionalita' di Windows: non c'era nessuna riga che la nominasse.
 
 ### Perche' `WHvGetCapability` e non QEMU
 
-Lanciare `qemu-nostro.exe` con una macchina vuota e leggere l'errore proverebbe **esattamente**
+Lanciare `habumi-qemu.exe` con una macchina vuota e leggere l'errore proverebbe **esattamente**
 cio' che poi accadra', ed e' una virtu' vera. Costa pero' un processo a ogni avvio e, soprattutto,
 **deduce da una stringa** cio' che qui si chiede a una funzione documentata: il testo dei messaggi
 di QEMU cambia fra le versioni, il codice della capability no.
@@ -1751,7 +1751,7 @@ Nessun setaccio poteva vederli.
 
 **Un file dimenticato non lascia residui nei sorgenti che guardi: li lascia nel binario.**
 `winq-input.c` non era nell'elenco del piano, ed e' saltato fuori cercando l'italiano dentro
-`qemu-nostro.exe` dopo la prima ricostruzione.
+`habumi-qemu.exe` dopo la prima ricostruzione.
 
 **Un token di protocollo si cambia su entrambi i lati o su nessuno.** `tocco` non era solo il
 formato dei profili: era anche la parola che il guscio manda sul tubo e che `winq` confronta.

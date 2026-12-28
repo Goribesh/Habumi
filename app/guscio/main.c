@@ -26,7 +26,7 @@
 #include "app-library.h"
 #include "file-export.h"
 
-#define GUSCIO_MUTEX  "AndroidRuntimeGuscio.istanza"
+#define GUSCIO_MUTEX  "HabumiShell.instance"
 
 static Config g_c;
 static HANDLE g_profile_lock = INVALID_HANDLE_VALUE;
@@ -182,7 +182,7 @@ static BOOL CALLBACK istanza_trova_finestra(HWND h, LPARAM lp)
     char classe[64];
 
     if (GetClassNameA(h, classe, sizeof(classe)) &&
-        !strcmp(classe, "AndroidRuntimeGuscio")) {
+        !strcmp(classe, "HabumiShell")) {
         *(HWND *)lp = h;
         return FALSE;
     }
@@ -2773,7 +2773,7 @@ int main(int argc, char **argv)
      * all'inizializzazione, e se non lo trova ricade sul comportamento vecchio
      * (qmp_quit immediato), che deve continuare a funzionare per chi lancia
      * QEMU a mano. */
-    g_chiusura = CreateEventA(NULL, TRUE, FALSE, "AndroidRuntimeGuscio.chiusura");
+    g_chiusura = CreateEventA(NULL, TRUE, FALSE, "HabumiShell.close");
     if (!g_chiusura) {
         registro_riga(REG_GUSCIO, "cannot create the close event "
                       "(%lu): closing the Android window will exit "

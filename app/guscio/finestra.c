@@ -30,7 +30,7 @@
 #include "fullscreen.h"
 #include "app-library.h"
 
-#define FIN_CLASSE   "AndroidRuntimeGuscio"
+#define FIN_CLASSE   "HabumiShell"
 #define FIN_LARGHEZZA 760
 #define FIN_ALTEZZA   520
 #define FIN_TIMER     1

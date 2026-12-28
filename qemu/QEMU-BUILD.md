@@ -110,7 +110,7 @@ stato corretto per rimuoverla; questo script non la usa.
 `--prefix=/clangarm64` (senza gli altri due):
 
 ```
-qemu-nostro.exe: -device virtio-net-pci,netdev=n0: failed to find romfile "efi-virtio.rom"
+habumi-qemu.exe: -device virtio-net-pci,netdev=n0: failed to find romfile "efi-virtio.rom"
 ```
 
 Il sintomo **inganna**: il file c'e' davvero, in `runtime/share/qemu/`
@@ -164,7 +164,7 @@ compilati dentro il binario — nessun file di pacman viene toccato.
 **Come verificarlo in un secondo, senza sprecare un ciclo di boot**:
 
 ```
-runtime/bin/qemu-nostro.exe -L help
+runtime/bin/habumi-qemu.exe -L help
 ```
 
 Deve stampare `...runtime\bin/../share/qemu` e
@@ -288,14 +288,14 @@ tre le compilazioni fatte durante la messa a punto.
 ## Verifica dell'equivalenza col binario di pacman
 
 ```
-$ runtime/bin/qemu-nostro.exe --version | head -1
+$ runtime/bin/habumi-qemu.exe --version | head -1
 QEMU emulator version 11.0.3
 ```
 
 Identica al binario di pacman (`mingw-w64-clang-aarch64-qemu 11.0.3-1`).
 
 ```
-$ runtime/bin/qemu-nostro.exe -display help
+$ runtime/bin/habumi-qemu.exe -display help
 none gtk sdl egl-headless curses spice-app dbus
 ```
 
@@ -305,7 +305,7 @@ scrivere il backend.
 ## Copia nel runtime
 
 ```
-cp "$HOME/qemu-11.0.3/build/qemu-system-aarch64.exe" runtime/bin/qemu-nostro.exe
+cp "$HOME/qemu-11.0.3/build/qemu-system-aarch64.exe" runtime/bin/habumi-qemu.exe
 ```
 
 Chiusura delle dipendenze calcolata con lo stesso algoritmo (BFS su
@@ -328,7 +328,7 @@ per sovrascriverlo).
 ## Prova d'avvio
 
 ```
-powershell -NoProfile -ExecutionPolicy Bypass -File "guest\scripts\start-android.ps1" -Eseguibile runtime/bin/qemu-nostro.exe
+powershell -NoProfile -ExecutionPolicy Bypass -File "guest\scripts\start-android.ps1" -Eseguibile runtime/bin/habumi-qemu.exe
 ```
 
 `start-android.ps1` ha ricevuto un nuovo parametro `-Eseguibile` (default
@@ -388,5 +388,5 @@ Rieseguire `bash qemu/scripts/build-qemu.sh`:
 - `qemu/scripts/build-qemu.sh` (nuovo)
 - `qemu/QEMU-BUILD.md` (nuovo, questo file)
 - `guest/scripts/start-android.ps1` (parametro `-Eseguibile`)
-- `runtime/bin/qemu-nostro.exe` (nuovo, non tracciato se il repo esclude i
+- `runtime/bin/habumi-qemu.exe` (nuovo, non tracciato se il repo esclude i
   binari di runtime — verificare `.gitignore`)

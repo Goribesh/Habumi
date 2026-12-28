@@ -108,23 +108,23 @@ function Invoke-Health([string]$Label){
 New-Item -ItemType Directory -Path $OutputDirectory|Out-Null
 $processes=@(Get-CimInstance Win32_Process)
 $suspicious=@($processes|Where-Object {
-    $_.Name -ieq 'Habumi.exe' -or $_.Name -ieq 'qemu-nostro.exe' -or $_.Name -like 'qemu*.exe'
+    $_.Name -ieq 'Habumi.exe' -or $_.Name -ieq 'habumi-qemu.exe' -or $_.Name -like 'qemu*.exe'
 })
 $inventory=@($suspicious|ForEach-Object {[pscustomobject]@{processId=$_.ProcessId;name=$_.Name;executablePath=$_.ExecutablePath;commandLine=$_.CommandLine}})
 Save-Text 'host-process-check.json' (($inventory|ConvertTo-Json -Depth 5)+"`n")
 $expectedHabumi=[IO.Path]::GetFullPath((Join-Path $RuntimeRoot 'runtime\bin\Habumi.exe'))
-$expectedQemu=[IO.Path]::GetFullPath((Join-Path $RuntimeRoot 'runtime\bin\qemu-nostro.exe'))
+$expectedQemu=[IO.Path]::GetFullPath((Join-Path $RuntimeRoot 'runtime\bin\habumi-qemu.exe'))
 $rootPrefix=$RuntimeRoot.TrimEnd('\')+'\'
 $wrongPath=@($suspicious|Where-Object {
     $path=[string]$_.ExecutablePath
     -not $path.StartsWith($rootPrefix,[StringComparison]::OrdinalIgnoreCase) -or
     ($_.Name -ieq 'Habumi.exe' -and -not $path.Equals($expectedHabumi,[StringComparison]::OrdinalIgnoreCase)) -or
-    ($_.Name -ieq 'qemu-nostro.exe' -and -not $path.Equals($expectedQemu,[StringComparison]::OrdinalIgnoreCase))
+    ($_.Name -ieq 'habumi-qemu.exe' -and -not $path.Equals($expectedQemu,[StringComparison]::OrdinalIgnoreCase))
 })
 $habumiProcesses=@($suspicious|Where-Object {$_.Name -ieq 'Habumi.exe'})
-$qemuProcesses=@($suspicious|Where-Object {$_.Name -ieq 'qemu-nostro.exe'})
+$qemuProcesses=@($suspicious|Where-Object {$_.Name -ieq 'habumi-qemu.exe'})
 if($suspicious.Count -ne 2 -or $habumiProcesses.Count -ne 1 -or $qemuProcesses.Count -ne 1 -or $wrongPath.Count -gt 0){
-    throw 'Expected exactly one Habumi.exe and one qemu-nostro.exe from the fixed RuntimeRoot; refusing to continue.'
+    throw 'Expected exactly one Habumi.exe and one habumi-qemu.exe from the fixed RuntimeRoot; refusing to continue.'
 }
 
 $before=Invoke-Health 'before'

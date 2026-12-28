@@ -19,7 +19,7 @@
 #include <windows.h>
 #include "guscio.h"
 
-#define TUBO_NOME "\\\\.\\pipe\\AndroidRuntimeGuscio.comandi"
+#define TUBO_NOME "\\\\.\\pipe\\HabumiShell.commands"
 
 /* Apre l'unica istanza del tubo dei comandi, diagnosticando la causa
  * GIUSTA se fallisce: ERROR_FILE_NOT_FOUND (2) vuol dire che il tubo non

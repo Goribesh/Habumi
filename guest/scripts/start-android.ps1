@@ -19,7 +19,7 @@
 # ANSI e le lettere accentate rompono il parser.
 
 param(
-    [string]$Log = "guest\logs\sessione-viva.log",
+    [string]$Log = "guest\logs\serial.log",
     # Accende il monitor di QEMU, utile per iniettare eventi di input a mano e
     # distinguere un guasto di SDL da uno del percorso virtio.
     # Quale dispositivo di puntamento dare al guest. La scelta non e' cosmetica:
@@ -72,7 +72,7 @@ param(
     [string]$Puntatore = "auto",
     [switch]$Monitor,
     [int]$MonitorPort = 55555,
-    # Quale QEMU lanciare. "auto" prende il NOSTRO (qemu-nostro.exe) se c'e',
+    # Quale QEMU lanciare. "auto" prende il NOSTRO (habumi-qemu.exe) se c'e',
     # quello di pacman altrimenti. Il nostro e' ora il prodotto: e' l'unico che
     # conosce -display winq. Quello di pacman resta il termine di confronto A/B
     # e si chiede esplicitamente.
@@ -138,17 +138,17 @@ if ($Monitor) {
 # "Parameter 'type' does not accept value 'winq'" -- un errore che non spiega che
 # basta cambiare eseguibile.
 if ($Eseguibile -eq "auto") {
-    $Eseguibile = if (Test-Path "runtime/bin/qemu-nostro.exe") {
-        "runtime/bin/qemu-nostro.exe"
+    $Eseguibile = if (Test-Path "runtime/bin/habumi-qemu.exe") {
+        "runtime/bin/habumi-qemu.exe"
     } else {
         "runtime/bin/qemu-system-aarch64.exe"
     }
 }
 # SI CHIEDE AL BINARIO, non al suo nome. La prima versione di questo blocco
-# faceva `$Eseguibile -match 'qemu-nostro'`, e la review finale ha trovato che
+# faceva `$Eseguibile -match 'habumi-qemu'`, e la review finale ha trovato che
 # rendeva il branch inutilizzabile: assemble_runtime.py copia l'eseguibile
 # mantenendo il nome qemu-system-aarch64.exe, e NESSUNO script del repo produce
-# mai un file chiamato qemu-nostro.exe -- quel nome esisteva solo nelle copie a
+# mai un file chiamato habumi-qemu.exe -- quel nome esisteva solo nelle copie a
 # mano fatte durante lo sviluppo.
 #
 # Su un runtime assemblato dagli script il riconoscimento per nome falliva, e il

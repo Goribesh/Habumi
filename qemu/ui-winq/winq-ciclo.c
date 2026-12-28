@@ -168,7 +168,7 @@ static void winq_host_power(bool suspend)
 
 static void winq_tubo_apri(void)
 {
-    winq_tubo = CreateNamedPipeA("\\\\.\\pipe\\AndroidRuntimeGuscio.comandi",
+    winq_tubo = CreateNamedPipeA("\\\\.\\pipe\\HabumiShell.commands",
                                  PIPE_ACCESS_INBOUND,
                                  PIPE_TYPE_BYTE | PIPE_READMODE_BYTE |
                                  PIPE_NOWAIT,

@@ -96,5 +96,5 @@ REPORTING A PROBLEM
 -------------------
 
 Include the Windows version, CPU model, and files from guest\logs, especially
-registro-guscio.log and sessione-viva.log. Remove personal information before
+shell.log and serial.log. Remove personal information before
 sharing logs or diagnostics.

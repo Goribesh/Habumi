@@ -108,7 +108,7 @@ Final development executable hashes:
 | File | SHA-256 |
 | --- | --- |
 | Habumi.exe | C07300BBA212E4082CE2F10B0079BC59840BE8C7C68CD0391F78531CED00F41E |
-| qemu-nostro.exe | CB6C0C7E7A26DBF4F1CDAB82A3D0F94B48265C450B84A4322F3BE3041F4BBEF0 |
+| habumi-qemu.exe | CB6C0C7E7A26DBF4F1CDAB82A3D0F94B48265C450B84A4322F3BE3041F4BBEF0 |
 
 Local build provenance, copied inputs and response files are under
 `research/results/rotation-renderer-fit-20261015`; display evidence is in

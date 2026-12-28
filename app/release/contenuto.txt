@@ -121,19 +121,19 @@ runtime/bin/nss3.dll
 runtime/bin/nssutil3.dll
 # opengl32.dll e' Mesa 26.2.0 costruita da noi (driver gallium d3d12), non
 # quella di Windows. Sta qui perche' il prodotto la carica per vicinanza a
-# qemu-nostro.exe, e senza di lei si ricadrebbe sull'OpenGL di sistema
+# habumi-qemu.exe, e senza di lei si ricadrebbe sull'OpenGL di sistema
 # perdendo dxil-hash e WGL_ARB_context_flush_control -- cioe' il +68% di
 # punteggio e l'attesa della GPU a ogni cambio di contesto. Provenienza,
 # patch applicate e licenze in LICENSES/MESA-NOTE.txt.
 runtime/bin/opengl32.dll
 runtime/bin/qemu-img.exe
 # Le tre "riserva" e la "prima-mappa" NON entrano: sono copie di sviluppo di
-# qemu-nostro.exe tenute da parte per poter tornare indietro durante una
+# habumi-qemu.exe tenute da parte per poter tornare indietro durante una
 # indagine, 116 MB l'una. Erano finite in questo elenco con la lista
 # alfabetica di runtime/bin/ e sono state spedite nell'archivio 0.1.0 --
 # 464 MB di scorte in un pacchetto da 221. La motivazione scritta piu' sopra
 # ("tutte e 107 le DLL restano") riguardava le DLL, non gli eseguibili.
-runtime/bin/qemu-nostro.exe
+runtime/bin/habumi-qemu.exe
 runtime/bin/qemu-system-aarch64.exe
 runtime/bin/zlib1.dll
 

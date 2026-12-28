@@ -195,7 +195,7 @@ bool guscio_radice_verifica(const char *radice, char *provato, int max);
  * fallimento -- senza ripetere il calcolo. Ritorna l'esito della verifica.
  *
  * DEVE girare PRIMA di registro_apri(): quest'ultimo apre
- * guest/logs/registro-guscio.log con un percorso RELATIVO (vedi il commento
+ * guest/logs/shell.log con un percorso RELATIVO (vedi il commento
  * su REG_FILE_DEFAULT in registro.c), e se la cwd cambiasse dopo, il registro
  * finirebbe scritto nel posto sbagliato -- lo stesso sintomo "il registro non
  * si apre in silenzio" gia' documentato li', capovolto: qui sarebbe il
@@ -556,7 +556,7 @@ void dpi_ruota(int w, int h, bool verso_orizzontale, int *bw, int *bh);
 #define ARCH_QUANTI 10
 
 /* La cartella dove finiscono, accanto ai log che archivia. */
-#define ARCH_CARTELLA "guest/logs/archivio"
+#define ARCH_CARTELLA "guest/logs/archive"
 
 /* "<cartella>\<prefisso>-AAAAMMGG-hhmmss.log", con gli zeri davanti perche'
  * l'ordine alfabetico deve essere quello cronologico: la potatura cancella i
@@ -593,7 +593,7 @@ bool archivio_ruota(const char *percorso, const char *cartella,
  * giorno solo:
  *  - il socket degli appunti finiva in QEMU, e dopo la morte del guscio netstat
  *    mostrava la porta in ascolto col PID di un morto;
- *  - guest/logs/sessione-viva.log finiva in ADB, e li' e' peggio, perche' il
+ *  - guest/logs/serial.log finiva in ADB, e li' e' peggio, perche' il
  *    server di adb si stacca e sopravvive al guscio: la sessione dopo non
  *    riusciva ne' a ruotare ne' a cancellare quel file. Provato uccidendo il
  *    solo adb.exe rimasto (avviato 16 minuti prima, dalla sessione precedente):

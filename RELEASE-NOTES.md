@@ -23,7 +23,7 @@ variant-switching and video-playback blockers found during A5 verification:
 - **Packaging and signing recipe:** reproducible initramfs rebuild via
   `guest/scripts/rebuild-a5-initramfs.py` and optional timestamped
   Authenticode signing parameters in `app/scripts/prepare-native-release.ps1`
-  for `Habumi.exe`, `runtime/bin/Habumi.exe` and `runtime/bin/qemu-nostro.exe`.
+  for `Habumi.exe`, `runtime/bin/Habumi.exe` and `runtime/bin/habumi-qemu.exe`.
 
 Published assets and SHA-256 digests (`0.3.0-rc.3`):
 

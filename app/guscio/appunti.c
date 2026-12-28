@@ -471,7 +471,7 @@ bool appunti_avvia(int porta)
      *
      * vm.c lancia QEMU con CreateProcessA e bInheritHandles a TRUE (gli serve
      * per il tubo dello stderr). I socket di Winsock sono handle EREDITABILI di
-     * nascita, quindi senza questa riga qemu-nostro.exe si ritrova una copia di
+     * nascita, quindi senza questa riga habumi-qemu.exe si ritrova una copia di
      * questo ascoltatore. Finche' tutto va bene non si nota: QEMU non ci fa
      * nulla. Si nota quando il guscio muore male e QEMU resta orfano, perche'
      * la porta resta occupata dalla copia dentro l'orfano.

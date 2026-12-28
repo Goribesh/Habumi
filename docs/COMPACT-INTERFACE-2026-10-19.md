@@ -21,7 +21,7 @@ the intended product layout.
 - Open activity only on request in an owned, non-modal tool window. Closing it
   never closes Android. When it is closed, skip edit-control updates; file
   logging continues. The viewer shows retained recent activity; the full session
-  remains in `guest/logs/registro-guscio.log`.
+  remains in `guest/logs/shell.log`.
 
 The existing diagnostic separate-window launch remains available. This layout
 uses the A1 child directly and changes no QEMU texture or rendering path.

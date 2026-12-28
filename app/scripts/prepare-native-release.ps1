@@ -65,7 +65,7 @@ foreach($relative in $paths){
     $from=Join-Path $RuntimeRoot $relative
     if($relative -eq 'runtime/empty-data.zip' -or $relative -eq 'runtime/keymaps/default.txt'){$from=Join-Path $repoRoot $relative}
     if($relative -eq 'runtime/bin/libvirglrenderer-1.dll' -and $RendererBuild){$from=Join-Path $RendererBuild 'build/src/libvirglrenderer-1.dll'}
-    if($relative -eq 'runtime/bin/qemu-nostro.exe' -and $QemuExecutable){$from=$QemuExecutable}
+    if($relative -eq 'runtime/bin/habumi-qemu.exe' -and $QemuExecutable){$from=$QemuExecutable}
     if($relative -eq 'guest/images/android/initramfs.img'){$from=$InitramfsPath}
     $to=Join-Path $stage $relative
     New-Item -ItemType Directory -Path (Split-Path $to -Parent) -Force|Out-Null
@@ -82,7 +82,7 @@ $launcherMode=if($DevelopmentBaseline -and $DevelopmentName -eq 'A0'){'0'}else{'
 & (Join-Path $PSScriptRoot 'build-native-launcher.ps1') -OutputPath (Join-Path $stage 'Habumi.exe') -ChildWindow $launcherMode -MsysBin $MsysBin
 $signedFiles=@()
 if($signingRequested){
-    foreach($relative in @('Habumi.exe','runtime/bin/Habumi.exe','runtime/bin/qemu-nostro.exe')){
+    foreach($relative in @('Habumi.exe','runtime/bin/Habumi.exe','runtime/bin/habumi-qemu.exe')){
         $executable=Join-Path $stage $relative
         $unsignedHash=(Get-FileHash -LiteralPath $executable).Hash
         & $SignToolPath sign /s My /sha1 $SigningThumbprint /fd SHA256 /tr $TimestampServer.AbsoluteUri /td SHA256 $executable
@@ -185,7 +185,7 @@ if(-not $DevelopmentBaseline -and $QemuExecutable){
     Copy-Item -LiteralPath $BuildProvenancePath -Destination (Join-Path $stage 'qemu-inputs.json')
     $critical+=@{Path='qemu-inputs.json';SHA256=(Get-FileHash -LiteralPath (Join-Path $stage 'qemu-inputs.json')).Hash}
 }
-foreach($relative in @('Habumi.exe','Start-Habumi.ps1','Manage-Data.ps1','Profile-Data.psm1','Profile-Growth.ps1','Profile-SystemInfo.ps1','Data-Worker.ps1','runtime/bin/Habumi.exe','runtime/bin/qemu-nostro.exe','runtime/bin/libvirglrenderer-1.dll','runtime/bin/opengl32.dll','guest/images/kernel-guest-arm64','guest/images/android/initramfs.img','runtime/empty-data.zip')){
+foreach($relative in @('Habumi.exe','Start-Habumi.ps1','Manage-Data.ps1','Profile-Data.psm1','Profile-Growth.ps1','Profile-SystemInfo.ps1','Data-Worker.ps1','runtime/bin/Habumi.exe','runtime/bin/habumi-qemu.exe','runtime/bin/libvirglrenderer-1.dll','runtime/bin/opengl32.dll','guest/images/kernel-guest-arm64','guest/images/android/initramfs.img','runtime/empty-data.zip')){
     $critical+=@{Path=$relative;SHA256=(Get-FileHash -LiteralPath (Join-Path $stage $relative)).Hash}
 }
 if($MaintenanceBuildRoot){foreach($relative in @('guest/maintenance/maintenance-build.json','guest/maintenance/maintenance-initramfs.img')){$critical+=@{Path=$relative;SHA256=(Get-FileHash -LiteralPath (Join-Path $stage $relative)).Hash}}}

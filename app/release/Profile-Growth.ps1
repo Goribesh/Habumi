@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Loaded inside Profile-Data.psm1 to share its guard and recovery contract.
 function Get-HabumiQemuProcesses {
-    return @(Get-CimInstance -ClassName Win32_Process -Filter "Name='qemu-nostro.exe' OR Name='qemu-system-aarch64.exe'" -ErrorAction Stop)
+    return @(Get-CimInstance -ClassName Win32_Process -Filter "Name='habumi-qemu.exe' OR Name='qemu-system-aarch64.exe'" -ErrorAction Stop)
 }
 function Open-HabumiMaintenanceGuard {
     # Share the existing shell singleton name. Object creation, rather than a
@@ -9,7 +9,7 @@ function Open-HabumiMaintenanceGuard {
     # Keep the handle throughout growth so a normal Habumi startup cannot race.
     $created=$false;$hostGuard=$null
     try{
-        $hostGuard=[Threading.Mutex]::new($false,'Local\AndroidRuntimeGuscio.istanza',[ref]$created)
+        $hostGuard=[Threading.Mutex]::new($false,'Local\HabumiShell.instance',[ref]$created)
         if(-not $created){throw 'Close all Habumi windows before growing storage. Another runtime or maintenance operation is active.'}
         try{$running=@(Get-HabumiQemuProcesses)}catch{throw 'Cannot verify that QEMU is stopped. Storage growth was not started.'}
         if($running.Count){throw 'Close all Habumi/QEMU instances before growing storage, including other profiles and leftover processes.'}
@@ -53,7 +53,7 @@ function Get-HabumiMaintenanceTools([string]$Root){
     Assert-HabumiPlainPath $image
     if((Get-FileHash -LiteralPath $image).Hash -ne $receipt.ImageSHA256){throw 'Maintenance image differs from its build receipt.'}
     $release=Read-HabumiJson (Join-Path $Root 'release-profile.json')
-    foreach($relative in @('runtime/bin/qemu-nostro.exe','guest/images/kernel-guest-arm64')){
+    foreach($relative in @('runtime/bin/habumi-qemu.exe','guest/images/kernel-guest-arm64')){
         $records=@($release.CriticalFiles|Where-Object Path -eq $relative)
         if($records.Count -ne 1 -or $records[0].SHA256 -notmatch '^[A-Fa-f0-9]{64}$'){throw 'Maintenance requires a verified packaged QEMU and kernel.'}
         $path=Join-Path $Root $relative;Assert-HabumiPlainPath $path
@@ -69,7 +69,7 @@ function Invoke-HabumiMaintenance([string]$Root,[string]$Transaction,[string]$Re
     $relativeImage='maintenance/'+$Transaction+'/new/'+$Relative
     $relativeLog='maintenance/'+$Transaction+'/serial.log'
     $start=[Diagnostics.ProcessStartInfo]::new()
-    $start.FileName=Join-Path $Root 'runtime/bin/qemu-nostro.exe'
+    $start.FileName=Join-Path $Root 'runtime/bin/habumi-qemu.exe'
     $start.WorkingDirectory=$Root;$start.UseShellExecute=$false;$start.CreateNoWindow=$true
     $start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true
     # Offline maintenance needs no hardware acceleration. Keep it outside WHPX

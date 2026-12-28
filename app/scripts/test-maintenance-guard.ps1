@@ -28,12 +28,12 @@ try{
     MustFailLike {& $module {Open-HabumiMaintenanceGuard}} '*Close all Habumi windows*' 'second maintenance operation is refused'
     # This is the legacy shell handshake: CreateMutex sees an existing object.
     $created=$true
-    $second=[Threading.Mutex]::new($false,'AndroidRuntimeGuscio.istanza',[ref]$created)
+    $second=[Threading.Mutex]::new($false,'HabumiShell.instance',[ref]$created)
     Check (-not $created) 'legacy unprefixed shell name observes the same gate'
 }finally{if($second){$second.Dispose()};if($first){$first.Dispose()}}
 $after=& $module {Open-HabumiMaintenanceGuard};$after.Dispose()
 Check $true 'gate is released when its handles close'
-& $module {function script:Get-HabumiQemuProcesses {return @([pscustomobject]@{ProcessId=123;Name='qemu-nostro.exe'})}}
+& $module {function script:Get-HabumiQemuProcesses {return @([pscustomobject]@{ProcessId=123;Name='habumi-qemu.exe'})}}
 MustFailLike {Expand-HabumiData $root data-gapps.img 8} '*leftover processes*' 'orphan QEMU blocks growth before staging'
 Check (-not(Test-Path -LiteralPath (Join-Path $root 'maintenance'))) 'blocked growth creates no staged disk'
 Check ((Get-FileHash -LiteralPath $data).Hash -eq $hash) 'orphan refusal leaves original bytes intact'
@@ -49,7 +49,7 @@ $childPath=Join-Path $root 'gate-holder.ps1'
 $childCode=@'
 param([string]$Root)
 $created=$false
-$gate=[Threading.Mutex]::new($false,'AndroidRuntimeGuscio.istanza',[ref]$created)
+$gate=[Threading.Mutex]::new($false,'HabumiShell.instance',[ref]$created)
 try{
     if(-not $created){exit 2}
     [IO.File]::WriteAllText((Join-Path $Root 'ready.txt'),'ready')

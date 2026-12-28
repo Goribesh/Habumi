@@ -181,8 +181,8 @@ do not yet carry proper SELinux labels.
 ## Reporting a problem
 
 Include the version, expected and observed behaviour, SoC, Windows build, GPU
-driver and `guest\logs\registro-guscio.log`. Earlier sessions are kept in
-`guest\logs\archivio\`; `guest\logs\sessione-viva.log` contains guest serial
+driver and `guest\logs\shell.log`. Earlier sessions are kept in
+`guest\logs\archive\`; `guest\logs\serial.log` contains guest serial
 output. For boot failures, include the configured `vcpu`, the retry counts seen
 in the log and whether `vcpu=1` changed the result. Full feature coverage and
 successful boot on another machine are separate things worth reporting.

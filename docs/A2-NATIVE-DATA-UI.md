@@ -37,9 +37,9 @@ evidence. Pending recovery permits diagnostic export but still blocks startup.
 ## Growth exclusion after the host restart
 
 Growth now creates the same session-local named mutex object used by existing
-Habumi shells, `Local\AndroidRuntimeGuscio.istanza`, and keeps its handle until
+Habumi shells, `Local\HabumiShell.instance`, and keeps its handle until
 the operation ends. Another runtime or growth operation is refused before
-staging. A process query also rejects existing `qemu-nostro.exe` and
+staging. A process query also rejects existing `habumi-qemu.exe` and
 `qemu-system-aarch64.exe` processes; a failed query fails closed. The shell now
 refuses startup if its singleton guard cannot be created and reports a busy
 startup/maintenance state when no runtime window is available.

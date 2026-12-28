@@ -201,7 +201,7 @@ void winq_dpi_dichiara(void)
 static bool winq_segnala_chiusura(void)
 {
     HANDLE e = OpenEventA(EVENT_MODIFY_STATE, FALSE,
-                          "AndroidRuntimeGuscio.chiusura");
+                          "HabumiShell.close");
 
     if (!e) {
         return false;

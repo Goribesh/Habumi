@@ -44,8 +44,8 @@ Codec2 video playback. The latest stable release remains
 [release notes](RELEASE-NOTES.md) and the
 [RC3 validation record](docs/RELEASE-READINESS-0.3.0-rc.3.md).
 
-If it breaks, send `guest\logs\registro-guscio.log`. Previous sessions are
-preserved in `guest\logs\archivio\`.
+If it breaks, send `guest\logs\shell.log`. Previous sessions are
+preserved in `guest\logs\archive\`.
 
 ## Requirements
 

@@ -40,11 +40,11 @@ MustFail {Expand-HabumiData $root data-gapps.img 4} 'missing maintenance bundle 
 Check ((Get-FileHash -LiteralPath $data).Hash -eq $hash) 'missing tools leave original intact'
 New-Item -ItemType Directory -Path (Join-Path $root 'guest/maintenance') -Force|Out-Null
 $ramdisk=Join-Path $root 'guest/maintenance/maintenance-initramfs.img'
-$qemu=Join-Path $root 'runtime/bin/qemu-nostro.exe';$kernel=Join-Path $root 'guest/images/kernel-guest-arm64'
+$qemu=Join-Path $root 'runtime/bin/habumi-qemu.exe';$kernel=Join-Path $root 'guest/images/kernel-guest-arm64'
 foreach($path in @($ramdisk,$qemu,$kernel)){[IO.File]::WriteAllText($path,'tool-fixture')}
 $receipt=@{Schema='habumi.maintenance-build.v1';Protocol=1;Architecture='aarch64';E2fsprogs='1.47.2';ImageSHA256=(Get-FileHash $ramdisk).Hash}
 $receipt|ConvertTo-Json|Set-Content (Join-Path $root 'guest/maintenance/maintenance-build.json')
-@{CriticalFiles=@(@{Path='runtime/bin/qemu-nostro.exe';SHA256=(Get-FileHash $qemu).Hash},@{Path='guest/images/kernel-guest-arm64';SHA256=(Get-FileHash $kernel).Hash})}|ConvertTo-Json|Set-Content (Join-Path $root 'release-profile.json')
+@{CriticalFiles=@(@{Path='runtime/bin/habumi-qemu.exe';SHA256=(Get-FileHash $qemu).Hash},@{Path='guest/images/kernel-guest-arm64';SHA256=(Get-FileHash $kernel).Hash})}|ConvertTo-Json|Set-Content (Join-Path $root 'release-profile.json')
 $null=& $module {param($r) Get-HabumiMaintenanceTools $r} $root
 Check $true 'matching packaged tool identities accepted'
 foreach($path in @($ramdisk,$qemu,$kernel)){
@@ -70,7 +70,7 @@ $super[1080]=0x53;PutNumber $super 1048 20;[IO.File]::WriteAllBytes($data,$super
 MustFail {& $module {param($p) Get-HabumiExt4 $p} $data} 'invalid ext4 block-size exponent refused'
 PutNumber $super 1048 2;[IO.File]::WriteAllBytes($data,$super)
 # Actual child-process launch verifies timeout, exit status, nonce and pipes.
-& (Join-Path $MsysBin 'clang.exe') -std=c11 -Wall -Werror -O2 (Join-Path $PSScriptRoot 'test-maintenance-runner.c') -o (Join-Path $root 'runtime/bin/qemu-nostro.exe')
+& (Join-Path $MsysBin 'clang.exe') -std=c11 -Wall -Werror -O2 (Join-Path $PSScriptRoot 'test-maintenance-runner.c') -o (Join-Path $root 'runtime/bin/habumi-qemu.exe')
 if($LASTEXITCODE){throw 'Maintenance runner probe compilation failed.'}
 foreach($mode in @('ok','missing','badnonce','nonzero','timeout')){
     $id=[guid]::NewGuid().ToString('N')

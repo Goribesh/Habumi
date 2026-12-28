@@ -36,7 +36,7 @@
  * Percorso relativo perche' il guscio gira con la cartella corrente sulla radice
  * del progetto -- lo stesso presupposto delle immagini sulla riga di comando di
  * QEMU (vedi vm_argomenti). Si sovrascrive GUSCIO_REGISTRO_FILE per spostarlo. */
-#define REG_FILE_DEFAULT "guest/logs/registro-guscio.log"
+#define REG_FILE_DEFAULT "guest/logs/shell.log"
 
 static char reg_anello[REG_RIGHE][REG_LUNGHEZZA];
 static int reg_scritte;              /* quante righe in tutto sono state scritte */
@@ -76,7 +76,7 @@ static ULONGLONG reg_avvio_ms;
  *
  * CreateDirectoryA non crea i genitori: su "guest/logs" con "guest" assente
  * fallisce con ERROR_PATH_NOT_FOUND. Quindi si cammina il percorso pezzo per
- * pezzo. Anche archivio_ruota ne beneficia: la sua "guest/logs/archivio"
+ * pezzo. Anche archivio_ruota ne beneficia: la sua "guest/logs/archive"
  * falliva per la stessa ragione.
  *
  * Non ritorna niente e non si lamenta: siamo dentro registro_apri, il registro
@@ -156,7 +156,7 @@ void registro_apri(void)
          * la fopen falliscono in silenzio (vedi reg_crea_cartelle sopra). */
         reg_crea_cartelle(percorso);
         GetLocalTime(&ora);
-        archivio_ruota(percorso, ARCH_CARTELLA, "registro-guscio", ARCH_QUANTI,
+        archivio_ruota(percorso, ARCH_CARTELLA, "shell", ARCH_QUANTI,
                        &ora);
         reg_file = fopen(percorso, "w");
         /* Il registro resta aperto per tutta la sessione, ed e' il primo file

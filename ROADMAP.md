@@ -154,8 +154,8 @@ coexist:
 
 | where | what is fixed |
 |---|---|
-| `app/guscio/main.c` | the single-instance mutex, `AndroidRuntimeGuscio.istanza` |
-| `app/guscio/tubo.c` | the command pipe, `\\.\pipe\AndroidRuntimeGuscio.comandi`, created with `nMaxInstances = 1` |
+| `app/guscio/main.c` | the single-instance mutex, `HabumiShell.instance` |
+| `app/guscio/tubo.c` | the command pipe, `\\.\pipe\HabumiShell.commands`, created with `nMaxInstances = 1` |
 | `runtime/bin/config.txt` | `adb_port`, chosen in a file rather than assigned |
 | `runtime/bin/config.txt` | `clipboard_port`, same |
 | `app/guscio/vm.c` | one writable `data.img`, opened `cache=writeback` |

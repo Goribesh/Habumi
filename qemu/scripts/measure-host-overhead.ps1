@@ -27,7 +27,7 @@ function Read-Snapshot {
     $allProcesses = @(Get-Process -ErrorAction SilentlyContinue)
     $processNames = @($allProcesses | Select-Object Id, @{ Name = 'Name'; Expression = { $_.ProcessName } })
     $processes = @($allProcesses | Where-Object {
-        $_.ProcessName -in 'qemu-nostro', 'Habumi', 'dwm' -or $_.Id -eq $PID
+        $_.ProcessName -in 'habumi-qemu', 'Habumi', 'dwm' -or $_.Id -eq $PID
     } | ForEach-Object {
         try {
             $cpu = $_.TotalProcessorTime.TotalSeconds
@@ -62,7 +62,7 @@ if (Test-Path -LiteralPath $configPath) {
     Copy-Item -LiteralPath $configPath -Destination (Join-Path $runPath 'config.txt')
     $metadata.ConfigSha256 = (Get-FileHash -LiteralPath $configPath -Algorithm SHA256).Hash
 }
-$metadata.ProcessCommands = @(Get-CimInstance Win32_Process -Filter "Name='qemu-nostro.exe' OR Name='Habumi.exe'" | Select-Object Name, ProcessId, CreationDate, ExecutablePath, CommandLine)
+$metadata.ProcessCommands = @(Get-CimInstance Win32_Process -Filter "Name='habumi-qemu.exe' OR Name='Habumi.exe'" | Select-Object Name, ProcessId, CreationDate, ExecutablePath, CommandLine)
 $metadata.SourceRoot = $repoRoot
 $metadata.ConfigCopyMeaning = 'Config from the sampler source tree. Check live executable paths/arguments when using another checkout or multiple installations.'
 Copy-Item -LiteralPath $PSCommandPath -Destination (Join-Path $runPath 'sampler.ps1')
@@ -169,7 +169,7 @@ if ($energyWindows.Count) {
 }
 [ordered]@{ Gpu = $gpuSummary; Cpu = $cpuSummary; Energy = $energySummary } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $runPath 'summary.json') -Encoding utf8
 Write-Host "Results: $runPath"
-$gpuSummary | Where-Object { $_.Process -in 'qemu-nostro', 'Habumi', 'dwm' -and
+$gpuSummary | Where-Object { $_.Process -in 'habumi-qemu', 'Habumi', 'dwm' -and
     ($_.MeanPercent -gt 0 -or $_.Engine -match '_eng_0_engtype_3D$') } |
     Format-Table Process, Engine, CoverageSeconds, MeanPercent -AutoSize
-$cpuSummary | Where-Object { $_.Process -in 'qemu-nostro', 'Habumi', 'dwm' -or $_.Pid -eq $PID } | Format-Table Process, CorePercent, MachinePercent -AutoSize
+$cpuSummary | Where-Object { $_.Process -in 'habumi-qemu', 'Habumi', 'dwm' -or $_.Pid -eq $PID } | Format-Table Process, CorePercent, MachinePercent -AutoSize

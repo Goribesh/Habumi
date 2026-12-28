@@ -98,9 +98,9 @@ changed without every contributor agreeing. That is intentional.
 
 ## Reporting a problem
 
-Include `guest\logs\registro-guscio.log`. The last ten sessions are archived in
-`guest\logs\archivio\`, so a failure from the previous run is not lost when you
-restart. `guest\logs\sessione-viva.log` has what Android itself printed while
+Include `guest\logs\shell.log`. The last ten sessions are archived in
+`guest\logs\archive\`, so a failure from the previous run is not lost when you
+restart. `guest\logs\serial.log` has what Android itself printed while
 booting.
 
 Say which Windows build and which CPU. "Windows 11 ARM64" covers machines that

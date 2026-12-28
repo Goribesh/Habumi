@@ -182,7 +182,7 @@ int vm_argomenti(const Config *c, char *buf, int max)
         "-netdev user,id=n0,hostfwd=tcp:127.0.0.1:%d-:5555 "
         "-device virtio-net-pci,netdev=n0 "
         "-display winq,gl=on "
-        "-serial file:guest/logs/sessione-viva.log "
+        "-serial file:guest/logs/serial.log "
         "-monitor none%s",
         c->memoria, vm_vcpu_ora > 0 ? vm_vcpu_ora : c->vcpu,
         vm_append_extra(),
@@ -246,7 +246,7 @@ static const char *vm_necessari_fissi[] = {
     "guest/images/kernel-guest-arm64",
     "guest/images/android/initramfs.img",
     "guest/images/android/vendor.img",
-    "runtime/bin/qemu-nostro.exe",
+    "runtime/bin/habumi-qemu.exe",
 };
 
 /* UNICA fonte di verita' per l'elenco dei file necessari: vm_verifica_file
@@ -580,7 +580,7 @@ static int vm_segui_seriale(void)
     int righe = 0;
 
     if (!vm_seriale) {
-        vm_seriale = fopen("guest/logs/sessione-viva.log", "rb");
+        vm_seriale = fopen("guest/logs/serial.log", "rb");
         /* Questo file resta aperto per tutta la sessione, e il guscio lancia
          * QEMU e adb con bInheritHandles: senza questa riga il server di adb
          * ne eredita una copia, si stacca, sopravvive al guscio, e la sessione
@@ -704,11 +704,11 @@ int vm_righe_nuove(int totali, int dette)
 /* Aggancia QEMU a un job che lo uccide quando il guscio muore.
  *
  * IL DIFETTO CHE CHIUDE, misurato: uccidendo Habumi.exe a forza --
- * Stop-Process, Gestione attivita', un crash -- qemu-nostro.exe RESTA VIVO.
+ * Stop-Process, Gestione attivita', un crash -- habumi-qemu.exe RESTA VIVO.
  * Il difetto ha morso quattro volte e oltre sul campo, e i suoi sintomi non
  * assomigliano alla causa: l'orfano tiene la 15555, tiene il socket degli
  * appunti che ha ereditato (vedi appunti.c), e tiene aperto
- * guest/logs/sessione-viva.log, cosi' il guscio successivo non riesce a
+ * guest/logs/serial.log, cosi' il guscio successivo non riesce a
  * ruotarlo e conta le righe di un avvio precedente credendole sue.
  *
  * PERCHE' UN JOB E NON PIU' CURA NELLA CHIUSURA. vm_uccidi gia' fa la cosa
@@ -794,7 +794,7 @@ static bool vm_lancia(void)
                                   "defect of the shell, not of the configuration");
         return false;
     }
-    snprintf(riga, sizeof(riga), "runtime\\bin\\qemu-nostro.exe %s", argomenti);
+    snprintf(riga, sizeof(riga), "runtime\\bin\\habumi-qemu.exe %s", argomenti);
 
     /* Il lettore appartiene al guscio e sopravvive allo spegnimento della VM.
      * Prima della rotazione va chiuso: su Windows fopen non condivide DELETE,
@@ -821,8 +821,8 @@ static bool vm_lancia(void)
         SYSTEMTIME ora;
 
         GetLocalTime(&ora);
-        if (archivio_ruota("guest/logs/sessione-viva.log", ARCH_CARTELLA,
-                           "sessione-viva", ARCH_QUANTI, &ora)) {
+        if (archivio_ruota("guest/logs/serial.log", ARCH_CARTELLA,
+                           "serial", ARCH_QUANTI, &ora)) {
             registro_riga(REG_GUSCIO, "the previous run's serial log is in "
                           "%s (%d are kept)", ARCH_CARTELLA, ARCH_QUANTI);
         }
@@ -835,7 +835,7 @@ static bool vm_lancia(void)
          * fallisce pure la cancellazione, e allora torna false lasciandolo li'.
          * Il chiamante non lo distingueva in alcun modo.
          *
-         * MISURATO: con un qemu-nostro.exe orfano vivo, spostare il file da'
+         * MISURATO: con un habumi-qemu.exe orfano vivo, spostare il file da'
          * "Il processo non puo' accedere al file perche' e' in uso da un altro
          * processo", e cancellarlo fallisce uguale. Il guscio partiva, apriva
          * il log vecchio dall'inizio e dichiarava "the kernel started (2144
@@ -846,14 +846,14 @@ static bool vm_lancia(void)
          * Meglio non partire che partire e giudicare su dati altrui. Il
          * messaggio nomina la causa vera, perche' il sintomo non la nomina:
          * chi legge vede una VM che non parte, non un processo di troppo. */
-        if (GetFileAttributesA("guest/logs/sessione-viva.log") !=
+        if (GetFileAttributesA("guest/logs/serial.log") !=
             INVALID_FILE_ATTRIBUTES) {
             /* DUE RIGHE E NON UNA: registro_riga tronca a 256 byte, prefisso
              * compreso, e in silenzio. Un messaggio che si interrompe a meta'
              * della frase che nomina la causa e' quasi peggio di non averlo. */
             registro_riga(REG_GUSCIO, "the active serial log could not be "
                           "rotated nor deleted: something still holds "
-                          "guest/logs/sessione-viva.log open.");
+                          "guest/logs/serial.log open.");
             registro_riga(REG_GUSCIO, "Refusing to start with a stale serial "
                           "log. The shell's reader is closed; another "
                           "process may still hold the file. Close that "
@@ -1178,7 +1178,7 @@ VmStato vm_passo(void)
              * kernel "inchiodato" che questo intero rimedio esiste per non
              * mostrare.
              *
-             * Il kernel, initramfs.img e qemu-nostro.exe INVECE viaggiano
+             * Il kernel, initramfs.img e habumi-qemu.exe INVECE viaggiano
              * davvero nel pacchetto (o sono l'eseguibile stesso): se mancano
              * e' il pacchetto a essere incompleto o l'ambiente a essere quello
              * di uno sviluppatore, e il messaggio che rimanda ai copioni di

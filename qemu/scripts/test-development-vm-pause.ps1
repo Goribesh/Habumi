@@ -32,7 +32,7 @@ function Test-Pair($Before,$After){
 }
 
 function Send-PowerCommand([string]$Text){
-    $pipe=[IO.Pipes.NamedPipeClientStream]::new('.','AndroidRuntimeGuscio.comandi',[IO.Pipes.PipeDirection]::Out)
+    $pipe=[IO.Pipes.NamedPipeClientStream]::new('.','HabumiShell.commands',[IO.Pipes.PipeDirection]::Out)
     try{
         $pipe.Connect(1000)
         $bytes=[Text.Encoding]::ASCII.GetBytes($Text+"`n")
@@ -94,12 +94,12 @@ if($SelfTest){New-Item -ItemType Directory -Path $OutputDirectory|Out-Null;Invok
 
 $profile=[IO.Path]::GetFullPath($ProfileRoot)
 $manifestPath=Join-Path $profile 'release-profile.json'
-$qemu=Join-Path $profile 'runtime/bin/qemu-nostro.exe'
+$qemu=Join-Path $profile 'runtime/bin/habumi-qemu.exe'
 $shell=Join-Path $profile 'runtime/bin/Habumi.exe'
-$log=Join-Path $profile 'guest/logs/registro-guscio.log'
+$log=Join-Path $profile 'guest/logs/shell.log'
 foreach($path in @($manifestPath,$qemu,$shell,$log,$captureScript)){if(-not (Test-Path -LiteralPath $path -PathType Leaf)){throw "Required Startup-Test file is missing: $path"}}
 $manifest=Get-Content -LiteralPath $manifestPath -Raw|ConvertFrom-Json
-$qemuEntry=@($manifest.CriticalFiles|Where-Object {$_.Path -ceq 'runtime/bin/qemu-nostro.exe'})
+$qemuEntry=@($manifest.CriticalFiles|Where-Object {$_.Path -ceq 'runtime/bin/habumi-qemu.exe'})
 if($qemuEntry.Count -ne 1 -or $qemuEntry[0].SHA256 -notmatch '^[A-Fa-f0-9]{64}$'){throw 'release-profile.json has no unique QEMU CriticalFiles hash.'}
 $actualHash=(Get-FileHash -LiteralPath $qemu -Algorithm SHA256).Hash
 if($actualHash -ne $qemuEntry[0].SHA256){throw 'Startup-Test QEMU does not match its release-profile.json hash.'}
@@ -107,9 +107,9 @@ if($actualHash -ne $qemuEntry[0].SHA256){throw 'Startup-Test QEMU does not match
 $expectedShell=[IO.Path]::GetFullPath($shell);$expectedQemu=[IO.Path]::GetFullPath($qemu)
 $processes=@(Get-CimInstance -ClassName Win32_Process)
 $vmNames=@($processes|Where-Object {$_.Name -ieq 'Habumi.exe' -or $_.Name -match '^qemu.*\.exe$'})
-if($vmNames.Count -ne 2){throw 'Expected exactly one Startup-Test Habumi.exe and one qemu-nostro.exe; another Habumi/QEMU process is present.'}
+if($vmNames.Count -ne 2){throw 'Expected exactly one Startup-Test Habumi.exe and one habumi-qemu.exe; another Habumi/QEMU process is present.'}
 $shellProc=@($vmNames|Where-Object {$_.Name -ieq 'Habumi.exe' -and [string]::Equals([IO.Path]::GetFullPath($_.ExecutablePath),$expectedShell,[StringComparison]::OrdinalIgnoreCase)})
-$qemuProc=@($vmNames|Where-Object {$_.Name -ieq 'qemu-nostro.exe' -and [string]::Equals([IO.Path]::GetFullPath($_.ExecutablePath),$expectedQemu,[StringComparison]::OrdinalIgnoreCase)})
+$qemuProc=@($vmNames|Where-Object {$_.Name -ieq 'habumi-qemu.exe' -and [string]::Equals([IO.Path]::GetFullPath($_.ExecutablePath),$expectedQemu,[StringComparison]::OrdinalIgnoreCase)})
 if($shellProc.Count -ne 1 -or $qemuProc.Count -ne 1){throw 'The only Habumi/QEMU processes must both belong to Startup-Test.'}
 
 New-Item -ItemType Directory -Path $OutputDirectory|Out-Null

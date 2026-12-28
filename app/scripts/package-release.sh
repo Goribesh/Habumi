@@ -42,7 +42,7 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 #     quella dei pezzi di grafica che sparivano;
 #   - il guscio ha la chiave gl_flush_wait, e il difetto per cui ogni cambio di
 #     contesto aspettava la GPU non c'e' piu';
-#   - escono dal pacchetto le quattro copie di sviluppo di qemu-nostro.exe che
+#   - escono dal pacchetto le quattro copie di sviluppo di habumi-qemu.exe che
 #     0.1.0 spediva per sbaglio, 464 MB.
 #
 # 0.2.1: l'interfaccia del guscio e' passata all'inglese. Sedici stringhe, tutte
@@ -90,7 +90,7 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 # NOSTRI difetti mentre inseguivamo quello di Hyper-V. Erano quattro sintomi con
 # una causa sola, e la causa non era dove sembrava:
 #   - GLI ORFANI. Uccidendo Habumi.exe a forza -- Gestione attivita', un crash
-#     -- qemu-nostro.exe restava vivo, e da li' tutto il resto: teneva le porte,
+#     -- habumi-qemu.exe restava vivo, e da li' tutto il resto: teneva le porte,
 #     teneva aperto il log della seriale, affamava i tentativi successivi. Ha
 #     morso quattro volte e oltre sul campo. Ora QEMU sta in un job object che
 #     il kernel svuota quando il guscio muore, comunque muoia: non e' piu' cura

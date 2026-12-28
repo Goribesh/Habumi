@@ -97,7 +97,7 @@ app/guscio/guest/
 app/guscio/cartella-che-non-esiste/
 
 # Le copie di sicurezza a mano, nella forma <file>.pre-<etichetta> che questo
-# progetto usa da sempre: qemu-nostro.exe.pre-mc-diag, config.txt.prima-prova,
+# progetto usa da sempre: habumi-qemu.exe.pre-mc-diag, config.txt.prima-prova,
 # libvirglrenderer-1.dll.pre-hwctx, vendor.img.pre-omx. Sono artefatti di una
 # sessione di lavoro -- il "prima" lo tiene git, che e' il suo mestiere -- e
 # versionarle duplicherebbe contenuto che la storia ha gia'. Restano su disco
