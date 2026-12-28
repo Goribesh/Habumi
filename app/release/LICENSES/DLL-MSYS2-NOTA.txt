@@ -1,34 +1,35 @@
 Note on the third-party DLLs in runtime\bin
 ============================================
 
-This package redistributes 107 DLL files in runtime\bin, all of them coming
-from the MSYS2 project (CLANGARM64 build, the toolchain QEMU and the shell
-are compiled with for Windows 11 ARM64). All of them are needed: a census
-made by reading from the process which modules were actually loaded while
-the VM was running found 105 of the 107 in direct use by QEMU; the two
-remaining ones (AdbWinApi.dll, AdbWinUsbApi.dll) are used by adb.exe, a
-separate but necessary process.
+The RC3 runtime package redistributes 108 DLL files in runtime\bin. All 108
+are recorded in RUNTIME-INVENTORY.json in this folder:
 
-What has been verified
-----------------------
-The MSYS2 package manager (pacman) can tell, for each DLL, which source
-package it belongs to. Three verified examples, to give the idea:
+  - 104 DLLs: verified exact SHA-256 match against installed MSYS2
+    CLANGARM64 packages.
+  - 2 DLLs (AdbWinApi.dll, AdbWinUsbApi.dll): verified exact SHA-256 match
+    against Android SDK Platform-Tools 37.0.0-14910828
+    (ANDROID-PLATFORM-TOOLS-NOTICE.txt).
+  - 1 DLL (libvirglrenderer-1.dll): rebuilt from the pinned native renderer
+    source offer (VIRGLRENDERER-COPYING.txt).
+  - 1 DLL (opengl32.dll): attributed to mmozeiko/build-mesa26.2.4
+    (MESA-NOTA.txt).
 
-    runtime/bin/SDL2.dll             -> mingw-w64-clang-aarch64-SDL2
-    runtime/bin/libcurl-4.dll        -> mingw-w64-clang-aarch64-curl
-    runtime/bin/libssl-3-arm64.dll   -> mingw-w64-clang-aarch64-openssl
+All 102 distinct license text files referenced by RUNTIME-INVENTORY.json are
+present under app\release\LICENSES\ (including MSYS2\ and MSYS2\common\).
 
-Each of these packages has its own license (mostly permissive: MIT, BSD in
-its several clause counts, LGPL, zlib, depending on the library), findable
-with the same command (pacman -Qo on each DLL, followed by pacman -Qi on the
-package it names) or from each project's upstream sources.
+Declared remaining limitations
+------------------------------
+The file-level mapping and license text collection are in place, but a full
+copyright and dependency-source audit is NOT yet marked complete
+(completeAudit: false in RUNTIME-INVENTORY.json):
 
-Declared limitation, not hidden
---------------------------------
-The item-by-item census of the 107 DLLs -- which package provides each one,
-which exact license applies to it, and the collection of the corresponding
-verbatim text into this folder -- HAS NOT BEEN DONE. This note names the
-origin (MSYS2, CLANGARM64 build) and the method to complete it (pacman -Qo
-and -Qi for each file), but it does not stand in for the work itself. It
-must be completed before a release aimed at a wider audience than one
-internal test.
+  - Missing local MSYS2 license texts were supplemented with standard license
+    texts or identified upstream texts.
+  - The gmp package metadata lists generic "GPL" without a version; both
+    GPL-2.0 and GPL-3.0 texts are shipped as references without mapping one to
+    a specific file or binary component.
+  - The lz4 package metadata covers both BSD and GPL material; the bundled
+    upstream-v1.10.0-lib-LICENSE file is the BSD-2-Clause text for lib/
+    sources, separate from non-library tools.
+  - Full copyright-holder enumeration and corresponding source verification
+    for every third-party binary remain open before a broad stable release.

@@ -1,5 +1,46 @@
 # Release notes
 
+## 0.3.0-rc.3 — A4 desktop workflows, variant switch and playback fixes
+
+Published as an experimental unsigned prerelease (tag `0.3.0-rc.3`, build commit
+`4b7ef33`). This release consolidates the A4 desktop workflows and resolves
+variant-switching and video-playback blockers found during A5 verification:
+
+- **Apps, shortcuts and file export:** launch installed Android apps from
+  `More > Apps`, create Windows shortcuts that wait for Android readiness, and
+  export a shared-storage file with size and SHA-256 verification.
+- **Manual staged updater:** check the selected release channel manually from
+  `More > Updates`. Replacement software is staged and verified before swap,
+  with rollback preserved and Android data/settings/keymaps untouched. No
+  automatic background updates are included.
+- **Variant switching:** guest init keeps stock SystemUI on the verified
+  Vanilla image and retains the matching compatibility probe on GApps. The
+  asynchronous SHA-256 reader now opens images with non-inheritable Windows
+  handles so QEMU cannot lock an inactive image during replacement.
+- **Video playback:** the pinned OMX probe now makes `IOmx::getService()`
+  nonblocking alongside `IOmxStore` (`--playback`), unblocking H.264/AAC
+  playback through Codec2 on both variants.
+- **Packaging and signing recipe:** reproducible initramfs rebuild via
+  `guest/scripts/rebuild-a5-initramfs.py` and optional timestamped
+  Authenticode signing parameters in `app/scripts/prepare-native-release.ps1`
+  for `Habumi.exe`, `runtime/bin/Habumi.exe` and `runtime/bin/qemu-nostro.exe`.
+
+Published assets and SHA-256 digests (`0.3.0-rc.3`):
+
+- `Habumi-0.3.0-rc.3.zip`: `85f735e4ebf6ad5014f9e0656396766bb3a1e6ff297e98e76d28d26a6bee7111` (134,113,213 bytes)
+- `Habumi-0.3.0-rc.3-corresponding-source.zip`: `f2609366b9fa41e1f500b888994aef29445d5900baa97ea3f744a7a90ee80629` (405,222,411 bytes)
+- `SHA256SUMS.txt`: `e982d1629e5815905e59812ae8368ea0d14d94dd3a43b9a58fc0a4610dc46018` (199 bytes)
+
+Development PC checks passed fresh extraction GApps boot (41.516 s, 4 GiB data),
+AVC/AAC regression clip playback (361 frames, 2 drops), Windows Core Audio
+session signal delivery, bidirectional Unicode clipboard transfer, one 2.58 s
+Modern Standby S0 cycle, in-place GApps-to-Vanilla replacement, and staged RC2
+to RC3 update/rollback across 353 software targets. Code signing, repeated/long
+standby and hibernation, microphone capture, signed-in Play Store use, broader
+hardware coverage and full copyright/dependency-source auditing remain open. See
+[RC3 readiness](docs/RELEASE-READINESS-0.3.0-rc.3.md) and
+[development status](docs/DEVELOPMENT-STATUS.md).
+
 ## 0.3.0-rc.2 — A2 data tools and A3 interface
 
 This prerelease includes a compact Android window with a thin right toolbar.

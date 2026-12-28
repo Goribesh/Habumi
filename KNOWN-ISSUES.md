@@ -1,9 +1,10 @@
 # Known issues
 
 This page describes known limits of the
-[0.3.0-rc.2 prerelease](https://github.com/Goribesh/Habumi/releases/tag/0.3.0-rc.2).
+[0.3.0-rc.3 prerelease](https://github.com/Goribesh/Habumi/releases/tag/0.3.0-rc.3).
 Historical observations are identified as such. Package checks are recorded in
-[the RC2 validation record](docs/RELEASE-READINESS-0.3.0-rc.2.md).
+[the RC3 validation record](docs/RELEASE-READINESS-0.3.0-rc.3.md) and
+[the development checkpoint](docs/DEVELOPMENT-STATUS.md).
 
 ## Hardware and boot
 
@@ -126,16 +127,19 @@ measurement. The frame budget at the shipped 120 Hz is 8.3 ms.
 ## Host and lifecycle
 
 **Only one Android variant runs at a time.** Vanilla and GApps profiles have
-separate data images and are selected at startup. Variant restart handling is
-included in RC2; both switch directions and all first-run recovery cases still
-need broader acceptance. See [RELEASE-NOTES.md](RELEASE-NOTES.md).
+separate data images and are selected at startup. RC3 keeps stock SystemUI on
+the verified Vanilla build, applies the compatibility probe on GApps, and
+prevents QEMU from inheriting the image-verification handle. In-place
+GApps-to-Vanilla replacement passed on the development PC; full first-run
+cancellation/retry and both-direction automated coverage remain open. See
+[RELEASE-NOTES.md](RELEASE-NOTES.md).
 
 **Suspend/resume callbacks are observed, but repeated reliability is not
 established.** The test profile logged Windows Modern Standby and hibernation
 callbacks, paused the VM and suspended WHPX partition time; a fresh ADB query
-after resume reported boot readiness. Async startup, shutdown and controls also
-passed live checks, including rotation, navigation and close/reopen. This
-single overnight observation does not establish reliability across repeated
+after resume reported boot readiness. On A5/RC3, one real 2.58-second S0
+Modern Standby cycle also resumed on the same QEMU process. These single
+observations do not establish reliability across repeated or longer
 standby/hibernate cycles or all host hardware. It also does not promise that
 the host is kept awake; no battery or power claim is made. See the [callback
 experiment](docs/NATIVE-VULKAN.md) and [async controls
@@ -148,13 +152,17 @@ and writable data images; see [ROADMAP.md](ROADMAP.md).
 
 ## Packaging and licensing
 
-**Binaries are unsigned and there is no updater.** SmartScreen can warn or
-block execution under some policies. Updates require a manual download; the A4
-updater is not implemented.
+**Binaries are unsigned; updates are manual.** SmartScreen can warn or block
+execution under some policies. RC3 includes a manual staged updater with
+rollback in `More > Updates`, but there are no automatic background checks or
+signed releases yet.
 
-**The complete dependency and license inventory is unfinished.** See
-`app/release/LICENSES/DLL-MSYS2-NOTA.txt` and [NOTICE.md](NOTICE.md); do not
-interpret available notices as a completed per-component audit.
+**The complete copyright and dependency-source audit is unfinished.** All 108
+runtime DLLs are inventoried in `app/release/LICENSES/RUNTIME-INVENTORY.json`
+with all 102 distinct license references present on disk, but per-file
+copyright and full dependency-source review remain open (including `gmp` GPL
+version mapping and `lz4` library-vs-tool scope). See
+`app/release/LICENSES/DLL-MSYS2-NOTA.txt` and [NOTICE.md](NOTICE.md).
 
 **The first run depends on Waydroid's image servers.** Android system and vendor
 images are downloaded rather than redistributed, with their published hashes

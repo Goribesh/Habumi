@@ -60,18 +60,26 @@ destroyed.
 
 ## Runtime libraries in `runtime/bin`
 
-The 107 DLLs alongside `qemu-nostro.exe` — `opengl32.dll` is ours and counted
-separately, above — come from the
-[MSYS2](https://www.msys2.org/) project, built for ARM64 with clang. A census
-taken against the running process confirmed nearly all of them are loaded
-directly by QEMU; the remaining two are needed by `adb.exe`.
+The 108 DLLs shipped in `runtime/bin` are inventoried in
+`app/release/LICENSES/RUNTIME-INVENTORY.json`:
 
-**Declared gap, not hidden:** the exact license text of each of those 107
-libraries has not been collected individually. They are open-source libraries
-under a mix of permissive and copyleft licenses, but "a mix" is not good enough
-for a distribution aimed at a wider audience than one internal test. Completing
-this is outstanding work. Details in
-`app/release/LICENSES/DLL-MSYS2-NOTA.txt`.
+- **104 DLLs** match installed MSYS2 CLANGARM64 packages by exact SHA-256.
+- **2 DLLs** (`AdbWinApi.dll`, `AdbWinUsbApi.dll`) match Android SDK
+  Platform-Tools `37.0.0-14910828` by exact SHA-256 (see below).
+- **1 DLL** (`libvirglrenderer-1.dll`) is the isolated pinned-source native
+  renderer build (`VIRGLRENDERER-COPYING.txt`).
+- **1 DLL** (`opengl32.dll`) is attributed to `mmozeiko/build-mesa26.2.4`
+  (`MESA-NOTA.txt`).
+
+All 102 distinct license text files referenced by the inventory are present in
+`app/release/LICENSES/`.
+
+**Remaining audit gap, not hidden:** full per-component copyright and
+dependency-source auditing is still incomplete (`completeAudit: false`). In
+particular, generic GPL metadata for `gmp` lacks a version (both GPL-2.0 and
+GPL-3.0 texts are included without mapping one to a specific binary), and `lz4`
+covers both BSD-2-Clause library sources and non-library GPL tools. Details in
+`app/release/LICENSES/DLL-MSYS2-NOTA.txt` and `RUNTIME-INVENTORY.json`.
 
 ## Android Platform Tools
 

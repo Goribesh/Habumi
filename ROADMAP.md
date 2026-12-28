@@ -46,10 +46,15 @@ Surface Pro 11. Surface Pro 12" reports helped repair the boot path, but
 multi-vCPU reliability remains unresolved there. Reports from more Snapdragon
 generations, Windows builds and GPU drivers would extend that coverage.
 
-**Finish the license inventory of the runtime DLLs.**
-The candidate contains 108 DLLs, with 104 matched to MSYS2 packages. Mechanical work, no
-special knowledge needed, and it is what stands between this and a distribution
-someone can redistribute without reading tea leaves.
+**Finish the license and copyright audit of the runtime DLLs.**
+All 108 packaged DLLs are inventoried in
+`app/release/LICENSES/RUNTIME-INVENTORY.json` with all 102 distinct license
+references present on disk (104 exact MSYS2 matches, 2 Android SDK
+Platform-Tools `37.0.0-14910828`, `libvirglrenderer-1.dll` from the pinned
+native renderer build, and `opengl32.dll` from `mmozeiko/build-mesa26.2.4`).
+What remains is completing per-component copyright/source auditing and closing
+metadata ambiguities (`gmp` GPL version mapping and `lz4` library-vs-tool
+scope).
 
 **Repeat host standby and hibernation checks.**
 The test profile logged Windows suspend/resume callbacks, paused the VM, and

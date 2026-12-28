@@ -1,6 +1,6 @@
 # Development status
 
-- **Commit:** A5 candidate built from `eeb372c` plus the packaging change that enables the A5 development label. A4 launcher correction `705ed76` is included. Local only.
+- **Commit:** `0.3.0-rc.3` published at remote tag `0.3.0-rc.3` (build commit `4b7ef33`), incorporating A4 acceptance (`eeb372c` / `705ed76`) and A5 fixes. See Publication below.
 - **Completed:** local app library and launcher-based Windows shortcuts;
   verified shared-storage file export; manual staged software update, rollback
   and recovery. Candidate: `Packages/Habumi-A4-20261102-acceptance`, 356 entries,

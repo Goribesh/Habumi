@@ -15,16 +15,17 @@ modifying the vendor images.
 
 ## Status — read this before you install
 
-The current prerelease is **0.3.0-rc.2**. It has been packaged and
+The current prerelease is **0.3.0-rc.3**. It has been packaged and
 checked on one development PC; that does not establish compatibility on other
 devices. Read [KNOWN-ISSUES.md](KNOWN-ISSUES.md) for remaining limits.
 
 **[KNOWN-ISSUES.md](KNOWN-ISSUES.md) is the full list** of what does not work
-yet, ordered by what it costs you. The short version: no code signing, so
-SmartScreen can warn; there are no automatic updates; graphics support initially
-targets the native Qualcomm Vulkan driver; and repeated overnight resume still
-needs validation. What would make
-the project better, and where help is wanted, is in [ROADMAP.md](ROADMAP.md).
+yet, ordered by what it costs you. The short version: binaries are unsigned, so
+SmartScreen can warn; updates are manual and staged (no automatic background
+checks); graphics support initially targets the native Qualcomm Vulkan driver;
+and repeated overnight standby/hibernation resume still needs validation. What
+would make the project better, and where help is wanted, is in
+[ROADMAP.md](ROADMAP.md).
 
 For a source-backed comparison of existing tools and missing product workflows,
 see the [BlueStacks feature-gap catalog](docs/BLUESTACKS-FEATURE-GAPS-2026-10-15.md).
@@ -35,12 +36,13 @@ to Waydroid OTA commit `026205c747d314865fa18398375ff3b0e7bd7f70` (build `202609
 change the bugs by itself; and **comments and internal documentation are in
 Italian**, see [Language](#language) below.
 
-**[0.3.0-rc.2 prerelease](https://github.com/Goribesh/Habumi/releases/tag/0.3.0-rc.2)**
-adds offline data maintenance and a compact interface with settings, fullscreen,
-screenshots and rotation. The latest stable release remains
+**[0.3.0-rc.3 prerelease](https://github.com/Goribesh/Habumi/releases/tag/0.3.0-rc.3)**
+adds the app library, Windows app shortcuts, verified single-file export, a
+manual staged updater with rollback, and fixes for variant switching and
+Codec2 video playback. The latest stable release remains
 [0.2.3](https://github.com/Goribesh/Habumi/releases/tag/0.2.3). See
 [release notes](RELEASE-NOTES.md) and the
-[RC2 validation record](docs/RELEASE-READINESS-0.3.0-rc.2.md).
+[RC3 validation record](docs/RELEASE-READINESS-0.3.0-rc.3.md).
 
 If it breaks, send `guest\logs\registro-guscio.log`. Previous sessions are
 preserved in `guest\logs\archivio\`.
@@ -60,7 +62,7 @@ is a real dependency, not an implementation detail.
 
 ## Install
 
-1. Download [Habumi-0.3.0-rc.2.zip](https://github.com/Goribesh/Habumi/releases/download/0.3.0-rc.2/Habumi-0.3.0-rc.2.zip), verify it against `SHA256SUMS.txt`, and unpack it into a new directory.
+1. Download [Habumi-0.3.0-rc.3.zip](https://github.com/Goribesh/Habumi/releases/download/0.3.0-rc.3/Habumi-0.3.0-rc.3.zip), verify it against `SHA256SUMS.txt`, and unpack it into a new directory.
 2. Run **`Habumi.exe`** from the top-level folder. The launcher prepares the native graphics environment.
 
 Use a new directory. Keep older installations and Android data separately.
@@ -71,13 +73,19 @@ services. To uninstall, delete the folder.
 
 On first run Habumi downloads the pinned, read-only GApps and vendor images from
 the [Waydroid](https://waydro.id/) project and checks their published hashes.
-It creates a new 4 GiB Android data image. The clean RC2 candidate booted to
-ready in 51.578 seconds at density 426 and 1600x2560, then closed normally in
-5.500 seconds. These measurements describe one development PC.
+It creates a new 4 GiB Android data image. The fresh RC3 extraction booted
+GApps to ready in 41.516 seconds with a new 4 GiB disk on the development PC.
+These measurements describe one development PC.
 
 ## What works
 
-RC2 candidate features checked on one development PC:
+RC3 candidate features checked on one development PC:
+
+- **Apps, shortcuts and file export** under `More`: list and launch installed
+  Android apps, create Windows shortcuts that wait for Android readiness, and
+  export shared-storage files with size and SHA-256 verification
+- **Manual staged updates** with rollback and data preservation (no automatic
+  background checks)
 
 - **Compact right toolbar** for Android navigation and More actions
 - **Settings** for CPU, memory, display size, refresh, density, audio and guest
@@ -116,7 +124,7 @@ Android SDK build-tools and a JDK.
 
 ```bash
 bash app/scripts/build-guscio.sh    # the shell application
-bash app/scripts/test-guscio.sh     # 13 test suites, no VM needed
+bash app/scripts/test-guscio.sh     # 15 test suites, no VM needed
 ```
 
 QEMU is built separately; the patches that add the `winq` display backend are in
@@ -125,7 +133,7 @@ QEMU is built separately; the patches that add the `winq` display backend are in
 The native renderer uses the pinned upstream revision and linear patch set in
 `app/scripts/build-native-renderer.ps1`. The corresponding-source bundle and
 component manifest accompany the prerelease. See
-[RC2 validation](docs/RELEASE-READINESS-0.3.0-rc.2.md) for package checks and
+[RC3 validation](docs/RELEASE-READINESS-0.3.0-rc.3.md) for package checks and
 remaining gates.
 
 For repeatable host GPU/CPU and battery measurements, see
