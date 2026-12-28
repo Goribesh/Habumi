@@ -2,9 +2,10 @@
 
 ## 0.3.0-rc.5 — Applied GPU/display read-back, app-requested rotation, and V02/V04/V05 checks
 
-Prepared as an unsigned experimental prerelease (`0.3.0-rc.5`) building on
-`0.3.0-rc.4` (`104` DLLs, zero AGPL-3.0, English runtime/IPC/logs, `80 ms`
-DirectSound host buffer):
+Published as an unsigned experimental prerelease
+([Habumi 0.3.0-rc.5](https://github.com/Goribesh/Habumi/releases/tag/0.3.0-rc.5),
+build commit `b477f2e`) building on `0.3.0-rc.4` (`104` DLLs, zero AGPL-3.0,
+English runtime/IPC/logs, `80 ms` DirectSound host buffer):
 
 - **Applied GPU and display read-back (`G01` / `G29`):** `More > Settings`
   (`app/shell/settings.c`) and diagnostic export
@@ -30,6 +31,12 @@ DirectSound host buffer):
     same `habumi-qemu.exe` process (`5m 48s` Lid + `4.5 s` Power Button).
 - **Test reliability:** hardened `app/scripts/test-export-worker.ps1` for
   Windows PowerShell 5.1 native `stderr` (`PASS: 12` checks).
+
+Published assets and SHA-256 digests (`0.3.0-rc.5`, build commit `b477f2e`):
+
+- `Habumi-0.3.0-rc.5.zip`: `8ed5b89de2df3f4484163a7e2f4e3baabd788dcd673e11026f413c9d4163d47f` (129,768,391 bytes)
+- `Habumi-0.3.0-rc.5-corresponding-source.zip`: `bdb6841544255d519f0044012ef9819cba40a4cdd64ef970d93da3bfb250513a` (405,188,389 bytes)
+- `SHA256SUMS.txt`: `41fe75fe800ba1f2d74e712ce2dc2760239008460f1d1a0054f6939a77477084` (197 bytes)
 
 QEMU (`habumi-qemu.exe`, `--disable-jack`), `initramfs.img`,
 `maintenance-initramfs.img`, `kernel-guest-arm64`, `libvirglrenderer-1.dll`,

@@ -1,10 +1,10 @@
 # Known issues
 
 This page describes known limits of the
-[0.3.0-rc.4 prerelease](https://github.com/Goribesh/Habumi/releases/tag/0.3.0-rc.4).
+[0.3.0-rc.5 prerelease](https://github.com/Goribesh/Habumi/releases/tag/0.3.0-rc.5).
 Historical observations are identified as such. Package checks are recorded in
-[the RC4 validation record](docs/RELEASE-READINESS-0.3.0-rc.4.md),
-[the RC3 validation record](docs/RELEASE-READINESS-0.3.0-rc.3.md), and
+[the RC5 readiness and `0.3.0` triage](docs/RELEASE-READINESS-0.3.0-rc.5.md),
+[the RC4 validation record](docs/RELEASE-READINESS-0.3.0-rc.4.md), and
 [the development checkpoint](docs/DEVELOPMENT-STATUS.md).
 
 ## Hardware and boot
@@ -105,15 +105,14 @@ one Vulkan device and showed a valid launcher image. Its `gpuvkjson` output was
 and synthetic-overhead measurements are profile-specific and do not establish
 general performance. Other Qualcomm drivers, GPUs and apps remain unverified.
 
-**App-requested orientation changes are not in `0.3.0-rc.4`; prototype verified
-on `main`.** In `0.3.0-rc.4`, manual rotation works but Android defaults to
-`mFixedToUserRotation=true`. Post-RC4 development (`e1e618d`) adds an
-asynchronous `mCurrentRotation` watcher (`app/shell/orientation.c`) that
-disables `fixed-to-user-rotation` after startup sync and passed isolated
-`ROTATION_0 -> ROTATION_90 -> ROTATION_0` live transitions (`2560x1600` /
-`1600x2560 at 120 Hz`) with `Aperture` on the development Surface Pro 11.
-Broader app/game testing, interactive touch/mouse verification during automatic
-transitions, and packaging into a future release remain open.
+**App-requested orientation sync shipped in `0.3.0-rc.5`; broader app testing
+remains open.** Earlier releases defaulted to `mFixedToUserRotation=true`.
+`0.3.0-rc.5` adds an asynchronous `mCurrentRotation` watcher
+(`app/shell/orientation.c`) that disables `fixed-to-user-rotation` after
+startup sync and passed isolated `ROTATION_0 -> ROTATION_90 -> ROTATION_0`
+live transitions (`2560x1600` / `1600x2560 at 120 Hz`) with `Aperture` on the
+development Surface Pro 11. Broader app/game testing and interactive
+touch/mouse verification during automatic transitions remain open.
 
 **The boot animation occupies only part of the screen in the recorded setup.**
 Cropping versus scaling still needs verification before changing its dimensions.
