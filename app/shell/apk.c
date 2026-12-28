@@ -2,17 +2,16 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full text
+ * is in the LICENSE file at the root of this repository.
  */
 
-/* apk.c -- cos'e' un APK, e come si installa.
+/* apk.c -- what counts as an APK, and how to install it.
  *
- * PERCHE' UN MODULO SUO: il trascinamento e' un fatto della finestra, ma
- * "cos'e' un APK" e "che comando si costruisce" sono decisioni che si possono
- * sbagliare in silenzio, e in un file separato si provano senza aprire una
- * finestra ne' accendere una VM. window.c resta il posto dove si RICEVE il
- * messaggio; chi orchestra e' drop.c.
+ * WHY A SEPARATE MODULE: drag-and-drop belongs to the window, but "what is an
+ * APK" and "what command is built" are decisions that can fail silently, and
+ * in a separate file they are tested without opening a window or starting a VM.
+ * window.c stays where the message is RECEIVED; drop.c orchestrates.
  */
 #include <stdio.h>
 #include <string.h>
@@ -28,16 +27,15 @@ bool apk_e_apk(const char *percorso)
         return false;
     }
     n = strlen(percorso);
-    /* Piu' di quattro caratteri, non almeno quattro: ".apk" da solo e'
-     * un'estensione senza nome, non un file da installare. */
+    /* More than four characters, not at least four: ".apk" alone is a bare
+     * extension without a name, not a file to install. */
     if (n <= 4) {
         return false;
     }
     coda = percorso + n - 4;
-    /* Il confronto e' insensibile alle maiuscole perche' Windows lo e': un
-     * GIOCO.APK e' lo stesso file di gioco.apk. Scritto a mano invece di
-     * stricmp per non dipendere dalla localizzazione, che su una lettera come
-     * la i turca cambierebbe risposta. */
+    /* Case-insensitive comparison because Windows is: GIOCO.APK is the same
+     * file as gioco.apk. Written by hand instead of stricmp to avoid locale
+     * dependence, which would change the answer on a letter like Turkish i. */
     return coda[0] == '.'
         && (coda[1] == 'a' || coda[1] == 'A')
         && (coda[2] == 'p' || coda[2] == 'P')
@@ -53,21 +51,20 @@ int apk_comando(char *dest, int max, const char *percorso)
     }
     n = snprintf(dest, (size_t)max, "install -r \"%s\"", percorso);
     if (n < 0 || n >= max) {
-        /* Un comando troncato non e' un comando mancante: e' un comando
-         * DIVERSO, e installerebbe il file sbagliato o nessuno. */
+        /* A truncated command is not a missing command: it is a DIFFERENT
+         * command, and would install the wrong file or none. */
         dest[0] = '\0';
         return 0;
     }
     return n;
 }
 
-/* IL THREAD E IL LUCCHETTO NON STANNO PIU' QUI. Se ne sono andati in drop.c
- *, quando il trascinamento ha imparato a copiare file oltre che a
- * installare app: un install e un push in parallelo sullo stesso dispositivo
- * sono lo stesso guasto di due install in parallelo, cioe' un errore confuso
- * invece di un errore chiaro, e con due lucchetti separati -- uno qui e uno
- * la' -- quel caso sarebbe stato raggiungibile. Un lucchetto solo, in un posto
- * solo, per entrambe le azioni.
+/* THE THREAD AND LOCK NO LONGER LIVE HERE. They moved to drop.c when
+ * drag-and-drop learned to copy files as well as install apps: an install and
+ * a push in parallel on the same device cause the same failure as two installs
+ * in parallel -- a confusing error instead of a clear one -- and with two
+ * separate locks (one here, one there) that case would have been reachable.
+ * One lock, in one place, for both actions.
  *
- * Qui restano le due decisioni pure: cos'e' un APK, e che comando si costruisce.
- * Si provano senza aprire una finestra ne' accendere una VM. */
+ * The two pure decisions remain here: what is an APK, and what command is
+ * built. They are tested without opening a window or starting a VM. */

@@ -2,59 +2,58 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
-/* winq-wgl.c -- il contesto host OpenGL DESKTOP, via WGL.
+/* winq-wgl.c -- the host DESKTOP OpenGL context, via WGL.
  *
- * PERCHE' ESISTE, col numero che lo giustifica. Misurato con
- * qemu/scripts/misura-prestazioni.sh, stesso kernel e stesso carico, cambiando
- * SOLO il backend di display:
+ * WHY IT EXISTS, with the numbers that justify it. Measured with
+ * qemu/scripts/misura-prestazioni.sh, same kernel and same workload, changing
+ * ONLY the display backend:
  *
- *     winq (ANGLE/EGL, guest a ES 2.0)   mediana 34 ms, 13,6% scattosi, GPU 15 ms
- *     sdl  (WGL, guest a ES 3.1)         mediana  7 ms,  0,7% scattosi, GPU  4 ms
+ *     winq (ANGLE/EGL, guest on ES 2.0)   median 34 ms, 13.6% janky, GPU 15 ms
+ *     sdl  (WGL, guest on ES 3.1)         median  7 ms,  0.7% janky, GPU  4 ms
  *
- * Circa cinque volte. La catena e' breve: qemu_egl_init_dpy_win32 forza
- * DISPLAY_GL_MODE_ES su Windows (ui/egl-helpers.c:625-632), quindi ogni richiesta di
- * contesto DESKTOP da parte di virglrenderer fallisce con EGL_BAD_MATCH, virgl ripiega
- * sul proprio percorso, e il guest resta a ES 2.0 -- dove Mesa emula in software cio'
- * che il livello 3.x fa in hardware.
+ * Roughly five times faster. The chain is short: qemu_egl_init_dpy_win32 forces
+ * DISPLAY_GL_MODE_ES on Windows (ui/egl-helpers.c:625-632), so every DESKTOP
+ * context request from virglrenderer fails with EGL_BAD_MATCH, virgl falls back
+ * to its own path, and the guest stays on ES 2.0 -- where Mesa emulates in
+ * software what 3.x does in hardware.
  *
- * Fallire e' la risposta giusta di ANGLE: restituire un contesto ES spacciandolo per
- * desktop farebbe usare a vrend funzioni assenti. Lo sbaglio e' chiedere ad ANGLE una
- * cosa che ANGLE non fa.
+ * Failing is the right answer from ANGLE: returning an ES context disguised as
+ * desktop would make vrend call functions that are absent. The mistake is
+ * asking ANGLE for something ANGLE does not do.
  *
- * COSA LA MACCHINA CONCEDE, misurato prima di scrivere questo file con
- * qemu/probe/sonda-wgl.c e non dedotto:
+ * WHAT THE MACHINE GRANTS, measured before writing this file with
+ * qemu/probe/sonda-wgl.c rather than assumed:
  *     VERSION  4.6 (Core Profile) Mesa 26.2.0-devel
  *     RENDERER D3D12 (Qualcomm(R) Adreno(TM) X1-85 GPU)
- *     4.6, 4.5, 4.3, 3.3, 3.2 core: tutti ottenuti
- *     contesto CONDIVISO 3.3 core: ottenuto
- *     WGL_ARB_create_context, _profile, pixel_format, EXT_swap_control: tutte presenti
+ *     4.6, 4.5, 4.3, 3.3, 3.2 core: all obtained
+ *     SHARED 3.3 core context: obtained
+ *     WGL_ARB_create_context, _profile, pixel_format, EXT_swap_control: all present
  *
- * La condivisione non e' un dettaglio ma il requisito su cui tutto poggia:
- * virglrenderer crea un contesto per ogni contesto GL del guest, e le texture di
- * quei contesti devono essere visibili al nostro contesto di finestra per poterle
- * presentare. In SDL e' SDL_GL_SHARE_WITH_CURRENT_CONTEXT (ui/sdl2-gl.c:152); qui e'
- * il secondo argomento di wglCreateContextAttribsARB.
+ * Sharing is not a detail but the requirement everything rests on:
+ * virglrenderer creates a context per guest GL context, and textures from
+ * those contexts must be visible to our window context so we can present them.
+ * In SDL that is SDL_GL_SHARE_WITH_CURRENT_CONTEXT (ui/sdl2-gl.c:152); here it
+ * is the second argument to wglCreateContextAttribsARB.
  *
- * PERCHE' NON E' IL DEFAULT. ANGLE e' il percorso che funziona oggi, verificato col
- * dito dell'utente. Si sceglie con WINQ_GL=wgl, e il default resta angle finche' l'A/B
- * non e' stato approvato: perdere un percorso funzionante per guadagnare prestazioni
- * sarebbe uno scambio cattivo, e tenerne due costa un ramo.
- */
+ * WHY IT IS NOT THE DEFAULT (historically). ANGLE was the path working at the
+ * time, verified with the user's finger. Selected with WINQ_GL=wgl, keeping
+ * angle as default until the A/B was approved: losing a working path to gain
+ * performance would be a bad trade, and keeping both costs one branch. */
 #include "qemu/osdep.h"
 #include "qemu/error-report.h"
 #include "ui/console.h"
-#include "system/system.h"    /* display_opengl, che egl_init alzerebbe per noi */
-#include <epoxy/gl.h>         /* glGetString e le sue costanti, via dispatch dinamico */
+#include "system/system.h"    /* display_opengl, which egl_init would set for us */
+#include <epoxy/gl.h>         /* glGetString and its constants, via dynamic dispatch */
 #include "winq.h"
 
 #include <windows.h>
 
-/* Dichiarate a mano e non prese da un header di estensioni: QEMU non porta
- * wglext.h, e le tre costanti che servono stanno in tre righe. */
+/* Declared by hand instead of pulling an extension header: QEMU does not ship
+ * wglext.h, and the three constants we need fit in three lines. */
 typedef HGLRC (WINAPI *PFN_wglCreateContextAttribsARB)(HDC, HGLRC, const int *);
 typedef BOOL (WINAPI *PFN_wglSwapIntervalEXT)(int);
 typedef const char * (WINAPI *PFN_wglGetExtensionsStringARB)(HDC);
@@ -63,30 +62,29 @@ typedef const char * (WINAPI *PFN_wglGetExtensionsStringARB)(HDC);
 #define WGL_CONTEXT_MINOR_VERSION_ARB    0x2092
 #define WGL_CONTEXT_PROFILE_MASK_ARB     0x9126
 #define WGL_CONTEXT_CORE_PROFILE_BIT_ARB 0x00000001
-/* WGL_ARB_context_flush_control. NONE vale zero, ed e' un valore legittimo:
- * per questo l'elenco di attributi si chiude con una coppia in piu' e non con
- * il solo zero finale -- uno zero in posizione di VALORE non termina niente,
- * uno in posizione di CHIAVE si'. */
+/* WGL_ARB_context_flush_control. NONE is zero, which is a legal value:
+ * that is why the attribute list closes with an extra pair instead of a
+ * single trailing zero -- a zero in VALUE position terminates nothing,
+ * a zero in KEY position does. */
 #define WGL_CONTEXT_RELEASE_BEHAVIOR_ARB       0x2097
 #define WGL_CONTEXT_RELEASE_BEHAVIOR_NONE_ARB  0x0000
 #define WGL_CONTEXT_RELEASE_BEHAVIOR_FLUSH_ARB 0x2098
 
-/* LE wgl* SI CARICANO A MANO DA opengl32.dll, e non si collegano.
+/* wgl* FUNCTIONS ARE LOADED BY HAND FROM opengl32.dll, NOT LINKED.
  *
- * Il collegamento diretto fallisce: "undefined symbol: __declspec(dllimport)
- * wglCreateContext", perche' QEMU collega gdi32 e user32 -- da cui vengono GetDC,
- * ChoosePixelFormat e SwapBuffers -- ma non opengl32, e non ha ragione di farlo:
- * il suo percorso GL su Windows passa da ANGLE, che e' EGL.
+ * Direct linking fails: "undefined symbol: __declspec(dllimport)
+ * wglCreateContext", because QEMU links gdi32 and user32 -- which provide
+ * GetDC, ChoosePixelFormat, and SwapBuffers -- but not opengl32, and has no
+ * reason to: its GL path on Windows goes through ANGLE, which is EGL.
  *
- * Aggiungere -lopengl32 ai flag di QEMU si potrebbe, e si e' scelto di no: vorrebbe
- * dire che qemu/scripts/apply-winq-patches.sh, che oggi e' una copia di file piu' due
- * righe di meson, dovrebbe anche modificare la configurazione del collegamento. Un
- * innesto che tocca meno cose e' un innesto che si riapplica su una versione nuova di
- * QEMU senza sorprese.
+ * We could add -lopengl32 to QEMU's link flags, and chose not to: it would
+ * mean qemu/scripts/apply-winq-patches.sh, which today is a file copy plus two
+ * meson lines, would also have to modify link configuration. An integration
+ * that touches less reapplies cleanly to a new QEMU version without surprises.
  *
- * Caricare a runtime ha anche un vantaggio proprio: se opengl32 non ci fosse -- o non
- * portasse WGL -- si scopre con un messaggio nostro invece di un eseguibile che non
- * parte. */
+ * Runtime loading also has its own advantage: if opengl32 is missing -- or
+ * lacks WGL -- we find out with our own message instead of an executable that
+ * refuses to launch. */
 static HGLRC (WINAPI *p_wglCreateContext)(HDC);
 static BOOL (WINAPI *p_wglMakeCurrent)(HDC, HGLRC);
 static BOOL (WINAPI *p_wglDeleteContext)(HGLRC);
@@ -126,29 +124,30 @@ static bool winq_wgl_carica(void)
 }
 
 static HDC winq_hdc;
-static HGLRC winq_wctx;                  /* il contesto con cui presentiamo */
+static HGLRC winq_wctx;                  /* the context we present with */
 static PFN_wglCreateContextAttribsARB winq_crea_attribs;
 
-/* WGL E' IL DEFAULT, e ANGLE il ripiego. Si torna ad ANGLE con WINQ_GL=angle.
+/* WGL IS THE DEFAULT, and ANGLE is the fallback. Switch back with WINQ_GL=angle.
  *
- * PERCHE' IL DEFAULT E' CAMBIATO, con le misure che l'hanno deciso:
- *     scorrimento del launcher   ANGLE 34 ms di mediana, 13,6% scattosi
- *                                WGL    5 ms,             0,69%
- *     glmark2 2023.01            ANGLE 318, vince 3 prove su 29
- *                                WGL   535, vince 26 su 29        (+68%)
- * piu' la verifica dell'utente su immagine e tocco, che nessun numero da'.
+ * WHY THE DEFAULT CHANGED, with the measurements that decided it:
+ *     launcher scroll            ANGLE 34 ms median, 13.6% janky
+ *                                WGL    5 ms,         0.69%
+ *     glmark2 2023.01            ANGLE 318, wins 3 of 29 tests
+ *                                WGL   535, wins 26 of 29        (+68%)
+ * plus user verification of image and touch, which no number replaces.
  *
- * PERCHE' ORA IL RIPIEGO E' AUTOMATICO, mentre prima lo rifiutavo di proposito.
- * Quando WGL si chiedeva a mano, fallire in silenzio sarebbe stato peggio di fallire:
- * si sarebbero misurate prestazioni da ES 2.0 credendo di misurare desktop GL. Da
- * default la scelta si rovescia -- una macchina senza OpenGLOn12, o con un driver che
- * non concede un profilo core, non deve NON PARTIRE per una scelta di prestazioni. Si
- * ripiega, e si dice perche'.
+ * WHY FALLBACK IS NOW AUTOMATIC, whereas before we refused it on purpose.
+ * When WGL was opted in manually, failing silently would have been worse than
+ * failing outright: you would measure ES 2.0 performance thinking you were
+ * measuring desktop GL. As default, the trade flips -- a machine without
+ * OpenGLOn12, or a driver that refuses a core profile, must not REFUSE TO
+ * START over a performance choice. It falls back and says why.
  *
- * Lo stato ha tre valori e non due, e servono tutti: -1 non deciso, 1 attivo, 0 spento.
- * Zero significa ANGLE, sia per scelta dell'utente sia perche' WGL ha fallito, e una
- * volta a zero non si torna indietro -- a meta' vita del processo il formato pixel
- * dell'HDC e' stato fissato, e ripensarci non e' possibile. */
+ * The state has three values, not two, and all are needed: -1 undecided,
+ * 1 active, 0 disabled. Zero means ANGLE, whether by user choice or because
+ * WGL failed, and once at zero there is no going back -- halfway through the
+ * process lifetime the HDC pixel format has been fixed, and changing our mind
+ * is impossible. */
 static int winq_wgl_stato = -1;
 
 bool winq_wgl_attivo(void)
@@ -166,23 +165,23 @@ bool winq_wgl_attivo(void)
     return winq_wgl_stato == 1;
 }
 
-/* Da chiamare quando WGL ha fallito: da qui in poi si e' su ANGLE, e ogni bivio deve
- * saperlo. Separata da winq_wgl_attivo perche' quella e' una domanda e questa una
- * decisione, e confonderle e' il modo in cui nasce uno stato che si contraddice. */
+/* Call when WGL has failed: from here on we are on ANGLE, and every branch
+ * must know it. Separate from winq_wgl_attivo because that one is a query and
+ * this one is a decision, and mixing them is how contradictory state starts. */
 void winq_wgl_rinuncia(void)
 {
     winq_wgl_stato = 0;
 }
 
-/* Imposta il formato pixel sull'HDC della finestra.
+/* Sets the pixel format on the window's HDC.
  *
- * VA FATTO UNA VOLTA E PER SEMPRE, e non alla creazione di ogni contesto: Windows
- * rifiuta un secondo SetPixelFormat sullo stesso HDC. Da qui la separazione fra
- * questa funzione e la creazione dei contesti.
+ * MUST BE DONE ONCE AND FOR ALL, not when creating each context: Windows
+ * rejects a second SetPixelFormat on the same HDC. Hence separating this
+ * function from context creation.
  *
- * Presuppone CS_OWNDC sulla classe della finestra: senza, ogni GetDC puo' restituire
- * un HDC diverso, e il formato impostato su uno non vale sull'altro -- con il
- * risultato che wglCreateContext fallisce su un HDC apparentemente identico. */
+ * Assumes CS_OWNDC on the window class: without it, each GetDC can return a
+ * different HDC, and the format set on one does not apply to another -- so
+ * wglCreateContext fails on an apparently identical HDC. */
 static bool winq_wgl_formato(HWND hwnd)
 {
     PIXELFORMATDESCRIPTOR pfd = {0};
@@ -199,10 +198,10 @@ static bool winq_wgl_formato(HWND hwnd)
     pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
     pfd.iPixelType = PFD_TYPE_RGBA;
     pfd.cColorBits = 32;
-    /* Profondita' e stencil: il percorso 2D di QEMU non ne usa, ma i contesti che
-     * virglrenderer chiede per il guest si' -- Android compone con il test di
-     * profondita' attivo. Chiederli qui costa niente e non chiederli darebbe un
-     * guasto dentro il guest, lontano da questa riga. */
+    /* Depth and stencil: QEMU's 2D path does not use them, but the contexts
+     * virglrenderer requests for the guest do -- Android composes with depth
+     * testing enabled. Asking for them here costs nothing, and omitting them
+     * would fail inside the guest, far from this line. */
     pfd.cDepthBits = 24;
     pfd.cStencilBits = 8;
 
@@ -219,27 +218,27 @@ static bool winq_wgl_formato(HWND hwnd)
     return true;
 }
 
-/* Crea un contesto core, provando dalla versione piu' alta in giu'.
- * `condiviso` e' il contesto con cui condividere gli oggetti, o NULL. */
-/* WGL_ARB_context_flush_control: SI CHIEDE, non si impone da fuori.
+/* Creates a core context, trying from the highest version downward.
+ * `condiviso` is the context to share objects with, or NULL. */
+/* WGL_ARB_context_flush_control: REQUESTED, not forced from outside.
  *
- * COSA CAMBIA RISPETTO A PRIMA. Fino al la stessa cosa si otteneva
- * con MESA_WGL_NO_FLUSH_WAIT=1, cioe' una variabile d'ambiente che cambiava la
- * semantica di GL sotto i piedi di chiunque girasse in questo processo. Adesso
- * lo chiede chi crea il contesto, con l'attributo che la specifica prevede, e
- * vale SOLO per i contesti che lo chiedono. La variabile resta in Mesa come
- * scavalco globale per l'A/B, non come via normale.
+ * WHAT CHANGED FROM BEFORE. Previously the same effect was obtained via
+ * MESA_WGL_NO_FLUSH_WAIT=1, an env var that changed GL semantics under the feet
+ * of anything running in this process. Now the context creator requests it via
+ * the spec's attribute, and it applies ONLY to contexts that request it. The
+ * env var remains in Mesa as a global override for A/B testing, not the normal
+ * path.
  *
- * PERCHE' SI VERIFICA L'ESTENSIONE. Un attributo ignoto fa fallire
- * wglCreateContextAttribsARB con ERROR_INVALID_PARAMETER -- giustamente: e'
- * quello che la nostra implementazione fa con un valore fuori dai due
- * ammessi. Su una opengl32.dll che non la espone (quella di sistema, o una
- * Mesa senza le nostre patch) chiederla senza guardare significherebbe non
- * avere piu' nessun contesto, cioe' niente immagine. Si guarda, e se non c'e'
- * si tace: il comportamento e' quello di sempre.
+ * WHY WE CHECK THE EXTENSION. An unknown attribute makes
+ * wglCreateContextAttribsARB fail with ERROR_INVALID_PARAMETER -- rightly:
+ * that is what our implementation does on a value outside the two allowed.
+ * On an opengl32.dll that does not expose it (the system one, or a Mesa
+ * without our patches), requesting it blindly would leave us with no contexts
+ * at all, i.e. no image. We check, and if absent stay silent: behavior stays
+ * as before.
  *
- * WINQ_GL_FLUSH_WAIT=yes riporta l'attesa senza ricompilare, ed e' la chiave
- * gl_flush_wait di config.txt che arriva fin qui (vedi app/shell/vm.c). */
+ * WINQ_GL_FLUSH_WAIT=yes restores the wait without rebuilding; it is the
+ * gl_flush_wait key from config.txt passed through here (see app/shell/vm.c). */
 static bool winq_wgl_attesa_richiesta(void)
 {
     static int acceso = -1;
@@ -277,7 +276,7 @@ static HGLRC winq_wgl_crea(HGLRC condiviso, int major, int minor)
         WGL_CONTEXT_MAJOR_VERSION_ARB, major,
         WGL_CONTEXT_MINOR_VERSION_ARB, minor,
         WGL_CONTEXT_PROFILE_MASK_ARB, WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
-        0, 0,   /* posto per l'attributo del flush control */
+        0, 0,   /* slot for the flush-control attribute */
         0
     };
 
@@ -288,27 +287,29 @@ static HGLRC winq_wgl_crea(HGLRC condiviso, int major, int minor)
     return winq_crea_attribs(winq_hdc, condiviso, attribs);
 }
 
-/* Quello che si puo' fare PRIMA che la finestra esista, cioe' quasi nulla.
+/* What can be done BEFORE the window exists, i.e. almost nothing.
  *
- * IL DIFETTO CHE HA IMPOSTO QUESTA DIVISIONE, e va scritto perche' non ha prodotto
- * nessun errore. winq_wgl_init era chiamata da winq_present_early_init, che gira prima
- * di winq_create_window: winq.hwnd era ancora NULL, e GetDC(NULL) NON fallisce --
- * restituisce il DC dell'INTERO SCHERMO. Su quel DC ChoosePixelFormat, SetPixelFormat
- * e wglCreateContextAttribsARB riuscivano tutti, il contesto nasceva 4.6 core su
- * D3D12, il blit non dava errori e i framebuffer erano COMPLETE.
+ * THE BUG THAT FORCED THIS SPLIT, worth recording because it produced no
+ * error. winq_wgl_init was called from winq_present_early_init, which runs
+ * before winq_create_window: winq.hwnd was still NULL, and GetDC(NULL) does
+ * NOT fail -- it returns the DC of the ENTIRE SCREEN. On that DC
+ * ChoosePixelFormat, SetPixelFormat, and wglCreateContextAttribsARB all
+ * succeeded, the context came up as 4.6 core on D3D12, blit returned no
+ * errors, and the framebuffers were COMPLETE.
  *
- * Solo che ogni SwapBuffers presentava allo schermo invece che alla nostra finestra, e
- * la finestra mostrava il pennello di sfondo della propria classe: IMMAGINE TUTTA
- * BIANCA, con ogni contatore che diceva successo. Riferito dall'utente come "l'immagine
- * e' tutta bianca", che e' l'unico sintomo che esisteva.
+ * Only every SwapBuffers presented to the screen instead of our window, and
+ * the window showed its class background brush: ALL-WHITE IMAGE, with every
+ * counter reporting success. Reported by the user as "the image is all white",
+ * the only symptom that existed.
  *
- * La lezione, la stessa di altri tre difetti in questo progetto: una API che accetta
- * NULL e fa qualcosa di sensato con NULL e' piu' pericolosa di una che fallisce.
+ * The lesson, shared with three other bugs in this project: an API that
+ * accepts NULL and does something sensible with NULL is more dangerous than
+ * one that fails.
  *
- * display_opengl va alzato QUI e non piu' tardi: e' l'interruttore con cui QEMU decide
- * se il percorso GL esiste, e lo legge fra early_init e la creazione della console.
- * Nel percorso EGL lo alza egl_init (ui/egl-helpers.c:733), che sta nello stesso
- * punto. */
+ * display_opengl must be raised HERE and no later: it is the switch QEMU uses
+ * to decide whether the GL path exists, read between early_init and console
+ * creation. On the EGL path egl_init raises it (ui/egl-helpers.c:733), at the
+ * same point. */
 bool winq_wgl_early_init(void)
 {
     if (!winq_wgl_carica()) {
@@ -326,8 +327,8 @@ bool winq_wgl_init(HWND hwnd)
     static const int versioni[][2] = { {4, 6}, {4, 5}, {4, 3}, {3, 3}, {3, 2} };
     size_t i;
 
-    /* La finestra deve ESISTERE. Senza questo controllo GetDC(NULL) darebbe il DC
-     * dello schermo e si tornerebbe al difetto descritto sopra, che non si annuncia. */
+    /* The window must EXIST. Without this check GetDC(NULL) returns the screen
+     * DC and brings back the bug described above, which never announces itself. */
     if (!hwnd) {
         error_report("winq/wgl: winq_wgl_init called without a window. The context "
                      "must be created after winq_create_window, not in early_init.");
@@ -337,11 +338,11 @@ bool winq_wgl_init(HWND hwnd)
         return false;
     }
 
-    /* IL GIRO OBBLIGATO IN DUE PASSI. wglGetProcAddress funziona solo con un
-     * contesto GIA' corrente, quindi per ottenere il puntatore a
-     * wglCreateContextAttribsARB -- che e' l'unica via per chiedere un profilo core
-     * -- serve prima un contesto legacy usa-e-getta. Non e' un giro nostro: e' come
-     * WGL e' fatto, e ogni programma che vuole GL moderno su Windows lo ripete. */
+    /* THE REQUIRED TWO-STEP DANCE. wglGetProcAddress only works with a context
+     * ALREADY current, so to obtain the pointer to wglCreateContextAttribsARB
+     * -- the only way to request a core profile -- we first need a throwaway
+     * legacy context. Not our detour: that is how WGL works, and every program
+     * wanting modern GL on Windows repeats it. */
     legacy = p_wglCreateContext(winq_hdc);
     if (!legacy) {
         error_report("winq/wgl: wglCreateContext failed (%lu): no OpenGL "
@@ -371,9 +372,9 @@ bool winq_wgl_init(HWND hwnd)
         winq_wctx = winq_wgl_crea(NULL, versioni[i][0], versioni[i][1]);
     }
 
-    /* Il contesto legacy si distrugge solo DOPO aver smesso di usarlo come
-     * corrente: wglDeleteContext su un contesto corrente non fa nulla e ritorna
-     * errore, e il contesto resterebbe vivo per sempre. */
+    /* The legacy context can only be destroyed AFTER it stops being current:
+     * wglDeleteContext on a current context does nothing and returns an error,
+     * leaving the context alive forever. */
     p_wglMakeCurrent(NULL, NULL);
     p_wglDeleteContext(legacy);
 
@@ -388,10 +389,10 @@ bool winq_wgl_init(HWND hwnd)
         return false;
     }
 
-    /* Vsync spento. Con lo swap sincronizzato, SwapBuffers BLOCCA il thread
-     * principale di QEMU fino al ritracciamento -- e su quel thread girano anche la
-     * pompa dei messaggi e il ciclo principale, quindi bloccarlo li' vorrebbe dire
-     * fermare l'input e i timer. La cadenza la da' gia' il battito di winq-window.c. */
+    /* Vsync off. With synchronized swaps, SwapBuffers BLOCKS QEMU's main
+     * thread until retrace -- and on that thread also run the message pump and
+     * the main loop, so blocking there would stop input and timers. Cadence is
+     * already driven by winq-window.c's heartbeat. */
     intervallo = (PFN_wglSwapIntervalEXT)(void *)
         p_wglGetProcAddress("wglSwapIntervalEXT");
     if (intervallo) {
@@ -407,25 +408,25 @@ bool winq_wgl_init(HWND hwnd)
     return true;
 }
 
-/* --- le quattro DisplayGLCtxOps, nella variante WGL ---------------------------
+/* --- the four DisplayGLCtxOps, WGL variant ----------------------------------
  *
- * Stesse responsabilita' delle qemu_egl_* che sostituiscono, e QEMUGLContext e' un
- * void* quindi ci sta un HGLRC. */
+ * Same responsibilities as the qemu_egl_* ones they replace, and QEMUGLContext
+ * is void* so it holds an HGLRC. */
 
 QEMUGLContext winq_wgl_ctx_create(DisplayGLCtx *dgc, QEMUGLParams *params)
 {
     HGLRC ctx;
 
-    /* winq_wctx come contesto condiviso: e' questa riga che mette le texture del
-     * guest nella portata del contesto con cui presentiamo. Senza, la texture di
-     * scanout esisterebbe in un contesto che il nostro non vede, e il blit
-     * disegnerebbe il nulla senza errori. */
+    /* winq_wctx as share context: this line puts guest textures in reach of
+     * the context we present with. Without it, the scanout texture would live
+     * in a context ours cannot see, and the blit would draw nothing with no
+     * errors. */
     ctx = winq_wgl_crea(winq_wctx, params->major_ver, params->minor_ver);
     if (!ctx) {
-        /* Non si ripiega a una versione piu' bassa di quella chiesta: virglrenderer
-         * chiede scendendo da se' (4.6, 4.5, ...), e dargli un contesto piu' basso
-         * di quello richiesto significherebbe fargli credere di avere funzioni che
-         * non ha. Fallire e' la risposta corretta, come lo era per ANGLE. */
+        /* Do not fall back to a lower version than requested: virglrenderer
+         * walks down on its own (4.6, 4.5, ...), and handing it a lower
+         * context would make it assume functions it does not have. Failing is
+         * the right answer, as it was for ANGLE. */
         warn_report_once("winq/wgl: core context %d.%d refused (%lu); "
                          "virglrenderer will try a lower version",
                          params->major_ver, params->minor_ver, GetLastError());
@@ -436,35 +437,32 @@ QEMUGLContext winq_wgl_ctx_create(DisplayGLCtx *dgc, QEMUGLParams *params)
 void winq_wgl_ctx_destroy(DisplayGLCtx *dgc, QEMUGLContext ctx)
 {
     if (ctx) {
-        /* SI STACCA PRIMA DI CANCELLARE, e su WGL non e' pedanteria come lo
-         * era su EGL.
+        /* DETACH BEFORE DELETING, and on WGL this is not pedantry the way it
+         * was on EGL.
          *
-         * LA DIFFERENZA FRA LE DUE API. eglDestroyContext su un contesto
-         * corrente RINVIA la distruzione: il thread continua ad avere un
-         * contesto valido, e il codice chiamante -- che non sa di aver
-         * distrutto cio' su cui sta lavorando -- se la cava. wglDeleteContext
-         * cancella subito e lascia il thread SENZA contesto corrente. E'
-         * l'unica riga di questo file che si comporta diversamente dalla
-         * qemu_egl_* che sostituisce, ed e' quella che conta, perche'
-         * vrend_destroy_context() (vrend_renderer.c) fa proprio cosi': rende
-         * corrente il contesto che sta per distruggere, lo distrugge, e
-         * continua a fare pulizia con glDelete*.
+         * DIFFERENCE BETWEEN THE TWO APIs. eglDestroyContext on a current
+         * context DEFERS destruction: the thread keeps a valid context, and
+         * the caller -- unaware it destroyed what it is working on -- gets by.
+         * wglDeleteContext deletes immediately and leaves the thread with NO
+         * current context. This is the one line in this file that behaves
+         * differently from the qemu_egl_* it replaces, and it is the one that
+         * matters, because vrend_destroy_context() (vrend_renderer.c) does
+         * exactly this: makes current the context it is about to destroy,
+         * destroys it, and keeps cleaning up with glDelete*.
          *
-         * COSA CAMBIA. Staccare non restituisce un contesto a chi continua a
-         * chiamare GL -- non e' quello lo scopo, e mettere qui winq_wctx al
-         * suo posto sarebbe peggio del male: le chiamate finirebbero nel
-         * contesto della presentazione, riuscirebbero, e scriverebbero nel
-         * posto sbagliato in silenzio. Lo scopo e' che lo stato sia ESPLICITO:
-         * dopo questa riga nessuno e' corrente, wglGetCurrentContext lo dice, e
-         * la prossima commutazione fa una make-current vera. La contabilita'
-         * che deve chiederla e' la riga gemella in vrend_destroy_context, che
-         * azzera current_hw_ctx: senza quella, la scorciatoia salterebbe la
-         * make-current fidandosi di un puntatore liberato.
+         * WHAT CHANGES. Detaching does not give a context back to code that
+         * keeps calling GL -- that is not the goal, and putting winq_wctx here
+         * instead would be worse than the bug: calls would land in the
+         * presentation context, succeed, and silently write to the wrong place.
+         * The goal is EXPLICIT state: after this line nothing is current,
+         * wglGetCurrentContext says so, and the next switch performs a real
+         * make-current. The bookkeeping that must request it is the twin line
+         * in vrend_destroy_context, which clears current_hw_ctx: without that,
+         * the shortcut would skip make-current trusting a freed pointer.
          *
-         * MISURATO : 86 chiamate GL "without a rendering context"
-         * per sessione prima delle due correzioni, con la make-current che non
-         * fallisce mai (falliti=0 su 237 campioni al secondo) perche' nessuno
-         * la chiamava. */
+         * MEASURED: 86 GL calls "without a rendering context" per session
+         * before the two fixes, with make-current never failing (failed=0 on
+         * 237 samples/s) because nobody was calling it. */
         if (p_wglGetCurrentContext() == (HGLRC)ctx) {
             static bool detto;
 
@@ -480,47 +478,46 @@ void winq_wgl_ctx_destroy(DisplayGLCtx *dgc, QEMUGLContext ctx)
     }
 }
 
-/* UNA MAKE-CURRENT FALLITA NON DEVE ESSERE MUTA, e finora lo era.
+/* A FAILED MAKE-CURRENT MUST NOT BE SILENT, and until now it was.
  *
- * IL DIFETTO CHE HA FATTO SCRIVERE QUESTO. Misurato con
- * MESA_DEBUG=1 acceso: 54 chiamate GL in una sessione escono con
- * "GL User Error: glDeleteBuffers/glGenTextures/glTexStorage2D/glFenceSync
- * called without a rendering context", la prima a 21,8 s dall'avvio. La
- * glFenceSync senza contesto torna NULL, virglrenderer lo riporta come
- * "Failed to create fence sync object", e il comando che sta passando in quel
- * momento paga per tutti: vrend_check_no_error() (vrend_decode.c:2141) trova
- * l'errore GL pendente e trasforma un TRANSFER3D riuscito in EINVAL, il
- * contesto viene marcato in errore, e virglrenderer smette di eseguire i suoi
- * buffer. A schermo: le icone del launcher non si disegnano piu', o
- * l'applicazione che usava quel contesto esce. Un contesto per volta, e per
- * questo sparisce PARTE della grafica e non tutta.
+ * THE BUG THAT PROMPTED THIS. Measured with MESA_DEBUG=1 enabled: 54 GL calls
+ * in one session exit with "GL User Error:
+ * glDeleteBuffers/glGenTextures/glTexStorage2D/glFenceSync called without a
+ * rendering context", the first at 21.8 s after boot. glFenceSync without a
+ * context returns NULL, virglrenderer reports "Failed to create fence sync
+ * object", and whichever command happens to be in flight pays for everyone:
+ * vrend_check_no_error() (vrend_decode.c:2141) finds the pending GL error and
+ * turns a successful TRANSFER3D into EINVAL, the context is marked in error,
+ * and virglrenderer stops executing its buffers. On screen: launcher icons
+ * stop drawing, or the app using that context exits. One context at a time,
+ * which is why PART of the graphics disappears rather than all of it.
  *
- * PERCHE' NESSUNO SE NE ACCORGEVA. Tre ritorni buttati in fila: questa
- * funzione restituiva -1 senza dire niente; virgl_make_context_current
- * (hw/display/virtio-gpu-virgl.c) lo passa al chiamante senza una parola; e
- * virglrenderer fa assert su quel ritorno solo con le callback a versione >= 4
- * -- su WGL la versione resta 3 di proposito, e in release b_ndebug spegne
- * comunque gli assert. Il fallimento era invisibile per costruzione.
+ * WHY NOBODY NOTICED. Three dropped return values in a row: this function
+ * returned -1 silently; virgl_make_context_current
+ * (hw/display/virtio-gpu-virgl.c) passes it up without a word; and
+ * virglrenderer only asserts on that return for callback version >= 4 -- on
+ * WGL the version stays 3 on purpose, and in release builds b_ndebug disables
+ * asserts anyway. The failure was invisible by construction.
  *
- * COSA DEVE DISTINGUERE. Due cause danno lo stesso sintomo e vogliono cure
- * diverse: (a) wglMakeCurrent FALLISCE -- mi aspetto 170, ERROR_BUSY, cioe' il
- * contesto e' corrente su un altro thread, e la causa sarebbe l'unico
- * winq_hdc (:120) condiviso fra il thread principale e quello di sync; (b)
- * nessuno la chiama affatto su quel percorso, e allora manca una make-current
- * in un ramo di distruzione risorse. Il conteggio "ok" e i thread che chiamano
- * separano i due casi: con Mesa che lamenta chiamate senza contesto e
- * falliti=0, la risposta e' (b).
+ * WHAT IT MUST DISTINGUISH. Two causes share the same symptom and want
+ * different fixes: (a) wglMakeCurrent FAILS -- expecting 170, ERROR_BUSY, i.e.
+ * the context is current on another thread, caused by the single winq_hdc
+ * (:120) shared between the main thread and the sync thread; (b) nobody calls
+ * it at all on that path, meaning a make-current is missing in some resource
+ * teardown branch. The "ok" count and the calling threads separate the two:
+ * with Mesa complaining about context-less calls and failed=0, the answer is
+ * (b).
  *
- * IL PRIMO FALLIMENTO SI STAMPA SEMPRE, senza interruttore: e' un difetto
- * vero, non una curiosita' da misura, e oggi non lascia traccia. Il resto
- * riepiloga AL SECONDO come tutte le altre diagnostiche di questo albero --
- * qui la funzione passa 2663 volte al secondo sotto carico, e una error_report
- * per chiamata costa 356 us misurati, piu' di un intero giro del battito.
+ * THE FIRST FAILURE IS ALWAYS PRINTED, without a switch: it is a real bug,
+ * not a measurement curiosity, and today leaves no trace. The rest summarizes
+ * PER SECOND like the other diagnostics in this tree -- this function is
+ * called 2663 times/s under load, and one error_report per call costs 356 us
+ * measured, more than an entire tick interval.
  *
- * I CONTATORI NON SONO ATOMICI, ed e' deliberato: li scrivono piu' thread, ma
- * un incremento perso in una diagnostica non cambia la conclusione (un ordine
- * di grandezza, non un'unita'), mentre un lock su un percorso da 2663
- * chiamate al secondo cambierebbe la cosa misurata. */
+ * COUNTERS ARE NON-ATOMIC, deliberately: multiple threads write them, but a
+ * lost increment in a diagnostic does not change the conclusion (an order of
+ * magnitude, not a unit), whereas a lock on a 2663 calls/s path would alter
+ * what is being measured. */
 #define WINQ_MC_THREAD_MAX 4
 static unsigned long long winq_mc_ultimo_ms;
 static unsigned winq_mc_ok, winq_mc_falliti, winq_mc_stacchi;
@@ -540,10 +537,10 @@ static bool winq_mc_diag(void)
     return acceso != 0;
 }
 
-/* Chi chiama, non quante volte in totale: quattro caselle bastano perche' i
- * thread che toccano GL in questo processo sono il principale, quello della
- * finestra e quello di sync di virglrenderer. Il quinto in poi non si conta, e
- * si preferisce non contarlo che allargare la tabella a indovinare. */
+/* Who calls, not total count: four slots suffice because the threads touching
+ * GL in this process are the main thread, the window thread, and
+ * virglrenderer's sync thread. A fifth onward is not counted, preferred over
+ * guessing a bigger table. */
 static void winq_mc_thread_segna(unsigned long id)
 {
     int i;
@@ -567,8 +564,8 @@ int winq_wgl_make_current(DisplayGLCtx *dgc, QEMUGLContext ctx)
     BOOL riuscita = p_wglMakeCurrent(winq_hdc, (HGLRC)ctx);
     unsigned long long adesso;
 
-    /* p_wglMakeCurrent(hdc, NULL) e' il modo di STACCARE, e va distinto dal
-     * fallimento: QEMU passa NULL per rilasciare il contesto. */
+    /* p_wglMakeCurrent(hdc, NULL) is how you DETACH, and must be distinguished
+     * from failure: QEMU passes NULL to release the context. */
     if (!riuscita) {
         winq_mc_ultimo_errore = GetLastError();
         winq_mc_thread_fallito = GetCurrentThreadId();
@@ -619,7 +616,7 @@ QEMUGLContext winq_wgl_get_current(DisplayGLCtx *dgc)
     return p_wglGetCurrentContext();
 }
 
-/* --- presentazione e dimensione ---------------------------------------------- */
+/* --- presentation and size ------------------------------------------------- */
 
 bool winq_wgl_corrente(void)
 {
@@ -637,17 +634,17 @@ void winq_wgl_swap(void)
     SwapBuffers(winq_hdc);
 }
 
-/* La dimensione VERA della superficie di disegno.
+/* The TRUE size of the drawing surface.
  *
- * Con EGL questa informazione si chiedeva a eglQuerySurface, perche' ANGLE ricrea la
- * catena di scambio dentro eglSwapBuffers -- cioe' DOPO che abbiamo disegnato -- e la
- * finestra e la superficie potevano non concordare per un frame.
+ * With EGL this information came from eglQuerySurface, because ANGLE recreates
+ * the swap chain inside eglSwapBuffers -- i.e. AFTER we drew -- so window and
+ * surface could disagree for one frame.
  *
- * Con WGL il problema non esiste nella stessa forma: il framebuffer di default e'
- * l'area cliente della finestra, e GetClientRect la da' senza intermediari. Questa e'
- * la ragione per cui il chiavistello del riarmo (winq_riarmi) non serve su questo
- * percorso -- ma resta armato comunque, perche' costa un confronto e disarmarlo
- * sarebbe una scommessa non misurata. */
+ * With WGL the problem does not exist in the same form: the default framebuffer
+ * is the window's client area, and GetClientRect gives it directly. That is
+ * why the re-arm latch (winq_riarmi) is not needed on this path -- though it
+ * stays armed anyway, since it costs one comparison and disarming it would be
+ * an unmeasured bet. */
 bool winq_wgl_dimensione(int *w, int *h)
 {
     RECT r;

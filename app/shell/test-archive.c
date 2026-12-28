@@ -2,24 +2,24 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
-/* test-archive.c -- conservare le prove del giro precedente.
+/* test-archive.c -- keeping evidence from the previous run.
  *
- * PERCHE' QUESTO MODULO ESISTE: la seriale del guest viene cancellata a ogni
- * avvio (vm.c) e il registro riaperto con "w" (log.c), per due ragioni
- * GIUSTE -- non leggere un boot_completed di due ore prima, e non prendere per
- * nuovo un messaggio del penultimo avvio. Ma insieme rendono impossibile
- * indagare un guasto che capita una volta ogni qualche ora: la
- * traccia della morte di system_server e' sopravvissuta solo perche' letta a
- * mano prima del riavvio successivo. Qui si sposta il file di prima invece di
- * distruggerlo, e il file ATTIVO resta pulito come prima.
+ * WHY THIS MODULE EXISTS: the guest serial log is cleared on every startup
+ * (vm.c) and the shell log is reopened with "w" (log.c), for two GOOD
+ * reasons -- not reading a boot_completed from two hours ago, and not
+ * mistaking a message from the second-to-last launch as new. Together, though,
+ * they make it impossible to investigate a failure that occurs once every few
+ * hours: the trace of system_server dying survived only because it was read by
+ * hand before the next restart. Here the previous file is moved instead of
+ * destroyed, and the ACTIVE file stays clean as before.
  *
- * Queste prove toccano il filesystem VERO sotto il temporaneo di Windows: la
- * rotazione e' fatta di MoveFile e DeleteFile, e provarla con dei finti
- * proverebbe i finti. */
+ * These tests touch the REAL filesystem under Windows temp: rotation is built
+ * from MoveFile and DeleteFile, and testing it with fakes would test the
+ * fakes. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,9 +39,8 @@ static int fallimenti = 0;
     } \
 } while (0)
 
-/* Un'ora fissa, non quella di adesso: il nome dell'archivio e' una decisione e
- * si prova con un valore noto, altrimenti la prova cambierebbe risposta a ogni
- * secondo che passa. */
+/* A fixed timestamp, not now: the archive name is a decision and is tested
+ * against a known value, otherwise the test output would change every second. */
 static SYSTEMTIME ora_finta(WORD anno, WORD mese, WORD giorno, WORD h, WORD m,
                             WORD s)
 {
@@ -105,8 +104,8 @@ static void togli_cartella(const char *cartella)
 {
     char cmd[MAX_PATH + 64];
 
-    /* Guardia sul percorso corto: un "rd /s /q" con una radice vuota
-     * colpirebbe la radice del disco. */
+    /* Short-path guard: an "rd /s /q" with an empty root would hit the drive
+     * root. */
     if (!cartella || strlen(cartella) < 8) {
         printf("test-archivio: RIFIUTO di cancellare '%s'\n",
                cartella ? cartella : "(nullo)");
@@ -123,12 +122,12 @@ static void il_nome_porta_la_data_ordinabile(void)
 
     CHECK(archivio_nome(nome, sizeof(nome), "C:\\log\\archivio", "seriale", &t)
           > 0);
-    /* ANNO-MESE-GIORNO e poi l'ora: cosi' l'ordine alfabetico E' l'ordine
-     * cronologico, e potare i piu' vecchi diventa "cancella i primi". */
+    /* YEAR-MONTH-DAY then time: so alphabetical order IS chronological order,
+     * and pruning the oldest becomes "delete the first ones". */
     CHECK(strcmp(nome, "C:\\log\\archivio\\seriale-20260804-143059.log") == 0);
 
-    /* Le cifre si riempiono di zeri, o l'ordine alfabetico si rompe: "9" viene
-     * dopo "10". */
+    /* Digits are zero-padded, or alphabetical order breaks: "9" sorts after
+     * "10". */
     t = ora_finta(2026, 1, 2, 3, 4, 5);
     CHECK(archivio_nome(nome, sizeof(nome), "C:\\log", "r", &t) > 0);
     CHECK(strcmp(nome, "C:\\log\\r-20260102-030405.log") == 0);
@@ -139,8 +138,8 @@ static void un_nome_troncato_non_si_costruisce(void)
     char nome[16];
     SYSTEMTIME t = ora_finta(2026, 8, 4, 14, 30, 59);
 
-    /* Un nome troncato non e' un nome mancante: e' un nome DIVERSO, e
-     * archivierebbe altrove o sovrascriverebbe. */
+    /* A truncated name is not a missing name: it is a DIFFERENT name, and
+     * would archive elsewhere or overwrite. */
     CHECK(archivio_nome(nome, sizeof(nome), "C:\\cartella\\lunga", "seriale", &t)
           == 0);
     CHECK(nome[0] == '\0');
@@ -156,7 +155,7 @@ static void sposta_il_file_invece_di_cancellarlo(void)
     char vivo[MAX_PATH];
     char arch[MAX_PATH];
     SYSTEMTIME t = ora_finta(2026, 8, 4, 14, 30, 59);
-    char letto[MAX_PATH];  /* percorso completo, non contenuto del file */
+    char letto[MAX_PATH];  /* full path, not file contents */
     FILE *f;
 
     cartella_di_prova(base, sizeof(base), "pf-arch-1");
@@ -167,14 +166,14 @@ static void sposta_il_file_invece_di_cancellarlo(void)
     scrivi(vivo, "la prova che non va perduta");
 
     CHECK(archivio_ruota(vivo, arch, "seriale", 5, &t));
-    /* Il file attivo NON c'e' piu': chi lo riapre lo trova pulito, che e' la
-     * proprieta' per cui vm.c lo cancellava. */
+    /* The active file is GONE: whoever reopens it finds it clean, which is
+     * the property vm.c deleted it for. */
     CHECK(!esiste(vivo));
     CHECK(quanti_file(arch) == 1);
 
-    /* E il contenuto e' quello di prima: spostato, non ricreato vuoto. */
+    /* And the contents are the previous ones: moved, not recreated empty. */
     f = fopen(arch, "rb");
-    CHECK(f == NULL);   /* arch e' una cartella, non un file */
+    CHECK(f == NULL);   /* arch is a directory, not a file */
     snprintf(letto, sizeof(letto), "%s\\seriale-20260804-143059.log", arch);
     f = fopen(letto, "rb");
     CHECK(f != NULL);
@@ -202,8 +201,8 @@ static void senza_file_da_archiviare_non_fa_niente(void)
     snprintf(vivo, sizeof(vivo), "%s\\non-esiste.log", base);
     snprintf(arch, sizeof(arch), "%s\\vecchi", base);
 
-    /* Primo avvio in assoluto: non c'e' niente da conservare, e non e' un
-     * errore da segnalare. Ma nemmeno si crea una cartella vuota. */
+    /* First launch ever: nothing to keep, and that is not an error to report.
+     * Nor should an empty directory be created. */
     CHECK(!archivio_ruota(vivo, arch, "seriale", 5, &t));
     CHECK(!esiste(arch));
 
@@ -224,7 +223,7 @@ static void pota_i_piu_vecchi_e_tiene_gli_ultimi(void)
     snprintf(vivo, sizeof(vivo), "%s\\seriale.log", base);
     snprintf(arch, sizeof(arch), "%s\\vecchi", base);
 
-    /* Sei rotazioni con ore crescenti, tetto a 3. */
+    /* Six rotations with increasing hours, cap of 3. */
     for (i = 1; i <= 6; i++) {
         SYSTEMTIME t = ora_finta(2026, 8, 4, (WORD)(10 + i), 0, 0);
 
@@ -233,8 +232,8 @@ static void pota_i_piu_vecchi_e_tiene_gli_ultimi(void)
     }
 
     CHECK(quanti_file(arch) == 3);
-    /* E si tengono i TRE PIU' RECENTI, non tre qualsiasi: senza questo controllo
-     * una potatura che cancella dalla coda passerebbe con lo stesso conteggio. */
+    /* And the THREE MOST RECENT are kept, not any three: without this check a
+     * prune that deletes from the tail would pass with the same count. */
     snprintf(atteso, sizeof(atteso), "%s\\seriale-20260804-140000.log", arch);
     CHECK(esiste(atteso));
     snprintf(atteso, sizeof(atteso), "%s\\seriale-20260804-150000.log", arch);
@@ -260,10 +259,10 @@ static void due_avvii_nello_stesso_secondo_non_si_sovrascrivono(void)
     snprintf(vivo, sizeof(vivo), "%s\\seriale.log", base);
     snprintf(arch, sizeof(arch), "%s\\vecchi", base);
 
-    /* Il nome ha la precisione del secondo, e due avvii dentro lo stesso secondo
-     * sono possibili (il guscio riprova l'avvio fino a tre volte). Sovrascrivere
-     * il primo archivio distruggerebbe proprio la prova che stiamo conservando:
-     * il secondo prende un suffisso. */
+    /* Names have one-second resolution, and two launches within the same
+     * second are possible (the shell retries startup up to three times).
+     * Overwriting the first archive would destroy the very evidence we are
+     * keeping: the second takes a suffix. */
     scrivi(vivo, "primo");
     CHECK(archivio_ruota(vivo, arch, "seriale", 5, &t));
     scrivi(vivo, "secondo");
@@ -288,9 +287,9 @@ static void un_tetto_a_zero_si_comporta_come_prima(void)
     snprintf(arch, sizeof(arch), "%s\\vecchi", base);
     scrivi(vivo, "niente da conservare");
 
-    /* Tetto a zero = "non voglio archivi": il file attivo si cancella come
-     * faceva prima questo modulo, e non si crea nessuna cartella. E' la via per
-     * tornare al comportamento vecchio senza togliere il codice. */
+    /* Cap of zero = "I want no archives": the active file is deleted as this
+     * module used to do, and no directory is created. This is the way back to
+     * the old behavior without removing the code. */
     CHECK(archivio_ruota(vivo, arch, "seriale", 0, &t));
     CHECK(!esiste(vivo));
     CHECK(!esiste(arch));
@@ -298,10 +297,10 @@ static void un_tetto_a_zero_si_comporta_come_prima(void)
     togli_cartella(base);
 }
 
-/* L'igiene degli handle. Vale la pena provarla perche' il difetto che evita non
- * si vede mai dove sta: si presenta come un file che non si sposta o una porta
- * occupata, in una sessione DIVERSA da quella che ha lasciato l'handle in giro.
- * Una prova che guarda il flag costa un millisecondo e chiude la categoria. */
+/* Handle hygiene. Worth testing because the bug it prevents never shows up
+ * where it lives: it surfaces as a file that will not move or a port already
+ * in use, in a DIFFERENT session from the one that leaked the handle. A test
+ * checking the flag costs one millisecond and closes the category. */
 static void un_file_aperto_non_si_fa_ereditare(void)
 {
     char percorso[MAX_PATH];
@@ -318,9 +317,9 @@ static void un_file_aperto_non_si_fa_ereditare(void)
         return;
     }
 
-    /* PRIMA: un file di fopen E' ereditabile. Se un giorno il CRT cambiasse
-     * questo default, questa riga fallirebbe e direbbe perche' -- meglio che
-     * scoprire in silenzio che la funzione sotto non serviva piu' a niente. */
+    /* BEFORE: an fopen file IS inheritable. If the CRT ever changed this
+     * default, this line would fail and say why -- better than silently
+     * discovering that the function below was no longer needed. */
     CHECK(GetHandleInformation((HANDLE)_get_osfhandle(_fileno(f)), &flag));
     CHECK((flag & HANDLE_FLAG_INHERIT) != 0);
 
@@ -333,8 +332,8 @@ static void un_file_aperto_non_si_fa_ereditare(void)
     fclose(f);
     DeleteFileA(percorso);
 
-    /* Un puntatore nullo non deve far saltare niente: log.c la chiama
-     * subito dopo una fopen che puo' fallire, e li' fermarsi sarebbe peggio. */
+    /* A null pointer must not crash anything: log.c calls this right after an
+     * fopen that can fail, and stopping there would be worse. */
     archivio_non_ereditare(NULL);
 }
 

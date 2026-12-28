@@ -2,60 +2,55 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full text
+ * is in the LICENSE file at the root of this repository.
  */
 
-/* download.c -- la rete e le impronte.
+/* download.c -- networking and hashes.
  *
- * Vedi download.h per il confine che questo file rispetta: qui c'e' SOLO cio'
- * che deve toccare Windows (WinHTTP per la rete, BCrypt per l'impronta,
- * GetDiskFreeSpaceExA per lo spazio). Ogni decisione su cosa manca, quale
- * voce del manifesto scegliere, quanto spazio serve resta in variants.c, che
- * si prova senza rete: mescolarla qui dentro romperebbe quel confine.
+ * See download.h for the boundary this file keeps: ONLY what has to touch
+ * Windows lives here (WinHTTP for networking, BCrypt for hashing,
+ * GetDiskFreeSpaceExA for free space). Every decision about what is missing,
+ * which manifest entry to pick, and how much space is needed stays in
+ * variants.c, tested without a network: mixing it in here would break that
+ * boundary.
  *
- * STESSO PRINCIPIO DI data.c, non log.c: un errore si comunica col
- * valore di ritorno e con la stringa errore fornita dal chiamante, mai con
- * una riga scritta da qualche parte -- questo modulo non conosce log.c.
+ * SAME PRINCIPLE AS data.c, not log.c: errors are reported via the return
+ * value and caller-provided error string, never logged somewhere -- this
+ * module does not know log.c.
  *
- * PERCHE' WCHAR_T QUI DENTRO, quando tutto il resto del guscio usa le API
- * ...A (vedi il commento su file_nome_trasportabile in shell.h): WinHTTP
- * non ha varianti ANSI. WinHttpOpenRequest, WinHttpConnect, WinHttpCrackUrl
- * esistono SOLO a stringa larga. La conversione (con ampia(), sotto) resta
- * confinata a cio' che tocca WinHTTP -- host, verbo, intestazioni, percorso
- * della richiesta -- mentre i percorsi su disco (destinazione, il suo
- * ".parziale", la cartella per lo spazio libero) restano stringhe strette
- * come ovunque nel resto del guscio, perche' fopen e le *A di Win32 le
- * accettano cosi'.
+ * WHY WCHAR_T IN HERE, when the rest of the shell uses ...A APIs (see
+ * file_nome_trasportabile in shell.h): WinHTTP has no ANSI variants.
+ * WinHttpOpenRequest, WinHttpConnect, and WinHttpCrackUrl are wide-string
+ * ONLY. Conversion (via ampia() below) stays confined to what touches WinHTTP
+ * -- host, verb, headers, request path -- while disk paths (destination, its
+ * ".parziale", the free-space folder) stay narrow strings as everywhere else
+ * in the shell, since fopen and Win32 *A APIs accept them directly.
  *
- * TRE COSE CHE SEMBRANO DETTAGLI:
+ * THREE THINGS THAT LOOK LIKE DETAILS:
  *
- * 1) I RIMANDI VERSO UN ALTRO HOST. Gli URL di SourceForge finiscono in
- *    /download e rimandano a un mirror su un host diverso da quello della
- *    richiesta iniziale. WinHttpSetOption con WINHTTP_OPTION_REDIRECT_POLICY
- *    a WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS lo rende ESPLICITO invece di
- *    fidarsi del default: senza, un cambio di politica di Windows su una
- *    macchina futura scaricherebbe la pagina di rimando invece
- *    dell'immagine, e il sintomo sarebbe un file che comincia per '<' (HTML)
- *    invece che per 'P' 'K' (zip) -- scoperto solo dallo sha256 che non
- *    torna, molto dopo aver speso la banda.
+ * 1) CROSS-HOST REDIRECTS. SourceForge URLs end in /download and redirect to a
+ *    mirror on a different host from the initial request. WinHttpSetOption
+ *    with WINHTTP_OPTION_REDIRECT_POLICY = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS
+ *    makes that EXPLICIT instead of relying on defaults: without it, a Windows
+ *    policy change on a future machine would download the redirect page
+ *    instead of the image, showing up as a file starting with '<' (HTML)
+ *    instead of 'P' 'K' (zip) -- caught only by the sha256 mismatch long
+ *    after spending bandwidth.
  *
- * 2) LA RIPRESA CHE PUO' FALLIRE IN UN MODO SPECIFICO. Un download da
- *    1,17 GB su una rete domestica cade, quindi si riprende con
- *    "Range: bytes=<gia>-" aggiungendo in coda al ".parziale". Ma il server
- *    puo' IGNORARE quell'intestazione e rispondere 200 con l'immagine
- *    intera invece di 206 col solo resto: in quel caso continuare ad
- *    aggiungere in coda raddoppierebbe il file. Qui lo si riconosce dal
- *    codice di stato e si ricomincia da capo (troncando il ".parziale"),
- *    invece di fidarsi che 200 e 206 si equivalgano.
+ * 2) RESUME THAT CAN FAIL IN A SPECIFIC WAY. A 1.17 GB download on a home link
+ *    drops, so we resume with "Range: bytes=<gia>-" appending to ".parziale".
+ *    But the server may IGNORE that header and reply 200 with the full image
+ *    instead of 206 with the remainder: continuing to append would double the
+ *    file. Here we detect that from the status code and restart (truncating
+ *    ".parziale") instead of assuming 200 and 206 are equivalent.
  *
- * 3) RINOMINA SOLO DOPO L'IMPRONTA, CANCELLA SE SBAGLIATA. Il file scende
- *    sempre su "<destinazione>.parziale" e passa al nome vero solo dopo che
- *    lo sha256 (calcolato a blocchi con BCrypt, mai l'intero file in
- *    memoria: sono 1,17 GB) corrisponde a quello atteso. Se non corrisponde
- *    il parziale si cancella e lo si dice: un mirror corrotto non deve
- *    lasciare un file che alla ripresa successiva sembra un download da
- *    continuare invece che da rifare. */
+ * 3) RENAME ONLY AFTER HASH, DELETE IF WRONG. The file always downloads to
+ *    "<destinazione>.parziale" and moves to the real name only after the
+ *    sha256 (computed in chunks with BCrypt, never loading all 1.17 GB into
+ *    memory) matches the expected one. If it does not match, the partial file
+ *    is deleted and reported: a corrupt mirror must not leave a file that
+ *    looks resumable on the next attempt instead of needing a restart. */
 #include <stdio.h>
 #include <string.h>
 #include <wchar.h>
@@ -65,18 +60,18 @@
 
 #include "download.h"
 
-/* --- conversione stretta -> larga, confinata a cio' che tocca WinHTTP --- */
+/* --- narrow -> wide conversion, confined to what touches WinHTTP ------- */
 
-/* Converte s (codepage ANSI di questa macchina, come ovunque nel guscio) in
- * dest, capace di max wchar_t compreso il terminatore. false se s non ci
- * sta: chi chiama tratta una richiesta cosi' come "URL too long", non
- * come un URL diverso troncato in silenzio. */
+/* Converts s (this machine's ANSI codepage, as everywhere in the shell) into
+ * dest holding up to max wchar_t including the terminator. false if s does
+ * not fit: callers treat such a request as "URL too long", not a different
+ * silently truncated URL. */
 static bool ampia(const char *s, wchar_t *dest, int max)
 {
     return MultiByteToWideChar(CP_ACP, 0, s, -1, dest, max) > 0;
 }
 
-/* --- una richiesta HTTP GET, con o senza ripresa --------------------- */
+/* --- one HTTP GET request, with or without resume ---------------------- */
 
 typedef struct {
     HINTERNET sessione;
@@ -98,11 +93,11 @@ static void sc_chiudi_richiesta(ScRichiesta *r)
     memset(r, 0, sizeof(*r));
 }
 
-/* Legge un'intestazione numerica (qui solo Content-Length) come stringa di
- * sole cifre e la converte a mano: WinHttpQueryHeaders con
- * WINHTTP_QUERY_FLAG_NUMBER la darebbe in un DWORD, che satura a 4 GB -- un
- * limite falso per un progetto che gia' scarica immagini vicine a quella
- * soglia. false se l'intestazione manca o non e' fatta di sole cifre. */
+/* Reads a numeric header (here only Content-Length) as digits only and
+ * parses it by hand: WinHttpQueryHeaders with WINHTTP_QUERY_FLAG_NUMBER puts
+ * it in a DWORD, which saturates at 4 GB -- a bogus limit for a project that
+ * already downloads images near that threshold. false if missing or not all
+ * digits. */
 static bool sc_content_length(HINTERNET richiesta, uint64_t *fuori)
 {
     wchar_t buf[32];
@@ -128,21 +123,20 @@ static bool sc_content_length(HINTERNET richiesta, uint64_t *fuori)
     return true;
 }
 
-/* Apre una GET verso url e lascia la risposta pronta da leggere: *status ha
- * il codice HTTP, e se lunghezza non e' NULL, *lunghezza e *lunghezza_nota
- * dicono il Content-Length dichiarato (false se il server non lo manda).
+/* Opens a GET to url and leaves the response ready to read: *status gets the
+ * HTTP code, and if lunghezza is non-NULL, *lunghezza and *lunghezza_nota give
+ * the declared Content-Length (false if the server omits it).
  *
- * range_da >= 0 aggiunge "Range: bytes=<range_da>-": e' la ripresa. -1
- * niente intestazione Range: e' lo scaricamento da capo, e anche il caso di
- * scarica_testo, che non riprende mai un testo a meta'.
+ * range_da >= 0 adds "Range: bytes=<range_da>-": resume mode. -1 means no
+ * Range header: fresh download, also used by scarica_testo, which never
+ * resumes text mid-stream.
  *
- * WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS e' impostato SEMPRE, anche quando
- * chi chiama non si aspetta un rimando: vedi il punto 1 del commento in
- * testa al file.
+ * WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS is ALWAYS set, even when the caller
+ * does not expect a redirect: see point 1 in the file header comment.
  *
- * Su successo chi chiama legge il corpo da r->richiesta con
- * WinHttpQueryDataAvailable / WinHttpReadData, e chiude SEMPRE con
- * sc_chiudi_richiesta, successo o fallimento. */
+ * On success, the caller reads the body from r->richiesta using
+ * WinHttpQueryDataAvailable / WinHttpReadData, and ALWAYS closes with
+ * sc_chiudi_richiesta on success or failure. */
 static bool sc_apri_richiesta(const char *url, int64_t range_da,
                               ScRichiesta *r, DWORD *status,
                               uint64_t *lunghezza, bool *lunghezza_nota,
@@ -209,32 +203,27 @@ static bool sc_apri_richiesta(const char *url, int64_t range_da,
         return false;
     }
 
-    /* LE QUATTRO SCADENZE, ESPLICITE E NON I DEFAULT, perche' uno dei default
-     * e' ILLIMITATO: WinHTTP risolve il nome dell'host senza alcuna scadenza
-     * (il default documentato e' 0, cioe' "waits forever"), e la sola
-     * connessione ne ha 60 s per se'. Con la rete appena caduta -- il cavo
-     * staccato, il Wi-Fi che se ne va, il DNS irraggiungibile -- un thread
-     * fermo dentro questa funzione poteva quindi non tornare MAI.
+    /* ALL FOUR TIMEOUTS, EXPLICIT AND NOT DEFAULTS, because one default is
+     * UNLIMITED: WinHTTP resolves hostnames with no timeout (documented default
+     * is 0, "waits forever"), and connect alone defaults to 60 s. With a
+     * freshly dropped network -- unplugged cable, dead Wi-Fi, unreachable DNS
+     * -- a thread stuck inside this function could never return.
      *
-     * COSA SI ROMPE SENZA QUESTA CHIAMATA, e non e' solo un download lento:
-     * chi chiude il guscio mentre lo scaricamento e' in corso lo aspetta a
-     * tempo (variante_ferma in main.c), e quell'attesa ha un bilancio. Con la
-     * risoluzione illimitata il bilancio non esisteva: era una speranza. Da
-     * qui invece e' un conto -- 5+10+30 s e' il tetto di WinHttpSendRequest
-     * (risolve, connette, invia, e ogni fase parte solo se la precedente e'
-     * riuscita), piu' 30 s per WinHttpReceiveResponse, piu' 30 s per la
-     * lettura in volo: 105 s, il numero su cui main.c dimensiona la propria
-     * attesa d'uscita.
+     * WHAT BREAKS WITHOUT THIS CALL, beyond a slow download: closing the shell
+     * while downloading waits with a timeout (variante_ferma in main.c), and
+     * that wait has a budget. With unlimited resolution there was no budget,
+     * just a hope. From here it is arithmetic -- 5+10+30 s is the cap for
+     * WinHttpSendRequest (resolve, connect, send; each starts only if the
+     * previous succeeded), plus 30 s for WinHttpReceiveResponse, plus 30 s for
+     * the in-flight read: 105 s, the number main.c sizes its exit wait on.
      *
-     * I 30 s di RICEZIONE non sono per l'intero scaricamento ma per ogni
-     * singola operazione: 64 KB che non arrivano in mezzo minuto sono una
-     * connessione morta, non una lenta, e 1,17 GB continuano a scendere
-     * finche' scendono.
+     * The 30 s RECEIVE timeout is per operation, not for the whole download:
+     * 64 KB failing to arrive in half a minute is a dead link, not a slow one,
+     * and 1.17 GB keeps downloading as long as data flows.
      *
-     * SULLA SESSIONE e non sulla richiesta: la scadenza di connessione serve
-     * prima che una richiesta esista. Il fallimento e' fatale apposta --
-     * proseguire vorrebbe dire tornare alla risoluzione illimitata, cioe'
-     * esattamente al difetto che questa chiamata chiude. */
+     * ON THE SESSION rather than the request: the connect timeout is needed
+     * before a request exists. Failure is intentionally fatal -- continuing
+     * would revert to unlimited resolution, the exact bug this call closes. */
     if (!WinHttpSetTimeouts(r->sessione, 5000, 10000, 30000, 30000)) {
         snprintf(errore, errore_n,
                 "cannot set the network timeouts (%lu)",
@@ -262,12 +251,10 @@ static bool sc_apri_richiesta(const char *url, int64_t range_da,
         return false;
     }
 
-    /* Vedi il punto 1 del commento in testa al file: esplicito, non il
-     * default, perche' un rimando di SourceForge cambia host. Il fallimento
-     * di WinHttpSetOption qui non e' fatale quanto quello di tutto il resto:
-     * al peggio si torna al comportamento di default di Windows, che gia'
-     * segue la maggior parte dei rimandi -- ma si prova comunque sempre,
-     * incondizionatamente. */
+    /* See point 1 in the file header comment: explicit, not default, because
+     * a SourceForge redirect switches hosts. Failure of WinHttpSetOption here
+     * is not as fatal as the rest: at worst it falls back to Windows' default,
+     * which already follows most redirects -- still, try unconditionally. */
     WinHttpSetOption(r->richiesta, WINHTTP_OPTION_REDIRECT_POLICY, &politica,
                      sizeof(politica));
 
@@ -446,11 +433,11 @@ bool scarica_sha256_file(const char *percorso, char *fuori65, char *errore,
     errore[0] = '\0';
     fuori65[0] = '\0';
 
-    /* Letto a blocchi apposta: sono 1,17 GB, e non stanno in memoria tutti
-     * insieme -- ne' dovrebbero, quando l'unica cosa che serve e' farli
-     * scorrere una volta sola dentro BCrypt. */
-    /* La verifica puo' sovrapporsi all'avvio di QEMU. L'handle non deve
-     * essere ereditato dal figlio, altrimenti blocca la sostituzione. */
+    /* Read in chunks on purpose: this is 1.17 GB, and does not fit in memory
+     * all at once -- nor should it, when all we need is streaming it once
+     * through BCrypt. */
+    /* Verification may overlap with QEMU startup. The handle must not be
+     * inherited by the child, otherwise it blocks replacement. */
     file = CreateFileA(percorso, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
                        OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
     if (file == INVALID_HANDLE_VALUE) {
@@ -533,13 +520,12 @@ fine:
     return ok;
 }
 
-/* --- helper di scarica_file, puri o quasi -------------------------------- */
+/* --- scarica_file helpers, pure or nearly pure --------------------------- */
 
-/* Confronta due impronte sha256 senza distinguere maiuscole da minuscole.
- * NON e' condivisa con sha256_uguale di variants.c: quel file resta PURO
- * (vedi il commento in testa a variants.h) e questo tocca gia' Win32, quindi
- * non c'e' un header comune a cui affidare una funzione cosi' piccola senza
- * far dipendere l'uno dall'altro. */
+/* Compares two sha256 hashes case-insensitively. NOT shared with
+ * sha256_uguale in variants.c: that file stays PURE (see variants.h header
+ * comment) and this one already touches Win32, so there is no common header
+ * to hold such a small function without coupling one to the other. */
 static bool sc_sha_uguale(const char *a, const char *b)
 {
     size_t i;
@@ -560,11 +546,10 @@ static bool sc_sha_uguale(const char *a, const char *b)
     return a[i] == b[i];
 }
 
-/* La cartella che contiene percorso, con la barra finale, o "." se percorso
- * non ne ha una: e' li' che vive lo spazio libero da controllare. Stessa
- * logica di dati_cartella_temp in data.c (entrambi i separatori, per lo
- * stesso motivo: var_percorsi scrive '/', il resto del guscio '\'), non
- * condivisa per la stessa ragione di sc_sha_uguale qui sopra. */
+/* Folder containing percorso, with trailing slash, or "." if percorso has
+ * none: that is where free space is checked. Same logic as dati_cartella_temp
+ * in data.c (both separators, same reason: var_percorsi uses '/', the rest of
+ * the shell '\'), not shared for the same reason as sc_sha_uguale above. */
 static bool sc_cartella_di(const char *percorso, char *dest, size_t max)
 {
     const char *sep_win = strrchr(percorso, '\\');
@@ -592,8 +577,8 @@ static bool sc_cartella_di(const char *percorso, char *dest, size_t max)
     return true;
 }
 
-/* La dimensione di percorso, 0 se non esiste (o non si legge: chi chiama
- * tratta i due casi allo stesso modo, "no partial file to resume"). */
+/* Size of percorso, 0 if missing (or unreadable: the caller treats both the
+ * same way, "no partial file to resume"). */
 static uint64_t sc_dimensione_file(const char *percorso)
 {
     WIN32_FILE_ATTRIBUTE_DATA info;
@@ -636,11 +621,11 @@ bool scarica_file(const char *url, const char *destinazione,
         return false;
     }
 
-    /* Il file di destinazione c'e' gia' ed e' gia' quello giusto: non si
-     * riscarica, si verifica l'impronta e si ritorna successo. Se invece non
-     * corrisponde (o non si legge) non e' un errore da riportare qui: si
-     * procede sotto come se mancasse, e MoveFileExA con
-     * MOVEFILE_REPLACE_EXISTING alla fine la sostituira'. */
+    /* Destination already exists and is already the right one: do not
+     * re-download, verify the hash and return success. If it does not match
+     * (or cannot be read), do not report an error here: proceed below as if
+     * missing, and MoveFileExA with MOVEFILE_REPLACE_EXISTING will replace it
+     * at the end. */
     if (GetFileAttributesA(destinazione) != INVALID_FILE_ATTRIBUTES) {
         if (scarica_sha256_file(destinazione, sha_calc, errore, errore_n) &&
             sc_sha_uguale(sha_calc, sha256_atteso)) {
@@ -652,9 +637,8 @@ bool scarica_file(const char *url, const char *destinazione,
 
     gia = sc_dimensione_file(parziale);
     if (gia > byte_attesi) {
-        /* Piu' grande del previsto: e' corrotto, non un parziale valido su
-         * cui riprendere. Si ricomincia da zero invece di costruire un Range
-         * che nessun server puo' soddisfare. */
+        /* Larger than expected: corrupt, not a valid partial to resume from.
+         * Restart from zero instead of building a Range no server can meet. */
         DeleteFileA(parziale);
         gia = 0;
     }
@@ -663,8 +647,8 @@ bool scarica_file(const char *url, const char *destinazione,
         uint64_t serve = byte_attesi - gia;
         uint64_t liberi = 0;
 
-        /* Lo spazio si controlla PRIMA di aprire una connessione, non a
-         * meta' di un download da 1,17 GB. */
+        /* Check free space BEFORE opening a connection, not halfway through a
+         * 1.17 GB download. */
         if (!sc_cartella_di(destinazione, cartella, sizeof(cartella))) {
             snprintf(errore, errore_n, "path of %s too long",
                     destinazione);
@@ -691,14 +675,13 @@ bool scarica_file(const char *url, const char *destinazione,
         }
 
         if (gia > 0 && status == 206) {
-            /* Il server rispetta il Range: il resto arriva in coda. */
+            /* Server honors Range: append the rest. */
             modalita_riprendi = true;
             atteso = byte_attesi - gia;
         } else if (status == 200) {
-            /* Il server manda tutto (Range assente, o presente ma
-             * IGNORATO): vedi il punto 2 del commento in testa al file. Un
-             * parziale gia' iniziato si tronca invece di aggiungere in coda,
-             * o il file uscirebbe lungo il doppio. */
+            /* Server sends the whole file (Range absent, or sent and IGNORED):
+             * see point 2 in the file header comment. Truncate any partial
+             * file instead of appending, or the file ends up twice as long. */
             modalita_riprendi = false;
             gia = 0;
             atteso = byte_attesi;
@@ -710,10 +693,9 @@ bool scarica_file(const char *url, const char *destinazione,
             return false;
         }
 
-        /* Un Content-Length che non combacia e' un errore da nominare PRIMA
-         * di scaricare un gigabyte, non uno sha256 sbagliato da scoprire
-         * dopo aver speso la banda. Manca del tutto -> stesso trattamento:
-         * non si scarica alla cieca. */
+        /* A mismatched Content-Length is an error to name BEFORE downloading
+         * a gigabyte, not a bad sha256 discovered after spending the bandwidth.
+         * Missing entirely -> same treatment: do not download blindly. */
         if (!content_length_nota) {
             snprintf(errore, errore_n,
                     "the server declares no Content-Length for %s: stopping "
@@ -780,11 +762,10 @@ bool scarica_file(const char *url, const char *destinazione,
             sc_chiudi_richiesta(&r);
 
             if (motivo != NULL) {
-                /* Ne' "read interrupted" ne' "cancelled" cancellano il
-                 * parziale: sono entrambi ripresi al prossimo giro, ed e'
-                 * proprio questo il caso per cui esiste la ripresa. Una
-                 * scrittura fallita (disco pieno a meta', permessi) lascia
-                 * lo stesso il parziale intatto, per lo stesso motivo. */
+                /* Neither "read interrupted" nor "cancelled" deletes the
+                 * partial file: both resume on the next run, the exact case
+                 * resume exists for. A failed write (disk full mid-way,
+                 * permissions) likewise leaves the partial intact. */
                 snprintf(errore, errore_n, "%s while downloading %s (%lu)", motivo,
                         url, (unsigned long)GetLastError());
                 return false;
@@ -792,19 +773,17 @@ bool scarica_file(const char *url, const char *destinazione,
         }
     }
 
-    /* Verifica finale: sia dopo aver scaricato sia nel caso in cui gia era
-     * gia' arrivato a byte_attesi (una rinomina precedente fallita, per
-     * esempio) senza fare altra rete. */
+    /* Final verification: both after downloading and when gia was already at
+     * byte_attesi (e.g., a previous failed rename) with no extra network. */
     if (!scarica_sha256_file(parziale, sha_calc, errore, errore_n)) {
-        /* errore gia' scritto da scarica_sha256_file; il parziale resta,
-         * perche' non e' detto che l'impronta sia sbagliata -- puo' essere
-         * un guasto di lettura transitorio. */
+        /* errore already filled by scarica_sha256_file; keep the partial,
+         * because the hash may not be wrong -- it could be a transient read
+         * failure. */
         return false;
     }
     if (!sc_sha_uguale(sha_calc, sha256_atteso)) {
-        /* L'impronta NON corrisponde: si cancella. Un mirror corrotto non
-         * deve lasciare spazzatura che alla ripresa successiva sembra un
-         * download da continuare. */
+        /* Hash does NOT match: delete it. A corrupt mirror must not leave junk
+         * that looks resumable on the next run. */
         DeleteFileA(parziale);
         snprintf(errore, errore_n,
                 "wrong hash for %s: expected %s, got %s -- "

@@ -133,7 +133,7 @@ void comandi_passo(void)
                 ? larghezza < altezza : larghezza > altezza;
             dpi_ruota(larghezza, altezza, verso_orizzontale, &w, &h);
             /* Preserve the existing framebuffer-before-Android-settings order. */
-            /* Android ruota sul pannello fisico; la finestra lo compensa. */
+            /* Android rotates on the physical panel; the window compensates. */
             unsigned rotazione_host = (4 - destinazione) % 4;
             bool consegnato = tubo_risoluzione_ruotata(w, h, rotazione_host);
             if (consegnato && schermo_callback) { schermo_callback(w, h); }

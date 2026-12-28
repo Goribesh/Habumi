@@ -2,33 +2,31 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
-/* test-clipboard-frame.c -- le prove della trama degli appunti e della guardia
- * contro l'eco.
+/* test-clipboard-frame.c -- tests for clipboard framing and the echo guard.
  *
- * Come test-winq-queue.c: una macro CHECK con contatore invece di assert().
- * assert si ferma al primo fallimento e sparisce sotto NDEBUG, e qui -- dove
- * ogni singolo guasto e' SILENZIOSO, perche' produce byte plausibili invece di
- * un errore -- conviene vedere tutti i casi rotti in un colpo.
+ * Like test-winq-queue.c: a CHECK macro with a counter instead of assert().
+ * assert stops at the first failure and disappears under NDEBUG, and here --
+ * where every single bug is SILENT because it produces plausible bytes instead
+ * of an error -- it pays to see all broken cases in one run.
  *
- * Nessun include del guscio e nessun include di Windows, ed e' la proprieta'
- * che questa prova esiste anche per difendere: vedi il commento in cima a
- * clipboard-frame.h.
+ * No shell includes and no Windows includes, which is also a property this
+ * test exists to defend: see the comment at the top of clipboard-frame.h.
  *
- * I BUFFER GRANDI SONO STATICI, mai locali. Un ApEco e i buffer delle prove al
- * tetto pesano un mebibyte l'uno, e lo stack di default su Windows e' 1 MiB: in
- * una variabile locale la pila salterebbe prima ancora della prima CHECK, con
- * un arresto che non somiglia per niente alla sua causa.
+ * LARGE BUFFERS ARE STATIC, never local. An ApEco and the cap-boundary test
+ * buffers weigh one mebibyte each, and the default stack on Windows is 1 MiB:
+ * as local variables the stack would blow before the first CHECK, crashing in
+ * a way that looks nothing like its cause.
  *
- * LE LETTERE ACCENTATE SONO SCRITTE COME \xNN perche' questo file e' ASCII puro
- * come tutti i .c del progetto -- ma i byte che finiscono sul filo sono
- * esattamente gli UTF-8 che manderebbe Android. Ogni escape esadecimale chiude
- * la sua stringa: "\xC3\xA8" attaccato a una lettera che e' anche una cifra
- * esadecimale verrebbe letto dal compilatore come un unico escape piu' lungo,
- * ed e' un errore che si vede solo a valle, nei byte sbagliati. */
+ * ACCENTED LETTERS ARE WRITTEN AS \xNN because this file is pure ASCII like
+ * every .c in the project -- yet the bytes that go on the wire are the exact
+ * UTF-8 Android would send. Each hex escape closes its string literal:
+ * "\xC3\xA8" joined directly to a letter that is also a hex digit would be
+ * parsed by the compiler as a single longer escape, a bug visible only
+ * downstream in the wrong bytes. */
 #include <stdio.h>
 #include <string.h>
 #include "clipboard-frame.h"
@@ -47,10 +45,10 @@ static int passati, falliti;
         }                                                                    \
     } while (0)
 
-/* Il testo con cui il guasto si vede: piu' righe, accenti, un simbolo a tre
- * byte, e i CRLF che gli appunti di Windows mettono davvero fra una riga e
- * l'altra. Un formato che perdesse i byte alti o si fermasse al primo \r
- * passerebbe con "ciao" e fallirebbe con questo. */
+/* The text that exposes the bug: multiple lines, accents, a three-byte
+ * symbol, and the CRLFs that Windows clipboard actually puts between lines.
+ * A format that dropped high bytes or stopped at the first \r would pass with
+ * "ciao" and fail with this. */
 static const char testo_accentato[] =
     "Prima riga: caff" "\xC3\xA8" " e perc" "\xC3\xB2" "\r\n"
     "Seconda riga: 100 " "\xE2\x82\xAC" " gi" "\xC3\xA0" " pagati\r\n"
@@ -58,9 +56,9 @@ static const char testo_accentato[] =
 
 #define LUNG_ACCENTATO (sizeof(testo_accentato) - 1)
 
-/* Il giro completo: quello che si compone e' quello che si estrae, byte per
- * byte. E' la prova che tiene insieme le altre: se fallisce lei, le altre
- * stanno misurando un formato che non esiste. */
+/* Full round-trip: what is composed is what is extracted, byte for byte. This
+ * is the test that holds the others together: if it fails, the others are
+ * measuring a format that does not exist. */
 static void prova_giro_multiriga(void)
 {
     static unsigned char filo[LUNG_ACCENTATO + AP_TRAMA_INTESTAZIONE + 16];
@@ -81,14 +79,14 @@ static void prova_giro_multiriga(void)
           "il testo multiriga accentato non e' tornato identico");
 }
 
-/* L'ORDINE DEI BYTE, guardato a occhio nudo.
+/* BYTE ORDER, checked directly.
  *
- * Il guest legge la lunghezza con DataInputStream.readInt(), che e' big-endian
- * per definizione; questa macchina e' little-endian. Uno scambio di byte non fa
- * fallire il giro qui sopra -- che compone e legge con lo stesso codice -- e si
- * manifesterebbe solo contro l'emulatore, come una trama da 32 MiB. Con 258
- * byte i quattro attesi sono 00 00 01 02, che invertiti sarebbero 02 01 00 00:
- * non c'e' modo di confonderli. */
+ * The guest reads the length with DataInputStream.readInt(), which is
+ * big-endian by definition; this machine is little-endian. A byte swap does
+ * not fail the round-trip above -- which composes and reads with the same
+ * code -- and would only show up against the emulator, as a 32 MiB frame.
+ * With 258 bytes the four expected bytes are 00 00 01 02, which reversed would
+ * be 02 01 00 00: impossible to confuse. */
 static void prova_intestazione_big_endian(void)
 {
     static char testo[258];
@@ -104,10 +102,10 @@ static void prova_intestazione_big_endian(void)
           filo[0], filo[1], filo[2], filo[3]);
 }
 
-/* UNA TRAMA SPEZZATA IN DUE LETTURE. TCP e' un flusso, non un messaggio: recv
- * puo' consegnare tre byte oggi e il resto al giro dopo, ed e' la cosa che
- * succede per prima con un testo lungo. Chi non aspetta legge una lunghezza
- * a meta' e chiude una connessione buona. */
+/* A FRAME SPLIT ACROSS TWO READS. TCP is a stream, not a message: recv can
+ * deliver three bytes now and the rest on the next call, which is the first
+ * thing that happens with a long text. Failing to wait reads a half-length
+ * and closes a good connection. */
 static void prova_spezzata(void)
 {
     static unsigned char filo[256];
@@ -119,7 +117,7 @@ static void prova_spezzata(void)
     scritti = ap_trama_componi(testo, n, filo, sizeof(filo));
     CHECK(scritti == n + AP_TRAMA_INTESTAZIONE, "composizione fallita: %zu", scritti);
 
-    /* Intestazione incompleta: non si sa nemmeno quanto aspettare. */
+    /* Incomplete header: we do not even know how much to wait for. */
     lung = 12345;
     usati = 54321;
     CHECK(ap_trama_estrai(filo, 2, fuori, sizeof(fuori), &lung, &usati) == 0,
@@ -127,16 +125,16 @@ static void prova_spezzata(void)
     CHECK(lung == 12345 && usati == 54321,
           "con 0 sono stati toccati *lung o *usati: %zu %zu", lung, usati);
 
-    /* Intestazione intera, corpo mancante. */
+    /* Complete header, missing body. */
     CHECK(ap_trama_estrai(filo, AP_TRAMA_INTESTAZIONE, fuori, sizeof(fuori),
                           &lung, &usati) == 0,
           "la sola intestazione e' bastata per dichiarare una trama");
 
-    /* Manca un byte solo: e' il confine dove un <= al posto di < si nasconde. */
+    /* One byte short: the boundary where <= instead of < hides. */
     CHECK(ap_trama_estrai(filo, scritti - 1, fuori, sizeof(fuori), &lung, &usati) == 0,
           "una trama a cui manca un byte e' stata dichiarata completa");
 
-    /* E adesso e' arrivato tutto. */
+    /* And now everything has arrived. */
     lung = 0;
     usati = 0;
     CHECK(ap_trama_estrai(filo, scritti, fuori, sizeof(fuori), &lung, &usati) == 1,
@@ -146,9 +144,9 @@ static void prova_spezzata(void)
     CHECK(usati == scritti, "usati %zu invece di %zu", usati, scritti);
 }
 
-/* DUE TRAME NELLO STESSO BUFFER. L'altro verso dello stesso problema: due copie
- * ravvicinate arrivano in una recv sola. Chi butta l'avanzo perde la seconda
- * copia, e il difetto si vede solo copiando in fretta. */
+/* TWO FRAMES IN THE SAME BUFFER. The flip side of the same problem: two
+ * back-to-back copies arrive in a single recv. Discarding the remainder loses
+ * the second copy, and the bug only shows up when copying quickly. */
 static void prova_due_trame(void)
 {
     static unsigned char filo[256];
@@ -182,18 +180,18 @@ static void prova_due_trame(void)
           "la seconda trama e' uscita sbagliata");
     CHECK(usati == b, "usati %zu invece di %zu sulla seconda", usati, b);
 
-    /* Consumate tutte e due, non resta niente da dichiarare. */
+    /* Once both are consumed, nothing remains to report. */
     CHECK(ap_trama_estrai(filo + offset + usati, 0, fuori, sizeof(fuori),
                           &lung, &usati) == 0,
           "da un avanzo vuoto e' uscita una trama");
 }
 
-/* UNA LUNGHEZZA DICHIARATA OLTRE IL TETTO DEVE DARE -1, e deve darlo GUARDANDO
- * SOLO L'INTESTAZIONE. Qui il buffer contiene quattro byte e nient'altro: se
- * l'attuazione aspettasse i byte annunciati prima di controllare il tetto,
- * risponderebbe 0 e il chiamante si metterebbe ad accumulare fino a esaurire la
- * memoria. L'ascoltatore sta su 127.0.0.1, quindi la lunghezza puo' essere
- * corrotta oppure scelta apposta. */
+/* A DECLARED LENGTH OVER THE CAP MUST RETURN -1, and must do so LOOKING ONLY
+ * AT THE HEADER. Here the buffer contains four bytes and nothing else: if the
+ * implementation waited for the announced bytes before checking the cap, it
+ * would return 0 and the caller would buffer until running out of memory. The
+ * listener binds to 127.0.0.1, so the length can be corrupted or chosen on
+ * purpose. */
 static void prova_tetto_dichiarato(void)
 {
     unsigned char filo[AP_TRAMA_INTESTAZIONE + 8];
@@ -211,7 +209,7 @@ static void prova_tetto_dichiarato(void)
     CHECK(lung == 777 && usati == 888,
           "con -1 sono stati toccati *lung o *usati: %zu %zu", lung, usati);
 
-    /* Il caso ostile vero: quattro gigabyte annunciati. */
+    /* The real hostile case: four gigabytes announced. */
     filo[0] = 0xFF;
     filo[1] = 0xFF;
     filo[2] = 0xFF;
@@ -220,8 +218,9 @@ static void prova_tetto_dichiarato(void)
                           &lung, &usati) == -1,
           "una lunghezza da 4 GiB non ha chiuso la connessione");
 
-    /* E il confine dall'altra parte: ESATTAMENTE il tetto e' legittimo, e chiede
-     * solo altri byte. Un >= al posto di > qui butterebbe via connessioni buone. */
+    /* And the boundary on the other side: EXACTLY the cap is legitimate, and
+     * simply asks for more bytes. A >= instead of > here would drop good
+     * connections. */
     filo[0] = (unsigned char)((uint32_t)AP_TETTO_BYTE >> 24);
     filo[1] = (unsigned char)((uint32_t)AP_TETTO_BYTE >> 16);
     filo[2] = (unsigned char)((uint32_t)AP_TETTO_BYTE >> 8);
@@ -230,17 +229,17 @@ static void prova_tetto_dichiarato(void)
           "una trama esattamente al tetto e' stata rifiutata");
 }
 
-/* AP_TRAMA_COMPONI RIFIUTA OLTRE IL TETTO, e rifiutare vuol dire non scrivere
- * niente: non una trama troncata che un chiamante distratto spedirebbe lo
- * stesso. Il byte sentinella in cima al buffer e' li' per accorgersene.
+/* AP_TRAMA_COMPONI REJECTS OVER THE CAP, and rejecting means writing nothing:
+ * not a truncated frame that a careless caller would send anyway. The sentinel
+ * byte at the start of the buffer is there to catch it.
  *
- * IL BUFFER E' PIU' GRANDE DEL TETTO DI PROPOSITO, e la ragione e' costata un
- * rosso provocato: con un buffer da AP_TETTO_BYTE + 4 il testo di un byte oltre
- * il tetto viene rifiutato PERCHE' NON CI STA, e la prova passa identica anche
- * togliendo del tutto il controllo del tetto. Con lo spazio che avanza, l'unica
- * ragione possibile del rifiuto e' quella che si vuole provare. Vale in
- * generale: una prova su un rifiuto deve escludere tutte le altre ragioni per
- * rifiutare, o non prova niente. */
+ * THE BUFFER IS LARGER THAN THE CAP ON PURPOSE, for a reason learned from an
+ * induced red test: with a buffer of AP_TETTO_BYTE + 4, a text one byte over
+ * the cap is rejected BECAUSE IT DOES NOT FIT, and the test passes identically
+ * even with the cap check deleted completely. With spare room, the only
+ * possible reason for rejection is the one we want to test. In general: a
+ * rejection test must rule out every other reason to reject, or it proves
+ * nothing. */
 static void prova_componi_tetto(void)
 {
     static char grande[AP_TETTO_BYTE + 1];
@@ -255,27 +254,27 @@ static void prova_componi_tetto(void)
     CHECK(scritti == 0, "un byte oltre il tetto e' stato composto: %zu", scritti);
     CHECK(filo[0] == 0xEE, "il rifiuto ha scritto lo stesso in dest: e' un troncamento");
 
-    /* Esattamente al tetto invece si compone: il tetto e' il massimo ammesso,
-     * non il primo valore vietato. */
+    /* Exactly at the cap it composes: the cap is the maximum allowed, not the
+     * first forbidden value. */
     scritti = ap_trama_componi(grande, AP_TETTO_BYTE, filo, sizeof(filo));
     CHECK(scritti == AP_TETTO_BYTE + AP_TRAMA_INTESTAZIONE,
           "un testo esattamente al tetto e' stato rifiutato: %zu", scritti);
 
-    /* Destinazione troppo piccola: stesso rifiuto, stesso silenzio in dest. */
+    /* Destination too small: same refusal, same silence in dest. */
     corto[0] = 0xEE;
     scritti = ap_trama_componi("dodici byte!", 12, corto, 13);
     CHECK(scritti == 0, "dodici byte piu' intestazione sono entrati in tredici: %zu",
           scritti);
     CHECK(corto[0] == 0xEE, "il rifiuto per spazio ha scritto in dest");
 
-    /* Nemmeno l'intestazione ci sta. */
+    /* Not even the header fits. */
     CHECK(ap_trama_componi("x", 1, corto, 3) == 0,
           "una trama e' stata composta in tre byte");
 }
 
-/* Il testo vuoto e' una trama legittima di soli quattro byte a zero. Non e' un
- * caso di scuola: gli appunti di Windows possono contenere una stringa vuota, e
- * un formato che ci inciampasse chiuderebbe la connessione per un incidente. */
+/* Empty text is a legitimate frame of four zero bytes. Not a textbook case:
+ * the Windows clipboard can hold an empty string, and a format that tripped
+ * over it would drop the connection over nothing. */
 static void prova_testo_vuoto(void)
 {
     unsigned char filo[8];
@@ -294,13 +293,13 @@ static void prova_testo_vuoto(void)
           "trama vuota: lung %zu usati %zu", lung, usati);
 }
 
-/* LA PROVA CHE CONTA PIU' DI TUTTE.
+/* THE TEST THAT MATTERS MOST.
  *
- * Senza questa guardia i due lati si rimbalzano lo stesso testo per sempre:
- * l'host scrive negli appunti, Windows notifica il cambio, l'host rimanda al
- * guest, il guest scrive nei suoi appunti, notifica, rimanda. Il ciclo non
- * finisce da solo e non somiglia a un difetto della guardia: somiglia a una
- * macchina lenta. */
+ * Without this guard the two sides bounce the same text back and forth
+ * forever: the host writes to the clipboard, Windows notifies the change, the
+ * host sends back to the guest, the guest writes to its clipboard, notifies,
+ * sends back. The loop does not stop on its own and does not look like a
+ * guard bug: it looks like a slow machine. */
 static void prova_eco(void)
 {
     static ApEco e;
@@ -317,15 +316,14 @@ static void prova_eco(void)
     CHECK(!ap_eco_uguale(&e, "ciaa", 4),
           "un byte diverso a pari lunghezza e' passato per uguale");
 
-    /* E' l'ULTIMO valore, non un insieme: ricordarne uno nuovo dimentica il
-     * vecchio, altrimenti ricopiare un testo gia' visto smetterebbe di
-     * funzionare per sempre. */
+    /* It is the LAST value, not a set: remembering a new one forgets the old,
+     * otherwise re-copying previously seen text would stop working forever. */
     ap_eco_ricorda(&e, "altro testo", 11);
     CHECK(ap_eco_uguale(&e, "altro testo", 11), "il valore nuovo non e' stato ricordato");
     CHECK(!ap_eco_uguale(&e, "ciao", 4), "il valore vecchio e' rimasto attivo");
 
-    /* Il confronto e' su n byte e non su una stringa C: un NUL a meta' non
-     * chiude niente. Serve a tenere memcmp dove qualcuno metterebbe strcmp. */
+    /* Comparison is over n bytes, not a C string: an embedded NUL terminates
+     * nothing. Keeps memcmp where someone might put strcmp. */
     ap_eco_ricorda(&e, "a\0b", 3);
     CHECK(ap_eco_uguale(&e, "a\0b", 3), "il NUL interno ha rotto il confronto");
     CHECK(!ap_eco_uguale(&e, "a\0c", 3),
@@ -333,11 +331,11 @@ static void prova_eco(void)
     CHECK(!ap_eco_uguale(&e, "a", 1), "la lunghezza non e' stata confrontata");
 }
 
-/* La guardia al tetto e oltre. Oltre il tetto non puo' arrivarci nulla dal filo
- * -- ap_trama_estrai chiude prima -- ma una copia di piu' di un mebibyte dentro
- * un campo da un mebibyte e' esattamente il difetto che non si vuole scoprire in
- * produzione. Il valore ricordato prima deve restare intatto: dimenticarlo
- * riaprirebbe l'anello dell'eco proprio mentre si sta rifiutando qualcosa. */
+/* The guard at and beyond the cap. Nothing beyond the cap can arrive off the
+ * wire -- ap_trama_estrai closes first -- yet copying more than a mebibyte
+ * into a one-mebibyte field is exactly the bug you do not want to discover in
+ * production. The previously remembered value must remain intact: forgetting
+ * it would reopen the echo loop just while rejecting something. */
 static void prova_eco_al_tetto(void)
 {
     static ApEco e;

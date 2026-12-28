@@ -2,18 +2,18 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
-/* winq-keymap.h -- la mappa dei tasti, e NIENTE ALTRO.
+/* winq-keymap.h -- the key map, and NOTHING ELSE.
  *
- * Questo modulo non include Windows, non include QEMU e non tocca lo schermo:
- * prende un percorso, restituisce azioni in permille. E' la stessa proprieta'
- * di winq-queue.c e winq-coord.c, e serve a poterlo provare senza una VM.
- * qemu/scripts/test-mappa.sh e' la documentazione eseguibile di questo
- * confine: se un giorno questo file cominciasse a chiamare Windows, quella
- * riga di compilazione smetterebbe di funzionare. */
+ * This module does not include Windows, does not include QEMU, and does not
+ * touch the screen: it takes a path and returns actions in per mille. It has
+ * the same property as winq-queue.c and winq-coord.c, so it can be tested
+ * without a VM. qemu/scripts/test-mappa.sh is the executable documentation of
+ * this boundary: if this file ever starts calling Windows, that compile line
+ * stops working. */
 #ifndef WINQ_MAPPA_H
 #define WINQ_MAPPA_H
 
@@ -23,15 +23,15 @@
 
 #define MAPPA_TOCCHI_MAX   32
 
-/* Il caso peggiore NON e' il BEGIN+UPDATE del joystick, che sono due azioni:
- * e' mappa_rilascia_tutto con ogni dito giu', cioe' 32 tocchi piu' il
- * joystick. Dimensionare su due qui vorrebbe dire troncare i rilasci proprio
- * nel caso pensato per evitare le dita incollate. */
+/* The worst case is NOT the joystick's BEGIN+UPDATE (two actions): it is
+ * mappa_rilascia_tutto with every finger down, i.e. 32 touches plus the
+ * joystick. Sizing for two here would truncate releases in the very case
+ * meant to prevent stuck fingers. */
 #define MAPPA_AZIONI_MAX   (MAPPA_TOCCHI_MAX + 1)
 
-/* Identificativi dei diti sintetici, alti di proposito: quelli che Windows
- * mette nei messaggi del puntatore sono interi piccoli, quindi non collidono
- * mai dentro winq_slot_per_pointer, che confronta per identificativo. */
+/* Synthetic finger IDs, intentionally high: the IDs Windows puts in pointer
+ * messages are small integers, so they never collide inside
+ * winq_slot_per_pointer, which compares by ID. */
 #define MAPPA_ID_JOYSTICK  0x4D000000u
 #define MAPPA_ID_TOCCO(i) (0x4D000001u + (uint32_t)(i))
 
@@ -44,7 +44,7 @@ typedef enum {
 typedef struct {
     MappaTipoAzione tipo;
     uint32_t        id;
-    int32_t         x_pm, y_pm;   /* permille; ignorati quando tipo e' END */
+    int32_t         x_pm, y_pm;   /* per mille; ignored when tipo is END */
 } MappaAzione;
 
 typedef struct Mappa Mappa;
@@ -52,218 +52,209 @@ typedef struct Mappa Mappa;
 Mappa *mappa_crea(void);
 void   mappa_distruggi(Mappa *m);
 
-/* Le proporzioni dell'area cliente, in pixel. SOLO NUMERI: il modulo non
- * guarda nessuna finestra, glieli passa il chiamante.
+/* Client-area dimensions, in pixels. NUMBERS ONLY: the module does not look
+ * at any window; the caller passes them in.
  *
- * Servono perche' il raggio del joystick e' in permille del LATO CORTO (spec
- * sezione 4), mentre le coordinate sono in permille di larghezza e altezza.
- * Senza queste due misure il modulo non puo' convertire fra le due unita' e lo
- * stesso raggio darebbe uno spostamento in PIXEL diverso sui due assi: su
- * un'area 1600x900 con raggio 120, "destra" sposterebbe 192 px e "su" 108 --
- * uno stick ellittico, cioe' esattamente il guasto che la normalizzazione
- * delle diagonali serve a evitare, rifatto in pixel. Lo stesso vale nel modo
- * impara, dove senza queste misure lo stesso gesto visivo darebbe raggi quasi
- * doppi a seconda della direzione in cui lo si fa.
+ * Needed because the joystick radius is in per mille of the SHORT SIDE (spec
+ * section 4), whereas coordinates are in per mille of width and height.
+ * Without these two measurements the module cannot convert between the two
+ * units and the same radius would move the finger a different distance in
+ * PIXELS on each axis: on 1600x900 with radius 120, "right" would move 192 px
+ * and "up" 108 -- an elliptical stick, the exact bug diagonal normalization
+ * is meant to avoid, recreated in pixels. The same applies in learn mode,
+ * where without these measurements the same visual gesture would yield nearly
+ * double the radius depending on direction.
  *
- * Da chiamare quando la mappa si carica e a OGNI cambio dell'area cliente.
- * Finche' non sono state impostate (o se una delle due e' <= 0, per esempio a
- * finestra ridotta a icona) il modulo si comporta come su un'area QUADRATA,
- * cioe' come prima che questa funzione esistesse: e' l'unica risposta sensata
- * quando non c'e' niente da cui dedurle, e non e' una divisione per zero.
+ * Call when the map is loaded and on EVERY client-area change. Until set (or
+ * if either is <= 0, e.g. while minimized) the module behaves as on a SQUARE
+ * area, i.e. as before this function existed: the only sensible answer when
+ * nothing can be deduced, and it avoids dividing by zero.
  *
- * Non sono un dato del FILE: mappa_carica le conserva attraverso il
- * caricamento, o cambiare profilo riporterebbe di nascosto lo stick ellittico
- * fino al primo ridimensionamento. */
+ * Not part of the FILE: mappa_carica preserves them across loads, or switching
+ * profiles would silently restore the elliptical stick until the next resize. */
 void mappa_imposta_proporzioni(Mappa *m, int larghezza_px, int altezza_px);
 
-/* Conversione fra pixel di un lato dell'area cliente e permille, nei due versi.
+/* Conversion between pixels along a client-area side and per mille, both ways.
  *
- * Stanno QUI, e non nel chiamante che ha la finestra, per due ragioni: sono
- * solo numeri, e la spec (sezione 13) pretende che pixel->permille->pixel torni
- * al punto di partenza entro un pixel -- una proprieta' che si prova solo dove
- * si puo' compilare senza VM.
+ * Kept HERE, rather than in the caller that owns the window, for two reasons:
+ * they are just numbers, and the spec (section 13) requires
+ * pixel->permille->pixel to return within one pixel -- a property that can
+ * only be tested where we can compile without a VM.
  *
- * Arrotondano ENTRAMBI al piu' vicino invece di troncare: con due troncamenti
- * di fila su un'area da 2880 px, 2879 diventava 999 permille e tornava 2877,
- * due pixel di scarto, e il modo impara scriveva un punto diverso da quello
- * cliccato.
+ * BOTH round to nearest instead of truncating: with two consecutive
+ * truncations on a 2880 px side, 2879 became 999 per mille and returned 2877,
+ * two pixels off, so learn mode wrote a different point than the one clicked.
  *
- * mappa_pm_a_px SATURA a lato_px-1: 1000 permille e' un valore legale del
- * formato, ma pm * lato / 1000 con pm = 1000 darebbe lato, cioe' un pixel FUORI
- * dall'area cliente, e il tocco verrebbe rifiutato piu' a valle -- "tocco
- * SPAZIO 500 1000" non scattava mai, in silenzio.
+ * mappa_pm_a_px CLAMPS to lato_px-1: 1000 per mille is a legal value in the
+ * format, but pm * lato / 1000 with pm = 1000 would yield lato, one pixel
+ * OUTSIDE the client area, and the touch would be rejected downstream --
+ * "touch SPACE 500 1000" never fired, silently.
  *
- * Con lato_px <= 0 (finestra ridotta a icona) rispondono zero: non c'e' nessun
- * pixel da indicare, e dividere per zero sarebbe peggio. */
+ * With lato_px <= 0 (minimized window) they return zero: there is no pixel to
+ * point to, and dividing by zero would be worse. */
 int mappa_pm_a_px(int pm, int lato_px);
 int mappa_px_a_pm(int px, int lato_px);
 
-/* Legge il file. RIFIUTA TUTTO se una riga e' malformata: niente mappe a meta'.
+/* Reads the file. REJECTS EVERYTHING if any line is malformed: no half maps.
  *
- * Su errore ritorna false, scrive il motivo in errore (terminato) e il numero
- * di riga in riga. IN CASO DI ERRORE LA MAPPA RESTA VUOTA e non torna quella
- * di prima: una mappa vecchia che sopravvive a un caricamento fallito e' il
- * modo in cui si crede di aver cambiato profilo e invece si sta giocando col
- * precedente. Le proporzioni impostate con mappa_imposta_proporzioni NON si
- * perdono: sono una proprieta' della finestra, non del file.
+ * On error returns false, writes the reason into errore (NUL-terminated) and
+ * the line number into riga. ON ERROR THE MAP STAYS EMPTY rather than
+ * reverting to the previous one: an old map surviving a failed load is how you
+ * think you switched profiles while still playing with the old one. Dimensions
+ * set with mappa_imposta_proporzioni are NOT lost: they are a window property,
+ * not a file property.
  *
- * Il joystick si valida COME INSIEME e non un campo alla volta: cx-r, cx+r,
- * cy-r e cy+r devono stare tutti in 0..1000. "joystick WASD 200 750 250" ha i
- * tre campi in intervallo ma manda il dito a -50 permille quando si preme A:
- * il record viene scartato piu' a valle e la sola direzione "sinistra" non
- * funziona, senza che niente lo dica.
+ * The joystick is validated AS A WHOLE rather than field by field: cx-r, cx+r,
+ * cy-r, and cy+r must all stay in 0..1000. "joystick WASD 200 750 250" has all
+ * three fields in range but puts the finger at -50 per mille when A is pressed:
+ * the record is dropped downstream and only "left" stops working, with nothing
+ * saying why.
  *
- * La verifica e' PER ASSE e usa le proporzioni gia' impostate, con le stesse
- * conversioni che il modulo applichera' a runtime: il raggio e' in permille del
- * lato corto, cx e cy in permille dei rispettivi assi. Confrontarli
- * direttamente rifiuta profili validi -- su 1600x900 "joystick WASD 150 500
- * 200" manda il dito a 37 permille, ben dentro, e veniva respinto con un
- * messaggio che non era vero. Senza proporzioni vale il caso quadrato.
+ * The check is PER AXIS and uses the already-set aspect dimensions with the
+ * same conversions used at runtime: the radius is in per mille of the short
+ * side, cx and cy in per mille of their own axes. Comparing them directly
+ * rejects valid profiles -- on 1600x900 "joystick WASD 150 500 200" puts the
+ * finger at 37 per mille, well inside, yet was rejected with an untrue
+ * message. Without dimensions, the square case applies.
  *
- * I quattro tasti del joystick devono essere tutti DIVERSI: "joystick WWWW"
- * verrebbe accettato con tre indici su quattro morti. */
+ * All four joystick keys must be DISTINCT: "joystick WWWW" would be accepted
+ * with three of its four slots dead. */
 bool mappa_carica(Mappa *m, const char *percorso,
                   char *errore, size_t errore_n, int *riga);
 
-/* Traduce una pressione o un rilascio.
+/* Translates a key press or release.
  *
- * vk           virtual-key di Windows
- * ripetizione  true se e' ripetizione automatica (bit 30 di LPARAM). Windows
- *              manda WM_KEYDOWN a raffica mentre il tasto e' tenuto premuto, e
- *              senza scartarle un tocco mantenuto diventerebbe una raffica di
- *              BEGIN.
+ * vk           Windows virtual-key code
+ * ripetizione  true if auto-repeat (LPARAM bit 30). Windows sends WM_KEYDOWN
+ *              repeatedly while a key is held; without dropping repeats a held
+ *              touch would become a burst of BEGINs.
  *
- * Ritorna quante azioni ha scritto in az. ZERO significa "questo tasto non e'
- * mappato": il chiamante lo consegna al guest come tasto, com'e' oggi. */
+ * Returns how many actions were written to az. ZERO means "this key is not
+ * mapped": the caller delivers it to the guest as a key, as before. */
 int mappa_tasto(Mappa *m, int vk, bool premuto, bool ripetizione,
                 MappaAzione *az, int az_max);
 
-/* True se questo tasto appartiene alla mappa, anche quando mappa_tasto non ha
- * prodotto azioni. Serve al chiamante per NON consegnarlo al guest: senza,
- * tenere premuto W produrrebbe azioni la prima volta e la lettera "w" a ogni
- * ripetizione successiva.
+/* True if this key belongs to the map even when mappa_tasto produced no
+ * actions. Used by the caller NOT to forward it to the guest: without it,
+ * holding W would emit actions once and then the letter "w" on every repeat.
  *
- * SI CONSULTA SOLO SU UNA PRESSIONE, mai su un rilascio, e la ragione e' un
- * tasto incollato nel guest: se la mappa si ACCENDE mentre W e' gia' tenuto
- * premuto (fine di un modo impara, scelta di un profilo dal menu), il guest ha
- * gia' ricevuto KEY_W DOWN come tasto normale. Al rilascio mappa_tasto ritorna
- * zero -- per la mappa niente e' cambiato, quel tasto non era premuto -- e un
- * chiamante che qui leggesse "e' mio" sopprimerebbe il KEYUP: il guest
- * resterebbe con W premuto per sempre, con l'autoripetizione di Android sopra
- * e nessuna via d'uscita. La soppressione serve unicamente a scartare la
- * ripetizione automatica, che e' sempre una PRESSIONE. Un UP consegnato senza
- * il suo DOWN, nel caso legittimo, e' invece innocuo. */
+ * CONSULT ONLY ON A PRESS, never on a release, because of stuck keys in the
+ * guest: if the map turns ON while W is already held (end of learn mode,
+ * picking a profile from the menu), the guest already received KEY_W DOWN as a
+ * normal key. On release mappa_tasto returns zero -- nothing changed for the
+ * map, that key was not down -- and a caller treating "it's mine" as suppress
+ * would drop the KEYUP: the guest would keep W held forever, with Android
+ * auto-repeat on top and no way out. Suppression only exists to drop
+ * auto-repeat, which is always a PRESS. An UP delivered without its DOWN, in
+ * the legitimate case, is harmless. */
 bool mappa_tasto_e_mio(const Mappa *m, int vk);
 
-/* Rilascia ogni dito sintetico ancora giu'. Ritorna quante END ha scritto.
- * Da chiamare quando la mappa si spegne, quando la finestra perde il fuoco e
- * prima di cambiare profilo: senza, il guest resta con un dito incollato. */
+/* Releases every synthetic finger still down. Returns how many ENDs were
+ * written. Call when the map is turned off, when the window loses focus, and
+ * before switching profiles: without it, the guest is left with a stuck
+ * finger. */
 int mappa_rilascia_tutto(Mappa *m, MappaAzione *az, int az_max);
 
-/* --- modo impara ---
+/* --- learn mode ---
  *
- * Il chiamante converte il clic in permille e lo passa qui. Il salvataggio su
- * file e' una funzione separata perche' cosi' il modulo resta provabile senza
- * toccare il disco: le prove chiamano le prime e leggono il risultato con
- * mappa_tasto. */
+ * The caller converts the click to per mille and passes it here. Saving to
+ * file is a separate function so the module remains testable without touching
+ * disk: tests call the first functions and inspect results via mappa_tasto. */
 typedef enum {
     MAPPA_IMPARA_TOCCO,
     MAPPA_IMPARA_JOYSTICK
 } MappaImparaTipo;
 
-/* Ritorna false, SENZA entrare in modo impara, quando tipo e' MAPPA_IMPARA_JOYSTICK
- * e uno fra W, A, S, D e' gia' un tocco. I quattro tasti del joystick sono
- * SEMPRE W, A, S, D: il conflitto si conosce gia' qui, prima di qualunque clic,
- * e non serve aspettare mappa_impara_punto per scoprirlo. Senza questo
- * controllo il modo impara potrebbe fissare il joystick su un tasto gia'
- * assegnato a un tocco, mappa_salva scriverebbe quel file, e mappa_carica lo
- * rifiuterebbe subito dopo: lo stesso modulo che produce un file che non sa
- * rileggere. Per MAPPA_IMPARA_TOCCO ritorna sempre true: li' il tasto non e'
- * ancora noto, e il controllo resta dov'era, in mappa_impara_tasto. */
+/* Returns false, WITHOUT entering learn mode, when tipo is
+ * MAPPA_IMPARA_JOYSTICK and any of W, A, S, D is already a touch. The four
+ * joystick keys are ALWAYS W, A, S, D: the conflict is already known here,
+ * before any click, so there is no need to wait for mappa_impara_punto to
+ * discover it. Without this check learn mode could bind the joystick over a
+ * key already assigned to a touch, mappa_salva would write that file, and
+ * mappa_carica would reject it right after: the same module producing a file
+ * it cannot reload. For MAPPA_IMPARA_TOCCO it always returns true: the key is
+ * not known yet, and the check stays in mappa_impara_tasto. */
 bool mappa_impara_inizia(Mappa *m, MappaImparaTipo tipo);
 
-/* Ritorna true se c'era davvero un modo impara da annullare. */
+/* Returns true if there was actually an active learn mode to cancel. */
 bool mappa_impara_annulla(Mappa *m);
 
-/* Il tasto da assegnare. Ignorata per il joystick, che usa sempre WASD.
- * Ritorna false se il tasto non e' fra quelli riconosciuti. */
+/* Key to assign. Ignored for the joystick, which always uses WASD.
+ * Returns false if the key is not among the recognized ones. */
 bool mappa_impara_tasto(Mappa *m, int vk);
 
-/* L'esito di un clic del modo impara. TRE stati e non un bool, perche' con due
- * "non completo" e "impossibile" si confondono: quando i tocchi erano gia'
- * MAPPA_TOCCHI_MAX il modulo CHIUDEVA il modo impara e ritornava false, il
- * chiamante leggeva false come "serve un altro clic" e restava con il proprio
- * flag acceso. Da li' in poi i due stati divergevano -- ogni clic cadeva nel
- * vuoto, la mappa restava spenta, nessuna riga di registro -- e l'unica uscita
- * era una scorciatoia che l'utente non ha motivo di provare. */
+/* Outcome of a learn-mode click. THREE states instead of a bool, because with
+ * two, "incomplete" and "impossible" get conflated: when touches were already
+ * at MAPPA_TOCCHI_MAX the module closed learn mode and returned false, the
+ * caller read false as "needs another click" and kept its own flag set. From
+ * then on the two states diverged -- every click went into a void, the map
+ * stayed off, no log line -- and the only way out was a shortcut the user has
+ * no reason to try. */
 typedef enum {
-    MAPPA_ESITO_ANCORA,    /* manca ancora qualcosa: il modo impara e' APERTO */
-    MAPPA_ESITO_FATTO,     /* assegnazione completa, modo impara CHIUSO */
-    MAPPA_ESITO_FALLITO    /* impossibile: modo impara CHIUSO, niente scritto */
+    MAPPA_ESITO_ANCORA,    /* something still missing: learn mode stays OPEN */
+    MAPPA_ESITO_FATTO,     /* assignment complete, learn mode CLOSED */
+    MAPPA_ESITO_FALLITO    /* impossible: learn mode CLOSED, nothing written */
 } MappaImparaEsito;
 
-/* Un clic del modo impara, in permille.
+/* A learn-mode click, in per mille.
  *
- * MAPPA_ESITO_FATTO quando l'assegnazione e' completa e il modo impara si e'
- * chiuso: per il tocco al primo punto, per il joystick al secondo -- centro,
- * poi un punto sul bordo che ne fissa il raggio.
+ * MAPPA_ESITO_FATTO when the assignment is complete and learn mode closed: on
+ * the first click for a touch, on the second for the joystick -- center, then
+ * a point on the edge setting the radius.
  *
- * MAPPA_ESITO_ANCORA quando il modo impara resta aperto: il primo clic del
- * joystick, oppure un clic del tocco arrivato PRIMA del tasto da assegnare
- * (mappa_impara_tasto non e' ancora stata chiamata con successo). Il chiamante
- * sa quale dei due e' -- conosce il tipo -- e deve scriverlo nel registro: un
- * clic che non produce niente e non dice niente sembra un guasto.
+ * MAPPA_ESITO_ANCORA when learn mode stays open: the first joystick click, or
+ * a touch click arriving BEFORE the key to assign (mappa_impara_tasto has not
+ * yet been called successfully). The caller knows which one it is -- it knows
+ * the type -- and must log it: a click that does nothing and prints nothing
+ * looks like a bug.
  *
- * MAPPA_ESITO_FALLITO quando l'assegnazione non si puo' fare e il modo impara
- * si e' chiuso da se': niente modo impara aperto; oppure gia' MAPPA_TOCCHI_MAX
- * tocchi (solo per il tocco); oppure, per il joystick, un raggio che verrebbe
- * ZERO -- centro esattamente su un bordo, o due clic nello stesso punto. Il
- * chiamante deve chiudere anche il PROPRIO stato e scriverlo nel registro.
+ * MAPPA_ESITO_FALLITO when the assignment cannot be made and learn mode closed
+ * on its own: no open learn mode; or already MAPPA_TOCCHI_MAX touches (touch
+ * only); or, for the joystick, a radius that would become ZERO -- center
+ * exactly on an edge, or two clicks on the same point. The caller must also
+ * close its OWN state and log it.
  *
- * Un tasto gia' assegnato viene SOSTITUITO e non aggiunto una seconda volta:
- * due righe per lo stesso tasto sono un errore di lettura, e il modo impara non
- * deve poter scrivere un file che poi si rifiuta di leggere. Per la stessa
- * ragione il raggio del joystick viene RIDOTTO quanto basta a tenere il cerchio
- * dentro 0..1000 su entrambi gli assi: mappa_carica rifiuta un joystick che
- * esce dall'area, e questo modo non deve poterne produrre uno.
+ * An already-assigned key is REPLACED rather than added a second time: two
+ * lines for the same key are a parse error, and learn mode must not be able
+ * to write an unreadable file. For the same reason the joystick radius is
+ * CLAMPED just enough to keep the circle inside 0..1000 on both axes:
+ * mappa_carica rejects a joystick extending outside the area, and this mode
+ * must not produce one.
  *
- * La riduzione a ZERO non si scrive: uno stick di raggio zero ha BEGIN e UPDATE
- * nello stesso punto, si rilegge senza un errore e non produce nessuna
- * direzione. Un fallimento che il chiamante annuncia e' meglio di una mappa che
- * si carica e non fa niente. */
+ * Clamping to ZERO is not written: a zero-radius stick has BEGIN and UPDATE at
+ * the same point, reloads without error, and produces no direction. A failure
+ * the caller announces is better than a map that loads and does nothing. */
 MappaImparaEsito mappa_impara_punto(Mappa *m, int x_pm, int y_pm);
 
-/* Il raggio dell'ULTIMO modo impara del joystick che si e' concluso: quello che
- * il gesto ha MISURATO e quello finito nella mappa. Ritorna false se in questa
- * mappa non se n'e' concluso nessuno (compreso dopo un mappa_carica, che azzera
- * tutto, e dopo un mappa_impara_inizia, che ricomincia).
+/* Radius from the LAST completed joystick learn mode: what the gesture
+ * MEASURED and what ended up in the map. Returns false if none has completed
+ * in this map (including after mappa_carica, which clears everything, and
+ * after mappa_impara_inizia, which starts over).
  *
- * ESISTE PERCHE' LA RIDUZIONE E' ALTRIMENTI INVISIBILE. Il chiamante confronta
- * i due numeri e, se differiscono, lo scrive nel registro accanto a "mappa
- * salvata": senza, il caso frequente -- lo stick di un gioco sta in un ANGOLO,
- * e li' il massimo consentito e' piccolo -- da' uno stick che funziona ma
- * "tira" a una distanza diversa da quella misurata, e non c'e' niente da cui
- * capirlo. Sui due clic che avrebbero prodotto un raggio zero mappa_impara_punto
- * ritorna MAPPA_ESITO_FALLITO, e questi due numeri dicono al chiamante perche':
- * usato vale zero. */
+ * EXISTS BECAUSE CLAMPING IS OTHERWISE INVISIBLE. The caller compares the two
+ * numbers and, if they differ, logs it alongside "saved": without it, the
+ * common case -- a game's stick sitting in a CORNER, where the allowed max is
+ * small -- yields a stick that works but "pulls" a different distance than
+ * measured, with nothing explaining why. On two clicks that would yield radius
+ * zero, mappa_impara_punto returns MAPPA_ESITO_FALLITO, and these two numbers
+ * tell the caller why: usato is zero. */
 bool mappa_impara_raggio(const Mappa *m, int *misurato, int *usato);
 
-/* Riscrive il file dalla mappa in memoria, CONSERVANDO il blocco di commenti in
- * TESTA al file esistente (le righe che iniziano con '#' prima della prima riga
- * di dati) e riemettendolo in cima al file nuovo. Senza, il primo "impara un
- * tasto" cancellava in silenzio le sei righe che documentano il formato in
- * runtime/keymaps/default.txt, e qualunque annotazione dell'utente.
+/* Rewrites the file from the in-memory map, PRESERVING the leading comment
+ * block in the existing file (lines starting with '#' before the first data
+ * line) and re-emitting it at the top of the new file. Without it, the first
+ * "learn a key" silently wiped the six format-documentation lines in
+ * runtime/keymaps/default.txt and any user notes.
  *
- * Se il file non esiste, o non ha commenti in testa, si scrive l'intestazione
- * fissa. I commenti in MEZZO e in CODA non si conservano, e nemmeno una riga di
- * commento piu' lunga di quella che il lettore accetta, che chiude la testa
- * invece di entrarci mutilata: limiti dichiarati nella spec, sezione 14.
+ * If the file does not exist or has no leading comments, the fixed header is
+ * written. Comments in the MIDDLE and at the END are not preserved, nor is a
+ * comment line longer than the reader accepts, which ends the header instead
+ * of entering it truncated: limits stated in the spec, section 14.
  *
- * Ritorna false anche quando la SCRITTURA fallisce, non solo l'apertura: il
- * file viene troncato subito, quindi un disco pieno lascia una mappa mutilata,
- * e i commenti dell'utente che c'erano dentro non si ricostruiscono da quella
- * in memoria. Un "salvata" scritto nel registro sopra un file a meta' e' il
- * modo in cui la perdita si scopre al prossimo avvio. */
+ * Also returns false when WRITING fails, not just opening: the file is
+ * truncated immediately, so a full disk leaves a truncated map whose user
+ * comments cannot be reconstructed from memory. A "saved" log line over a half
+ * file is how data loss goes unnoticed until the next boot. */
 bool mappa_salva(Mappa *m, const char *percorso, char *errore, size_t errore_n);
 
 #endif /* WINQ_MAPPA_H */

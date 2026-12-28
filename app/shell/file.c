@@ -2,27 +2,27 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full text
+ * is in the LICENSE file at the root of this repository.
  */
 
-/* file.c -- cosa si copia nel guest, e come.
+/* file.c -- what is copied into the guest, and how.
  *
- * PERCHE' UN MODULO SUO: il trascinamento e' un fatto della finestra, ma "quale
- * nome questo canale trasporta" e "che comando si costruisce" sono decisioni che
- * si sbagliano in silenzio, e in un file separato si provano senza aprire una
- * finestra ne' accendere una VM. Chi orchestra e' drop.c; questo modulo non
- * sa che esistono i dialoghi, i thread e gli APK.
+ * WHY A SEPARATE MODULE: drag-and-drop belongs to the window, but "which name
+ * this channel can carry" and "what command is built" are decisions that fail
+ * silently, and in a separate file they are tested without opening a window or
+ * starting a VM. drop.c orchestrates; this module does not know dialogs,
+ * threads, or APKs exist.
  */
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
 #include "shell.h"
 
-/* La barra finale NON e' cosmetica: con "push X /sdcard/Download" e la cartella
- * assente adb crea un FILE di nome Download, e il file "arriva" con un nome che
- * nessuna app trovera'. Con la barra, adb sa che il bersaglio e' una cartella.
- * La prova negativa in test-file.c protegge questa riga. */
+/* The trailing slash is NOT cosmetic: with "push X /sdcard/Download" and the
+ * folder missing, adb creates a FILE named Download, and the file "arrives"
+ * under a name no app will find. With the slash, adb knows the target is a
+ * folder. The negative test in test-file.c protects this line. */
 #define FILE_BERSAGLIO "/sdcard/Download/"
 
 bool file_nome_trasportabile(const wchar_t *nome)
@@ -33,15 +33,15 @@ bool file_nome_trasportabile(const wchar_t *nome)
     if (!nome) {
         return false;
     }
-    /* WC_NO_BEST_FIT_CHARS e' la meta' che conta: senza, Windows "aiuta"
-     * sostituendo per somiglianza (una lettera accentata diventa la sua base, un
-     * ideogramma diventa '?') e la sostituzione NON verrebbe segnalata. Il file
-     * arriverebbe nel guest con un nome DIVERSO da quello che l'utente vede, che
-     * e' peggio di non arrivare: nessun errore, e un file che non si ritrova.
+    /* WC_NO_BEST_FIT_CHARS is the half that matters: without it, Windows
+     * "helps" by substituting look-alikes (an accented letter becomes its base,
+     * an ideograph becomes '?') and the substitution would NOT be reported. The
+     * file would arrive in the guest under a DIFFERENT name than the user sees,
+     * which is worse than not arriving: no error, and a file you cannot find.
      *
-     * Si passa NULL come destinazione perche' qui non serve la conversione, solo
-     * sapere se perderebbe qualcosa: con cbMultiByte a 0, WideCharToMultiByte
-     * misura invece di convertire. */
+     * NULL is passed as destination because conversion is not needed here, only
+     * whether anything would be lost: with cbMultiByte at 0, WideCharToMultiByte
+     * measures instead of converting. */
     n = WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, nome, -1,
                             NULL, 0, NULL, &sostituito);
     return n > 0 && !sostituito;
@@ -61,8 +61,8 @@ int file_comando_push(char *dest, int max, const char *percorso)
     n = snprintf(dest, (size_t)max, "push \"%s\" \"%s\"", percorso,
                  FILE_BERSAGLIO);
     if (n < 0 || n >= max) {
-        /* Un comando troncato non e' un comando mancante: e' un comando
-         * DIVERSO, e copierebbe altrove o niente. */
+        /* A truncated command is not a missing command: it is a DIFFERENT
+         * command, and would copy elsewhere or nothing. */
         dest[0] = '\0';
         return 0;
     }

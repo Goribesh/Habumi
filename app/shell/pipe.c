@@ -2,18 +2,17 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full text
+ * is in the LICENSE file at the root of this repository.
  */
 
-/* pipe.c -- il canale dal guscio a QEMU.
+/* pipe.c -- the channel from the shell to QEMU.
  *
- * Quattro comandi: la risoluzione (per la rotazione) e i tre della mappa dei
- * tasti (carica, spegni, impara). Tutti condividono la stessa apertura del
- * tubo e la stessa diagnosi di errore -- tubo_apri e tubo_scrivi, sotto --
- * perche' quella logica e' identica per ognuno e non si e' voluta scritta
- * quattro volte: la stessa lezione di "non crearne una terza copia" che vale
- * per guscio_percorso_accanto (vedi shell.h) vale anche qui. */
+ * Four commands: resolution (for rotation) and the three keymap commands
+ * (load, off, learn). All share the same pipe open and error diagnostics --
+ * tubo_apri and tubo_scrivi below -- because that logic is identical for each
+ * and should not be written four times: the same "do not make a third copy"
+ * lesson as guscio_percorso_accanto (see shell.h) applies here too. */
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
@@ -21,14 +20,13 @@
 
 #define TUBO_NOME "\\\\.\\pipe\\HabumiShell.commands"
 
-/* Apre l'unica istanza del tubo dei comandi, diagnosticando la causa
- * GIUSTA se fallisce: ERROR_FILE_NOT_FOUND (2) vuol dire che il tubo non
- * esiste proprio -- QEMU e' quello vecchio, senza il tubo. ERROR_PIPE_BUSY
- * (231) vuol dire l'opposto: il tubo esiste, ma la sua unica istanza e'
- * occupata (per esempio perche' il lato QEMU non l'ha ancora riarmata dopo
- * il comando precedente) -- QEMU non c'entra affatto. Un messaggio che
- * nominasse sempre la stessa causa manderebbe chi indaga nella direzione
- * sbagliata, ed e' peggio di un messaggio generico. */
+/* Opens the single instance of the command pipe, diagnosing the RIGHT cause on
+ * failure: ERROR_FILE_NOT_FOUND (2) means the pipe does not exist at all --
+ * this is the old QEMU, without the pipe. ERROR_PIPE_BUSY (231) means the
+ * opposite: the pipe exists, but its sole instance is busy (for instance
+ * because the QEMU side has not re-armed it after the previous command) --
+ * QEMU is not at fault. A message that always named the same cause would send
+ * investigators down the wrong path, which is worse than a generic message. */
 static HANDLE tubo_apri(void)
 {
     HANDLE t = CreateFileA(TUBO_NOME, GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
@@ -52,10 +50,10 @@ static HANDLE tubo_apri(void)
     return t;
 }
 
-/* Apre, scrive n byte di comando e chiude. true solo se TUTTI i byte sono
- * arrivati alla pipe. La diagnosi del fallimento in apertura e' gia' nel
- * registro (tubo_apri, sopra): questa funzione non ne aggiunge una
- * seconda, coerente col fatto che ogni comando la condivide. */
+/* Opens, writes n bytes of command, and closes. true only if ALL bytes reached
+ * the pipe. Open-failure diagnostics are already logged (tubo_apri above):
+ * this function does not add a second line, consistent with every command
+ * sharing it. */
 static bool tubo_scrivi(const char *comando, int n)
 {
     HANDLE t = tubo_apri();

@@ -2,15 +2,15 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
-/* test-winq-wheel.c -- si compila da solo, senza Windows ne' QEMU.
+/* test-winq-wheel.c -- compiles standalone, without Windows or QEMU.
  *
- * Contatore invece di assert(): con assert() il primo fallimento interrompe il
- * programma e non si sa quali altri casi sarebbero passati. Stessa forma di
- * test-winq-coord.c. */
+ * Counter instead of assert(): with assert() the first failure aborts the
+ * program and you do not know how many other cases would have passed. Same
+ * form as test-winq-coord.c. */
 #include <stdio.h>
 #include "winq-wheel.h"
 
@@ -25,10 +25,10 @@ static int fallimenti = 0;
     } \
 } while (0)
 
-/* I casi stanno in tabella perche' sono dieci varianti della stessa domanda, e
- * dieci funzioni identiche renderebbero piu' difficile vedere quale manca. La
- * colonna "perche'" esiste per chi legge un fallimento: dice cosa si stava
- * proteggendo, non solo quale numero non torna. */
+/* Cases are in a table because they are ten variants of the same question, and
+ * ten identical functions would make it harder to see which one is missing. The
+ * "perche" column is for anyone reading a failure: it states what was being
+ * protected, not just which number did not match. */
 struct caso {
     int delta;
     int resto_prima;
@@ -68,8 +68,8 @@ static void i_casi_della_rotella(void)
     }
 }
 
-/* Il contratto dice che resto non deve essere NULL. Se lo e' comunque, non si
- * scrive in memoria altrui e non si finge uno scatto: si torna zero. */
+/* The contract says resto must not be NULL. If it is anyway, do not write into
+ * invalid memory and do not fake a detent: return zero. */
 static void un_resto_nullo_non_fa_danno(void)
 {
     CHECK(winq_rotella_scatti(120, NULL) == 0);

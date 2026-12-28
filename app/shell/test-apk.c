@@ -2,16 +2,16 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
-/* test-apk.c -- le parti provabili dell'installazione per trascinamento.
+/* test-apk.c -- the testable parts of drag-and-drop installation.
  *
- * Installare davvero vuole una VM accesa e un APK: quello lo verifica la prova
- * sul prodotto vivo. Qui si provano le tre decisioni che si possono sbagliare
- * senza accorgersene: se un file e' un APK, che comando si costruisce, e quale
- * riga dell'uscita di adb si mostra all'utente. */
+ * Actually installing requires a running VM and an APK: that is verified by
+ * testing on the live product. Here we test the three decisions that can go
+ * wrong silently: whether a file is an APK, which command is built, and which
+ * line of adb output is shown to the user. */
 #include <stdio.h>
 #include <string.h>
 #include "shell.h"
@@ -30,7 +30,7 @@ static int fallimenti = 0;
 static void riconosce_un_apk(void)
 {
     CHECK(apk_e_apk("gioco.apk"));
-    /* Windows non distingue le maiuscole nei nomi: un GIOCO.APK e' un APK. */
+    /* Windows file names are case-insensitive: GIOCO.APK is an APK. */
     CHECK(apk_e_apk("GIOCO.APK"));
     CHECK(apk_e_apk("Gioco.Apk"));
     CHECK(apk_e_apk("C:\\cartella con spazi\\app.apk"));
@@ -38,11 +38,11 @@ static void riconosce_un_apk(void)
 
 static void rifiuta_cio_che_non_lo_e(void)
 {
-    /* Il caso che frega: l'estensione giusta in mezzo, non in fondo. */
+    /* The tricky case: the right extension in the middle, not at the end. */
     CHECK(!apk_e_apk("gioco.apk.txt"));
     CHECK(!apk_e_apk("apk"));
     CHECK(!apk_e_apk("gioco.zip"));
-    /* Estensione senza nome: non e' un file da installare. */
+    /* Extension without a name: not a file to install. */
     CHECK(!apk_e_apk(".apk"));
     CHECK(!apk_e_apk(""));
     CHECK(!apk_e_apk(NULL));
@@ -53,8 +53,8 @@ static void costruisce_il_comando_di_installazione(void)
     char cmd[256];
 
     CHECK(apk_comando(cmd, sizeof(cmd), "C:\\cartella con spazi\\app.apk") > 0);
-    /* -r reinstalla conservando i dati: e' quello che serve a chi ricompila la
-     * stessa app venti volte. Le virgolette servono per gli spazi. */
+    /* -r reinstalls while preserving data: what you need when rebuilding the
+     * same app twenty times. The quotes handle spaces. */
     CHECK(strcmp(cmd, "install -r \"C:\\cartella con spazi\\app.apk\"") == 0);
 }
 
@@ -68,9 +68,8 @@ static void un_comando_troncato_non_si_costruisce(void)
     CHECK(apk_comando(corto, sizeof(corto), NULL) == 0);
 }
 
-/* Le prove sull'ultima riga dell'uscita di adb sono state SPOSTATE in
- * test-adb.c insieme alla funzione: leggono come adb scrive, non cos'e' un
- * APK. */
+/* The tests for the last line of adb output were MOVED to test-adb.c together
+ * with the function: they parse how adb writes, not what an APK is. */
 
 int main(void)
 {

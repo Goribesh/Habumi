@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* Prova il downloader reale con WinHTTP finto e filesystem locale isolato. */
+/* Tests the real downloader with a fake WinHTTP and an isolated local filesystem. */
 #define _WINHTTP_INTERNAL_
 #include <windows.h>
 #include <winhttp.h>
@@ -111,9 +111,9 @@ static void esegui(const char *root)
     snprintf(parziale,sizeof(parziale),"%s.parziale",dest);
     CHECK(GetFileAttributesA(parziale)==INVALID_FILE_ATTRIBUTES);
 
-    /* Un ZIP verificato contiene un payload distinto dall'immagine estratta.
-     * Lo stato persistito deve classificare l'immagine usando il suo hash,
-     * mantenendo filename e byte dell'archivio per identita' e stime. */
+    /* A verified ZIP contains a payload distinct from the extracted image.
+     * The persisted state must classify the image using its hash, while
+     * keeping the archive filename and byte size for identity and estimates. */
     {
         char immagine[MAX_PATH], stato_path[MAX_PATH], sha_immagine[65];
         char sha_modificata[65];
@@ -203,7 +203,7 @@ int main(void)
         return 2;
     }
     esegui(root);
-    /* Rimuove solo i nomi creati da questa esecuzione; non enumera la cartella. */
+    /* Remove only the names created by this run; do not enumerate the directory. */
     {
         static const char *nomi[] = {
             "test-payload.bin", "success.zip", "success.zip.parziale",

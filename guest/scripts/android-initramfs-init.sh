@@ -1,24 +1,24 @@
 #!/bin/busybox sh
-# PID 1 dell'initramfs: prepara le partizioni e passa il controllo a init di
-# Android in **seconda fase**.
+# Initramfs PID 1: prepares partitions and hands control over to Android's
+# **second-stage** init.
 #
-# Perche' esiste. Le immagini di Waydroid non hanno un percorso di avvio
-# proprio: il vendor non contiene alcun etc/fstab*, perche' si aspettano che
-# system e vendor vengano montate da fuori, come fa il container LXC. La prima
-# fase di init di Android e' esattamente il codice che pretende quel fstab,
-# quindi non la si puo' usare. Ma init sceglie la fase dall'argomento:
+# Why it exists. Waydroid images have no boot path of their own: vendor
+# contains no etc/fstab*, because they expect system and vendor to be mounted
+# from outside, as the LXC container does. Android's first-stage init is
+# precisely the code that requires that fstab, so it cannot be used. However,
+# init selects its stage from its argument:
 #
-#     init                 -> FirstStageMain   (vuole il fstab, non ce l'abbiamo)
-#     init selinux_setup   -> carica la policy
-#     init second_stage    -> SecondStageMain  (si aspetta tutto gia' montato)
+#     init                 -> FirstStageMain   (wants fstab; we do not have it)
+#     init selinux_setup   -> loads policy
+#     init second_stage    -> SecondStageMain  (expects everything pre-mounted)
 #
-# Verificato con `strings` sul binario dell'immagine: conosce tutte e tre.
-# Quindi montiamo noi, e chiamiamo la terza.
+# Verified with `strings` on the image binary: it knows all three.
+# So we mount everything ourselves and invoke the third stage.
 #
-# Il vendor viene esposto come overlay invece che modificato: l'immagine e'
-# piena al 100%, zero byte liberi, e aggiungerci hwcomposer.drm.so vorrebbe dire
-# ingrandirla e riscriverla ogni volta che cambia una proprieta'. Con overlayfs
-# l'immagine resta intatta e le modifiche vivono in un tmpfs.
+# vendor is exposed as an overlay instead of being modified: the image is 100%
+# full, zero bytes free, and adding hwcomposer.drm.so would require enlarging
+# and rewriting it every time a property changes. With overlayfs the image
+# stays intact and modifications live in a tmpfs.
 
 set -x
 export PATH=/bin:/sbin
@@ -32,106 +32,107 @@ mount -t devtmpfs devtmpfs /dev
 mkdir -p /dev/pts
 mount -t devpts devpts /dev/pts
 
-# Quello che FirstStageMain prepara e SecondStageMain da' per scontato. Saltando
-# la prima fase salta anche questo, e l'effetto e' un abort che nomina solo il
-# sintomo: senza /dev/socket, StartPropertyService non riesce a mettersi in
-# ascolto e init si uccide con signal 6.
+# What FirstStageMain prepares and SecondStageMain takes for granted. Skipping
+# the first stage skips this too, causing an abort that names only the symptom:
+# without /dev/socket, StartPropertyService cannot listen and init kills itself
+# with signal 6.
 mkdir -p /dev/socket /dev/dm-user
 chmod 0755 /dev/socket /dev/dm-user
 
-# I device binder. Il kernel ha CONFIG_ANDROID_BINDERFS=y, e con binderfs il
-# driver NON crea piu' i misc device statici: i tre nomi elencati in
-# CONFIG_ANDROID_BINDER_DEVICES ("binder,hwbinder,vndbinder") compaiono soltanto
-# dentro un binderfs montato. Nessuno lo monta: l'init.rc di queste immagini non
-# lo fa perche' Waydroid creava i binder sull'host e li innestava nel container.
+# Binder devices. The kernel has CONFIG_ANDROID_BINDERFS=y, and with binderfs
+# the driver no longer creates static misc devices: the three names listed in
+# CONFIG_ANDROID_BINDER_DEVICES ("binder,hwbinder,vndbinder") appear only
+# inside a mounted binderfs. Nobody mounts it: these images' init.rc does not
+# do it because Waydroid created binders on the host and bind-mounted them
+# into the container.
 #
-# Senza di questi, servicemanager, hwservicemanager e vold abortiscono tutti con
-# "Binder driver could not be opened", e il sintomo che si vede in cima e' solo
-# il riavvio con vold-failed.
+# Without these, servicemanager, hwservicemanager, and vold all abort with
+# "Binder driver could not be opened", and the top-level symptom is simply a
+# reboot with vold-failed.
 mkdir -p /dev/binderfs
 mount -t binder binder /dev/binderfs || { echo "WINQ-FERMO: binderfs non montabile" > /dev/kmsg; exec sh; }
-# binderfs crea i device 0600 root:root. servicemanager gira come utente system e
-# non riesce ad aprirli: aborta, nessuno diventa context manager, e ogni processo
-# resta a girare su "Not able to get context object on /dev/binder". Nel percorso
-# normale li porta a 0666 l'init.rc subito dopo aver montato binderfs; qui
-# binderfs non lo monta nessuno, quindi nemmeno il chmod avviene.
+# binderfs creates devices as 0600 root:root. servicemanager runs as user
+# system and cannot open them: it aborts, nobody becomes context manager, and
+# every process spins on "Not able to get context object on /dev/binder". In
+# the normal boot path init.rc chmods them to 0666 right after mounting
+# binderfs; here nobody mounts binderfs, so the chmod does not happen either.
 chmod 0666 /dev/binderfs/binder /dev/binderfs/hwbinder /dev/binderfs/vndbinder
 ln -sf /dev/binderfs/binder     /dev/binder
 ln -sf /dev/binderfs/hwbinder   /dev/hwbinder
 ln -sf /dev/binderfs/vndbinder  /dev/vndbinder
-# Una scrittura per riga: ogni write() su /dev/kmsg diventa un record di printk a
-# se', quindi redirigere l'output di ls produce un carattere per riga.
+# One write per line: each write() to /dev/kmsg becomes a separate printk
+# record, so redirecting ls output directly produces one character per line.
 ls -l /dev/binderfs | while read -r l; do echo "=== winq: binderfs $l" > /dev/kmsg; done
 
-# --- nodi DRM ---------------------------------------------------------------
-# devtmpfs li crea 0600, e SurfaceFlinger gira come system: non riesce ad aprirli,
-# Mesa non trova il render node e ripiega su llvmpipe. Il sintomo sono i thread
-# llvmpipe-0..5 dentro surfaceflinger, cioe' rasterizzazione software mentre la
-# GPU sta a guardare.
+# --- DRM nodes --------------------------------------------------------------
+# devtmpfs creates them as 0600, and SurfaceFlinger runs as system: it cannot
+# open them, Mesa finds no render node and falls back to llvmpipe. The symptom
+# is threads llvmpipe-0..5 inside surfaceflinger, i.e. software rasterization
+# while the GPU sits idle.
 #
-# /system/etc/ueventd.rc contiene gia' la regola giusta
+# /system/etc/ueventd.rc already has the right rule
 #     /dev/dri/*   0666   root   graphics
-# e il gruppo infatti risulta graphics, ma il modo resta 0600: ueventd trova i
-# nodi gia' esistenti, creati qui da devtmpfs, e non ne corregge i permessi.
-# Quindi li correggiamo dove nascono.
+# and the group does end up as graphics, but the mode stays 0600: ueventd finds
+# the nodes already created here by devtmpfs and does not fix their mode.
+# So we fix them where they are born.
 if [ -d /dev/dri ]; then
     chmod 0666 /dev/dri/* 2>/dev/null
     ls -l /dev/dri | while read -r l; do echo "=== winq: dri $l" > /dev/kmsg; done
 fi
 
-# --- nodi di input ----------------------------------------------------------
-# Terza volta che incontriamo lo stesso schema, dopo binderfs e /dev/dri: devtmpfs
-# crea i nodi 0600, ueventd li trova esistenti e ne corregge solo il gruppo. La
-# regola giusta e' gia' in /system/etc/ueventd.rc
+# --- input nodes ------------------------------------------------------------
+# Third time we hit the same pattern, after binderfs and /dev/dri: devtmpfs
+# creates nodes as 0600, ueventd sees them already present and only updates the
+# group. The right rule is already in /system/etc/ueventd.rc
 #     /dev/input/*   0660   root   input
-# ma il modo resta 0600, quindi EventHub non apre nulla e InputReader riporta
+# yet the mode stays 0600, so EventHub opens nothing and InputReader reports
 #     Input Reader State (Nums of device: 1)
 #       Device -1: Virtual
-# cioe' solo la tastiera virtuale interna: la finestra non reagisce a mouse ne'
-# tastiera, e sembra un problema di QEMU quando invece sono i permessi.
+# i.e. only the internal virtual keyboard: the window ignores mouse and
+# keyboard, looking like a QEMU issue when it is actually permissions.
 if [ -d /dev/input ]; then
     chmod 0660 /dev/input/* 2>/dev/null
     ls -l /dev/input | while read -r l; do echo "=== winq: input $l" > /dev/kmsg; done
 fi
 
-# --- heap dmabuf --------------------------------------------------------------
-# Quarta volta lo stesso schema, ed e' quello che rende MUTO il guest. devtmpfs
-# crea /dev/dma_heap/system a 0600 system:system; ueventd trova il nodo gia'
-# esistente e ne sistema solo il gruppo. /system/etc/ueventd.rc lo vorrebbe cosi'
+# --- dmabuf heaps -----------------------------------------------------------
+# Fourth time the same pattern, and this is the one that makes the guest MUTE.
+# devtmpfs creates /dev/dma_heap/system as 0600 system:system; ueventd sees it
+# already exists and only fixes the group. /system/etc/ueventd.rc wants it as
 #     /dev/dma_heap/system   0444   system   system
-# ma il modo resta 0600, e media.swcodec gira come utente "mediacodec", non
-# "system": non riesce ad aprire l'heap, quindi Codec2 non alloca i buffer.
+# but the mode stays 0600, and media.swcodec runs as user "mediacodec", not
+# "system": it cannot open the heap, so Codec2 cannot allocate buffers.
 #
-# MISURATO, e il sintomo e' lontanissimo dalla causa:
+# MEASURED, and the symptom is very far from the root cause:
 #     E MediaCodec: Codec reported err 0xfffffff4/NO_MEMORY ... state 5/STARTING
 #     E NuPlayerDecoder: Failed to start [c2.android.vorbis.decoder] decoder (err=-12)
-# cioe' "manca memoria" con 6 GB liberi. Il decodificatore si CREA e non PARTE, e
-# quello che l'utente sente e' silenzio: nessuna suoneria, nessuna notifica,
-# nessun file audio. Chi parte dall'audio guarda l'HAL, asound.conf e il PCM ALSA
-# -- che infatti resta "closed" -- e non trova niente, perche' il guasto sta nel
-# permesso di un nodo che con l'audio non c'entra.
+# i.e. "out of memory" with 6 GB free. The decoder is CREATED and does not
+# START, and what the user hears is silence: no ringtone, no notification, no
+# audio playback. Anyone starting from audio checks the HAL, asound.conf, and
+# the ALSA PCM -- which indeed stays "closed" -- and finds nothing, because the
+# fault is in the permissions of a node unrelated to audio.
 #
-# Si applica 0444, che e' il modo scritto nell'immagine: non un numero scelto da
-# noi. Gli altri heap (default_cma_region, reserved) ueventd non li dichiara,
-# quindi restano come sono.
+# Apply 0444, which is the mode written in the image: not a number we invented.
+# The other heaps (default_cma_region, reserved) are not declared by ueventd,
+# so they stay as they are.
 if [ -d /dev/dma_heap ]; then
     chmod 0444 /dev/dma_heap/system* 2>/dev/null
     ls -l /dev/dma_heap | while read -r l; do echo "=== winq: dma_heap $l" > /dev/kmsg; done
 fi
 
 # --- SELinux ----------------------------------------------------------------
-# Va montato qui, mentre /sys e' ancora al suo posto: piu' sotto lo spostiamo
-# dentro la radice di Android, e da quel momento /sys/fs/selinux non esiste piu'
-# come punto di montaggio valido.
+# Must be mounted here, while /sys is still in place: below we move /sys into
+# the Android root, and from then on /sys/fs/selinux is no longer a valid
+# mount point.
 #
-# Con SELinux nel kernel la catena corretta di Android e':
-#     init selinux_setup   carica la policy da /system/etc/selinux, imposta
-#                          permissive o enforcing secondo androidboot.selinux,
-#                          e poi fa exec di se stesso con "second_stage"
-# Andare diretti a second_stage lascia il sistema senza policy: puo' bastare,
-# perche' a servicemanager serve che selinuxfs esista, ma non e' il percorso
-# previsto. `winq.selinux=skip` sulla riga di comando forza la scorciatoia, per
-# distinguere i due casi quando qualcosa non va.
+# With SELinux in the kernel, Android's proper chain is:
+#     init selinux_setup   loads policy from /system/etc/selinux, sets
+#                          permissive or enforcing per androidboot.selinux,
+#                          then execs itself with "second_stage"
+# Jumping straight to second_stage leaves the system without policy: it can
+# suffice, since servicemanager just needs selinuxfs to exist, but it is not
+# the intended path. `winq.selinux=skip` on the command line forces the
+# shortcut to tell the two cases apart when something goes wrong.
 STAGE=second_stage
 if grep -qw 'winq.selinux=skip' /proc/cmdline 2>/dev/null; then
     echo "=== winq: selinux_setup saltato su richiesta" > /dev/kmsg
@@ -144,45 +145,44 @@ fi
 
 echo "=== winq: initramfs avviato" > /dev/kmsg
 
-# --- radice di Android -------------------------------------------------------
-# system.img e' system-as-root: contiene direttamente /, con /system dentro.
+# --- Android root -----------------------------------------------------------
+# system.img is system-as-root: it contains / directly, with /system inside.
 mount -o ro /dev/vda /android || { echo "WINQ-FERMO: system.img non montabile" > /dev/kmsg; exec sh; }
 
-# --- vendor come overlay -----------------------------------------------------
+# --- vendor as overlay ------------------------------------------------------
 mkdir -p /vendor_lower /vo
 mount -o ro /dev/vdb /vendor_lower || { echo "WINQ-FERMO: vendor.img non montabile" > /dev/kmsg; exec sh; }
-# upperdir e workdir devono stare sullo stesso filesystem, e quel filesystem
-# deve reggere gli xattr: il tmpfs li ha (CONFIG_TMPFS_XATTR nel kernel guest).
+# upperdir and workdir must reside on the same filesystem, and that filesystem
+# must support xattrs: tmpfs does (CONFIG_TMPFS_XATTR in the guest kernel).
 mount -t tmpfs -o mode=0755 tmpfs /vo
 mkdir -p /vo/upper/lib64/hw /vo/work
 
-# Il compositore DRM, che e' il motivo di tutto questo.
+# The DRM compositor, which is the reason for all of this.
 cp /winq/hwcomposer.drm.so /vo/upper/lib64/hw/hwcomposer.drm.so
 chmod 0644 /vo/upper/lib64/hw/hwcomposer.drm.so
 
-# L'HAL audio con l'anello da 4096 frame, nella STESSA cartella e con lo stesso
-# meccanismo del compositore qui sopra.
+# Audio HAL with a 4096-frame ring, in the SAME directory and via the same
+# mechanism as the compositor above.
 #
-# Stava dentro vendor.img fino al, ed era l'ultima immagine del
-# progetto che non fosse vergine. Spostarlo qui e' cio' che permette di
-# scaricare vendor.img da monte invece di redistribuirla: il file pesa 19 KB,
-# l'immagine 241 MB.
+# It lived inside vendor.img until recently, and was the last image in the
+# project that was not stock. Moving it here is what lets users download
+# vendor.img from upstream instead of redistributing it: the file is 19 KB,
+# the image is 241 MB.
 #
-# NON e' una patch di due byte, per quanto il copione installa-hal-4096.sh lo
-# dica nel commento in cima: misurato estraendo il.so dalle due
-# immagini, sono 14.296 byte diversi su dimensioni diverse (19.880 contro
-# 19.664). Il .so e' RICOSTRUITO, e per questo si spedisce invece di rifarlo
-# all'avvio.
+# It is NOT a two-byte patch, even though installa-hal-4096.sh says so in its
+# header comment: measured by extracting the .so from both images, 14,296 bytes
+# differ across different sizes (19,880 vs 19,664). The .so is REBUILT, which
+# is why it is shipped instead of patched at boot.
 #
-# E' LEGATO ALLA BUILD DEL VENDOR da cui e' stato ricavato: se l'immagine a
-# monte si aggiorna, questo binario va ri-derivato. Sovrapporre un HAL costruito
-# per un'altra build rompe l'audio in silenzio.
+# It is TIED TO THE VENDOR BUILD it was derived from: if the upstream image is
+# updated, this binary must be re-derived. Overlaying an HAL built for a
+# different build breaks audio silently.
 #
-# Se manca, si prosegue con l'HAL di serie invece di fermare l'avvio: l'anello
-# torna a 1024 frame e lo stutter sotto carico si ripresenta, ma un guest che
-# suona male e' meglio di un guest che non parte. Il costruttore dell'initramfs
-# si ferma comunque prima, quindi arrivare qui senza il file vuol dire che
-# qualcuno ha composto l'initramfs a mano.
+# If missing, we continue with the stock HAL instead of halting boot: the ring
+# drops back to 1024 frames and stutter under load returns, but a guest with
+# bad audio is better than a guest that does not boot. The initramfs builder
+# stops earlier anyway, so reaching here without the file means someone
+# assembled the initramfs by hand.
 if [ -f /winq/audio.primary.waydroid.so ]; then
     cp /winq/audio.primary.waydroid.so /vo/upper/lib64/hw/audio.primary.waydroid.so
     chmod 0644 /vo/upper/lib64/hw/audio.primary.waydroid.so
@@ -190,21 +190,21 @@ else
     echo "=== winq: ATTENZIONE HAL audio assente: anello a 1024 frame, stutter atteso" > /dev/kmsg
 fi
 
-# Imposta una proprieta' in un build.prop: SOSTITUISCE la riga se c'e' gia',
-# la aggiunge in coda solo se manca davvero.
+# Sets a property in a build.prop: REPLACES the line if it already exists,
+# appends it only if it is truly missing.
 #
-# Serve perche' per le ro.* vince la PRIMA assegnazione, e il modo sbagliato non
-# si vede: accodare "ro.product.locale=en-US" a un file che gia' contiene
-# "ro.product.locale=it-IT" produce un file piu' lungo e nessun cambiamento,
-# senza un errore da nessuna parte. Il file cambia, la proprieta' no.
-# Le righe fisse di /winq/vendor-props restano invece in coda perche' quelle
-# proprieta' nell'immagine non ci sono: li' l'append e' corretto.
+# Needed because for ro.* properties the FIRST assignment wins, and the wrong
+# approach is silent: appending "ro.product.locale=en-US" to a file that
+# already contains "ro.product.locale=it-IT" makes a longer file and no change,
+# with no error anywhere. The file changes; the property does not.
+# The fixed lines from /winq/vendor-props stay appended because those
+# properties do not exist in the image, so appending is correct.
 imposta_prop() {
     prop_file=$1
     prop_chiave=$2
     prop_valore=$3
-    # I punti della chiave vanno protetti, altrimenti in regex valgono
-    # "qualunque carattere" e la riga giusta e' solo una delle possibili.
+    # Escape dots in the key, otherwise regex treats them as "any character"
+    # and matching the right line is only one possibility.
     prop_fuga=$(printf '%s' "$prop_chiave" | sed 's/\./\\./g')
     if grep -q "^$prop_fuga=" "$prop_file"; then
         sed -i "s|^$prop_fuga=.*|$prop_chiave=$prop_valore|" "$prop_file"
@@ -214,19 +214,18 @@ imposta_prop() {
     fi
 }
 
-# build.prop: copia dell'originale piu' le nostre righe in coda. Per le ro.*
-# vince la PRIMA assegnazione — sono di sola lettura, e i tentativi successivi
-# vengono rifiutati — quindi aggiungere in coda funziona solo per proprieta' che
-# sopra non ci sono. Le nostre non ci sono: verificato, ro.hardware.hwcomposer
-# non e' impostata da nessuna parte nell'immagine.
+# build.prop: copy of the original plus our lines appended. For ro.* the FIRST
+# assignment wins -- they are read-only and later attempts are rejected -- so
+# appending works only for properties not already present above. Ours are not:
+# verified, ro.hardware.hwcomposer is not set anywhere in the image.
 cp /vendor_lower/build.prop /vo/upper/build.prop
 cat /winq/vendor-props >> /vo/upper/build.prop
 
-# Sovrascritture prese dalla riga di comando del kernel, nella forma
+# Overrides taken from the kernel command line, in the form
 #   winq.prop.ro.hardware.gralloc=minigbm_gbm_mesa
-# Servono per provare varianti senza ricostruire l'initramfs: si cambia una parola
-# nello scenario e si riavvia. Vanno **prima** delle righe fisse, perche' per le
-# ro.* vince la prima assegnazione.
+# Useful to test variants without rebuilding the initramfs: change one word in
+# the scenario and reboot. They go **before** the fixed lines, because for ro.*
+# the first assignment wins.
 for arg in $(cat /proc/cmdline); do
     case "$arg" in
         winq.prop.*=*)
@@ -240,27 +239,27 @@ for arg in $(cat /proc/cmdline); do
 done
 chmod 0644 /vo/upper/build.prop
 
-# Verifica esplicita: quali righe finiscono davvero in coda alla build.prop. Serve
-# perche' dedurre l'effetto delle proprieta' dal comportamento di Android e' lento
-# e sbagliato — meglio leggere il file che init leggera'.
+# Explicit check: which lines actually end up in vendor build.prop. Inferring
+# property effects from Android behavior is slow and error-prone -- better to
+# read the file init will actually read.
 echo "=== winq: coda della build.prop del vendor" > /dev/kmsg
 grep -E '^ro\.hardware|^ro\.vndk\.lite|^ro\.opengles' /vo/upper/build.prop > /dev/kmsg 2>&1
 
-# --- il nome del prodotto: sta in odm, non in system -------------------------
-# Il nome mostrato da Android non viene da /system/build.prop. init deriva
-# ro.product.model dalle varianti per partizione seguendo
-# ro.product.property_source_order, e qui vince odm. Il log lo dice a chiare
-# lettere:
+# --- product name: lives in odm, not system ---------------------------------
+# The name Android displays does not come from /system/build.prop. init derives
+# ro.product.model from per-partition variants following
+# ro.product.property_source_order, and odm wins here. The log states it
+# plainly:
 #   init: Setting product property ro.product.model to 'WayDroid arm64 only
 #         Device' (from ro.product.odm.model)
-# Nella radice di Android /odm e' un symlink verso il vendor, e dentro
-# vendor.img /odm/etc e' una directory vera (inode 455): quindi il file da
-# coprire e' /vendor_lower/odm/etc/build.prop e basta l'overlay del vendor che
-# gia' esiste, senza toccare l'immagine.
+# At the Android root /odm is a symlink into vendor, and inside vendor.img
+# /odm/etc is a real directory (inode 455): so the file to shadow is
+# /vendor_lower/odm/etc/build.prop, and the existing vendor overlay is enough
+# without touching the image.
 #
-# SOSTITUZIONE e non append: le quattro ro.product.odm.* ci sono gia' in quel
-# file, e per le ro.* vince la prima assegnazione. Un append qui sarebbe un
-# non-fare che sembra un fare.
+# REPLACE, not append: the four ro.product.odm.* keys already exist in that
+# file, and for ro.* the first assignment wins. Appending here would be a
+# no-op pretending to do work.
 if [ -f /vendor_lower/odm/etc/build.prop ]; then
     mkdir -p /vo/upper/odm/etc
     cp /vendor_lower/odm/etc/build.prop /vo/upper/odm/etc/build.prop
@@ -272,20 +271,20 @@ if [ -f /vendor_lower/odm/etc/build.prop ]; then
     echo "=== winq: nome del prodotto in odm/etc/build.prop" > /dev/kmsg
     grep -E '^ro\.product\.odm\.(model|name|brand|manufacturer)=' /vo/upper/odm/etc/build.prop > /dev/kmsg 2>&1
 else
-    # Non fatale: il sistema avvia lo stesso, col nome di Waydroid. Ma va detto,
-    # perche' altrimenti il nome vecchio sembrerebbe una sed che non ha preso.
+    # Non-fatal: the system still boots, with Waydroid's name. Still log it,
+    # otherwise the old name would look like a sed that failed to match.
     echo "=== winq: ATTENZIONE nessun /odm/etc/build.prop nel vendor, nome non impostato" > /dev/kmsg
 fi
 
-# Il fstab che vold pretende. L'overlay fonde le directory, quindi questo file
-# si aggiunge a /vendor/etc senza nascondere il resto.
-# Nessun IDC per il tablet: dichiararlo touchscreen lo rendeva uno schermo tattile
-# morto, perche' QEMU non gli fa mai emettere BTN_TOUCH. Lasciato come mouse, offre
-# un cursore utile; il tocco arriva dal dispositivo multitouch, che Android
-# riconosce da solo grazie agli assi ABS_MT.
+# The fstab that vold expects. The overlay merges directories, so this file
+# is added to /vendor/etc without hiding the rest.
+# No touchscreen IDC for the tablet: declaring it a touchscreen turned it into
+# a dead touch panel because QEMU never emits BTN_TOUCH on it. Left as a mouse,
+# it provides a useful cursor; touch comes from the multitouch device, which
+# Android recognizes automatically via ABS_MT axes.
 
-# Il tablet come puntatore: senza questo Android lo prende per un touchscreen,
-# perche' dichiara BTN_TOUCH, e attende un contatto che QEMU non invia mai.
+# Tablet as pointer: without this Android treats it as a touchscreen because it
+# advertises BTN_TOUCH, and waits for a contact that QEMU never sends.
 mkdir -p /vo/upper/usr/idc
 cp /winq/QEMU_Virtio_Tablet.idc /vo/upper/usr/idc/QEMU_Virtio_Tablet.idc
 chmod 0644 /vo/upper/usr/idc/QEMU_Virtio_Tablet.idc
@@ -294,37 +293,37 @@ mkdir -p /vo/upper/etc
 cp /winq/fstab.waydroid /vo/upper/etc/fstab.waydroid
 chmod 0644 /vo/upper/etc/fstab.waydroid
 
-# --- il manifest VINTF senza gli HAL di Waydroid ----------------------------
-# Il SurfaceFlinger di queste immagini e' patchato da Waydroid: nel costruttore
-# di HidlComposer attende vendor.waydroid.display@1.0::IWaydroidDisplay, e quel
-# servizio lo pubblica hwcomposer.waydroid.so — cioe' proprio il compositore che
-# stiamo sostituendo. Il backtrace lo mostra senza ambiguita':
+# --- VINTF manifest without Waydroid HALs -----------------------------------
+# The SurfaceFlinger in these images is patched by Waydroid: inside HidlComposer's
+# constructor it waits for vendor.waydroid.display@1.0::IWaydroidDisplay, which
+# is published by hwcomposer.waydroid.so -- the very compositor we are
+# replacing. The backtrace shows it unambiguously:
 #   getRawServiceInternal -> vendor.waydroid.display@1.0.so
 #   -> Hwc2::HidlComposer::HidlComposer -> HWComposer -> SurfaceFlinger::init
-# Risultato: init() non ritorna mai e SurfaceFlinger non pubblica nulla.
+# Result: init() never returns and SurfaceFlinger publishes nothing.
 #
-# getService attende perche' l'interfaccia e' **dichiarata** nel manifest del
-# vendor. Togliendo la dichiarazione l'attesa non ha piu' ragione: se il codice
-# patchato regge un puntatore nullo si prosegue, altrimenti si vede un crash
-# chiaro invece di un blocco muto. E' un esperimento, non una soluzione: la via
-# pulita e' un system.img il cui SurfaceFlinger non sia patchato.
+# getService waits because the interface is **declared** in the vendor
+# manifest. Removing the declaration eliminates the wait: if the patched code
+# handles a null pointer we continue, otherwise we get a clear crash instead
+# of a silent hang. This is an experiment, not a final solution: the clean fix
+# is a system.img whose SurfaceFlinger is not patched.
 if [ -f /vendor_lower/etc/vintf/manifest.xml ] && ! grep -qw 'winq.keep_waydroid_hal' /proc/cmdline 2>/dev/null; then
     mkdir -p /vo/upper/etc/vintf
-    # winq.no_mapper4 toglie anche graphics.mapper, e serve a un esperimento
-    # preciso: drm_hwcomposer scegle il suo BufferInfoGetter una volta sola —
-    # BufferInfoMapperMetadata se il servizio IMapper 4 esiste, altrimenti
-    # BufferInfoLibdrm — e non ripiega se poi la conversione fallisce. Il vendor ha
-    # un solo mapper 4.0, quello di minigbm_gbm_mesa, che e' un fork: se non
-    # espone i metadati standard dei piani si ottiene "Failed to import buffer" per
-    # sempre. Rendendolo indisponibile si forza la via legacy, che con
-    # gralloc.gbm.so (gbm_gralloc, handle gralloc_handle_t) e' coerente.
-    # SOLO vendor.waydroid.display, non tutti i vendor.waydroid.*: togliere anche
-    # task e window impedisce a quei servizi di registrarsi —
+    # winq.no_mapper4 also strips graphics.mapper for a specific experiment:
+    # drm_hwcomposer picks its BufferInfoGetter once -- BufferInfoMapperMetadata
+    # if IMapper 4 exists, otherwise BufferInfoLibdrm -- and does not fall back
+    # if conversion later fails. vendor has only one mapper 4.0, from
+    # minigbm_gbm_mesa, which is a fork: if it does not expose standard plane
+    # metadata you get "Failed to import buffer" forever. Making it unavailable
+    # forces the legacy path, which matches gralloc.gbm.so (gbm_gralloc,
+    # gralloc_handle_t handle).
+    # ONLY vendor.waydroid.display, not all vendor.waydroid.*: also stripping
+    # task and window prevents those services from registering --
     #   Service vendor.waydroid.task@1.0::IWaydroidTask/default must be in VINTF
     #   manifest in order to register/get
-    # — e task-hal-1-0 si riavvia ogni cinque secondi per sempre, tenendo il
-    # framework indietro. Serve solo che il display NON sia dichiarato, perche' e'
-    # quello che SurfaceFlinger attende.
+    # -- and task-hal-1-0 restarts every five seconds forever, holding back
+    # the framework. Only display must be omitted, because that is what
+    # SurfaceFlinger waits on.
     if grep -qw 'winq.no_mapper4' /proc/cmdline 2>/dev/null; then
         filtro='vendor\.waydroid\.display|graphics\.mapper'
     else
@@ -346,8 +345,8 @@ if [ -f /vendor_lower/etc/vintf/manifest.xml ] && ! grep -qw 'winq.keep_waydroid
     echo "=== winq: manifest VINTF, blocchi hal $prima -> $dopo" > /dev/kmsg
 fi
 
-# Diagnostica: se il file c'e' nell'initramfs, lo installiamo. Assente, l'avvio
-# procede identico — cosi' si accende e si spegne senza toccare altro.
+# Diagnostics: if present in the initramfs, install them. If absent, boot
+# proceeds identically -- toggle on/off without touching anything else.
 if [ -f /winq/winq-logcat.rc ]; then
     mkdir -p /vo/upper/etc/init
     cp /winq/winq-logcat.rc /vo/upper/etc/init/winq-logcat.rc
@@ -367,48 +366,48 @@ mount -t overlay overlay \
     -o lowerdir=/vendor_lower,upperdir=/vo/upper,workdir=/vo/work \
     /android/vendor || { echo "WINQ-FERMO: overlay su /vendor fallito" > /dev/kmsg; exec sh; }
 
-# --- system come overlay di SOLA LETTURA -------------------------------------
-# Un solo montaggio per tre personalizzazioni, perche' system.img non si tocca:
-# deve restare l'immagine vergine che l'utente scarica.
+# --- system as a READ-ONLY overlay ------------------------------------------
+# One mount for three customizations, because system.img stays untouched: it
+# must remain the stock image the user downloads.
 #
-#   1. l'APK degli appunti come app di SISTEMA. `pm install` non basta: un'app
-#      appena installata resta in stato "stopped" finche' l'utente non la apre a
-#      mano, e un'app stopped non riceve BOOT_COMPLETED: misurato, il processo
-#      non esiste proprio. Ne' si puo' rimediare dalla shell, perche'
-#      BOOT_COMPLETED e' protetta e non la si puo' inviare con `am broadcast`.
-#      Un'app di sistema non e' mai stopped: il receiver scatta al boot.
-#   2. l'animazione d'avvio. Va in /system/product/media, NON in /system/media:
-#      quella directory nell'immagine non esiste (verificato), e scriverci
-#      dentro darebbe un overlay che non copre nulla e un'animazione invariata.
-#   3. la lingua in /system/build.prop.
+#   1. The clipboard APK as a SYSTEM app. `pm install` is not enough: a newly
+#      installed app stays in "stopped" state until opened manually, and a
+#      stopped app never receives BOOT_COMPLETED: measured, the process does
+#      not even exist. Nor can you work around it from shell, since
+#      BOOT_COMPLETED is protected and cannot be sent via `am broadcast`.
+#      A system app is never stopped: the receiver fires at boot.
+#   2. The boot animation. Goes in /system/product/media, NOT /system/media:
+#      that directory does not exist in the image (verified), and writing to it
+#      would create an overlay that shadows nothing and leaves the animation
+#      unchanged.
+#   3. Locale in /system/build.prop.
 #
-# SOLA LETTURA per costruzione: niente upperdir, niente workdir. Overlayfs
-# rifiuta ogni scrittura e nessun copy-up e' possibile, quindi /system resta
-# immutabile esattamente come quando era montato ro.
+# READ-ONLY by construction: no upperdir, no workdir. overlayfs rejects all
+# writes and no copy-up is possible, so /system stays immutable just as when
+# mounted ro.
 #
-# Nella lista dei lowerdir vince il PRIMO: /so/extra sta davanti a
-# /system_lower, quindi i nostri file coprono gli omonimi dell'immagine mentre
-# tutto il resto continua a vedersi (le directory si fondono).
+# In lowerdir the FIRST entry wins: /so/extra precedes /system_lower, so our
+# files shadow same-named image files while everything else stays visible
+# (directories merge).
 #
-# DEBITO, non una scelta: i file che arrivano dal tmpfs non hanno le etichette
-# SELinux che avrebbero dentro system.img (system_file per l'APK,
-# system_build_prop per la build.prop). Passa solo perche' qui SELinux gira
-# permissive. In enforcing questo blocco va rifatto (mount con -o context= o
-# etichettatura per file), altrimenti non e' l'APK a non partire: e' zygote a
-# non poterlo leggere.
+# DEBT, not a design choice: files coming from tmpfs lack the SELinux labels
+# they would have inside system.img (system_file for the APK, system_build_prop
+# for build.prop). It only passes because SELinux runs permissive here. Under
+# enforcing this block must be reworked (mount with -o context= or per-file
+# labeling), otherwise zygote itself fails to read the APK.
 mkdir -p /system_lower /so
-# Il bind da' al contenuto dell'immagine un secondo nome, stabile. Serve perche'
-# fra poche righe l'overlay si monta proprio su /android/system: passare come
-# lowerdir lo stesso percorso su cui si sta montando e' un riferimento circolare,
-# e dopo il montaggio quel percorso mostrerebbe l'overlay, non l'immagine. Con il
-# bind il lower ha un nome suo: la copia della build.prop qui sotto legge
-# l'originale con certezza, e resta un modo per confrontare immagine e risultato.
+# The bind gives the image contents a second, stable name. Needed because a
+# few lines below the overlay mounts directly on /android/system: passing the
+# same path as lowerdir is a circular reference, and after mounting that path
+# shows the overlay instead of the image. With the bind the lower has its own
+# name: copying build.prop below reads the original reliably, and we keep a
+# way to compare image vs result.
 mount --bind /android/system /system_lower || { echo "WINQ-FERMO: bind di /system fallito" > /dev/kmsg; exec sh; }
 mount -t tmpfs -o mode=0755 tmpfs /so
 mkdir -p /so/extra
 
-# La sonda va davanti al system originale, senza riscriverne l'immagine.
-# E' vincolata alla libreria esatta analizzata: un OTA diverso va rifiutato.
+# Place the probe ahead of the original system without rewriting the image.
+# Pinned to the exact analyzed library: a different OTA must be rejected.
 if [ -f /winq/omx-nonblocking-probe.so ]; then
     OMX_ORIGINAL=$(sha256sum /system_lower/lib64/android.hardware.media.omx@1.0.so)
     OMX_ORIGINAL=${OMX_ORIGINAL%% *}
@@ -422,7 +421,7 @@ if [ -f /winq/omx-nonblocking-probe.so ]; then
     echo "=== Habumi: experimental nonblocking OMX lookup enabled" > /dev/kmsg
 fi
 
-# L'APK ricostruito deve corrispondere proprio al SystemUI analizzato.
+# The rebuilt APK must match the exact analyzed SystemUI.
 if [ -f /winq/SystemUI.null-probe.apk ]; then
     SYSTEMUI_ORIGINAL=$(sha256sum /system_lower/system_ext/priv-app/SystemUI/SystemUI.apk)
     SYSTEMUI_ORIGINAL=${SYSTEMUI_ORIGINAL%% *}
@@ -467,17 +466,17 @@ else
     echo "=== winq: ATTENZIONE bootanimation.zip assente dall'initramfs" > /dev/kmsg
 fi
 
-# asound.conf, ED E' CIO' CHE FA SUONARE L'AUDIO.
+# asound.conf -- THIS IS WHAT MAKES AUDIO PLAY.
 #
-# PERCHE' STA QUI E NON DENTRO L'IMMAGINE. Fino al questo file era
-# stato SCRITTO dentro system.img a mano, e per questo l'immagine non era piu'
-# quella pubblicata da Waydroid. Da qui in poi le immagini si vogliono VERGINI,
-# perche' l'utente se le scarica da monte e noi non le redistribuiamo: quindi
-# tutto cio' che il progetto aggiunge passa da questo overlay.
+# WHY IT LIVES HERE AND NOT IN THE IMAGE. Previously this file was written
+# directly into system.img by hand, which meant the image was no longer the one
+# published by Waydroid. Going forward the images stay STOCK so users download
+# them from upstream and we do not redistribute them: everything the project
+# adds flows through this overlay.
 #
-# Senza questo file l'HAL non trova il dispositivo ALSA e il guest resta muto.
-# Il perche' dei tre nomi coperti, e il tentativo scartato di fissare
-# period_size e buffer_size, stanno nei commenti dentro il file stesso.
+# Without this file the HAL cannot find the ALSA device and the guest stays
+# mute. The reason for the three aliased names, and the discarded attempt to
+# pin period_size and buffer_size, are documented inside the file itself.
 if [ -f /winq/asound.conf ]; then
     mkdir -p /so/extra/etc
     cp /winq/asound.conf /so/extra/etc/asound.conf
@@ -487,18 +486,18 @@ else
     echo "=== winq: ATTENZIONE asound.conf assente: il guest restera' muto" > /dev/kmsg
 fi
 
-# La lingua. imposta_prop sostituisce la riga se c'e' e la aggiunge se manca:
-# nell'immagine attuale ro.product.locale c'e' gia', quindi accodarla non
-# avrebbe alcun effetto (vince la prima assegnazione), ma il caso "manca" va
-# coperto lo stesso perche' un'altra immagine potrebbe non averla.
+# Locale. imposta_prop replaces the line if present and appends if missing:
+# in the current image ro.product.locale already exists, so appending would do
+# nothing (first assignment wins), yet we still cover the "missing" case
+# because another image might omit it.
 cp /system_lower/build.prop /so/extra/build.prop
 imposta_prop /so/extra/build.prop ro.product.locale en-US
 chmod 0644 /so/extra/build.prop
 grep -E '^ro\.product\.locale=' /so/extra/build.prop > /dev/kmsg 2>&1
 
-# Non fatale di proposito: se l'overlay non si monta, Android avvia comunque
-# senza le tre personalizzazioni, e da li' si diagnostica con adb. Fermarsi in
-# una shell dell'initramfs toglierebbe l'unico canale utile.
+# Intentionally non-fatal: if the overlay fails to mount, Android still boots
+# without the three customizations, and we can diagnose via adb. Stopping in an
+# initramfs shell would take away the only useful channel.
 if mount -t overlay overlay -o lowerdir=/so/extra:/system_lower /android/system; then
     echo "=== winq: overlay su /system montato (appunti, animazione, lingua)" > /dev/kmsg
     ls -l /android/system/app/HabumiClipboard /android/system/product/media/bootanimation.zip 2>&1 | while read -r l; do echo "=== winq: system $l" > /dev/kmsg; done
@@ -506,40 +505,41 @@ else
     echo "=== winq: ATTENZIONE overlay su /system fallito, avvio senza personalizzazioni" > /dev/kmsg
 fi
 
-# --- dati --------------------------------------------------------------------
+# --- data -------------------------------------------------------------------
 mount -o rw /dev/vdc /android/data || { echo "WINQ-FERMO: data.img non montabile" > /dev/kmsg; exec sh; }
 mkdir -p /android/data/local/tmp
 chmod 0771 /android/data
 
-# Anche questi li monta la prima fase: /mnt e' un tmpfs con gid 1000, e dentro
-# ci vanno le due directory su cui piu' tardi vengono innestate le partizioni
-# APEX del vendor. Vanno creati nella radice di Android, non nell'initramfs.
+# First-stage init mounts these too: /mnt is a tmpfs with gid 1000 holding the
+# two directories where vendor APEX partitions are later mounted. They must be
+# created under the Android root, not the initramfs.
 mount -t tmpfs -o mode=0755,uid=0,gid=1000 tmpfs /android/mnt
 mkdir -p /android/mnt/vendor /android/mnt/product
 
-# /linkerconfig deve essere un tmpfs scrivibile. E' il tassello che tiene in piedi
-# tutto il resto: init esegue `linkerconfig`, che vi scrive ld.config.txt, cioe' la
-# mappa che dice al linker dove stanno le librerie fornite dagli APEX. Senza quel
-# file il linker non trova nulla di cio' che vive in /apex, e ogni processo che ne
-# dipende muore:
+# /linkerconfig must be a writable tmpfs. This is the linchpin holding the rest
+# up: init runs `linkerconfig`, which writes ld.config.txt there -- the map
+# telling the linker where APEX-provided libraries live. Without that file the
+# linker cannot find anything under /apex, and every process depending on it
+# dies:
 #   linker: failed to find generated linker configuration from
 #           "/linkerconfig/ld.config.txt"
 #   CANNOT LINK EXECUTABLE "/system/bin/app_process64":
 #           library "libnativeloader.so" not found
-# Cadevano cosi' zygote, netd, keystore2, audioserver, statsd e gpuservice, ognuno
-# lamentando una libreria diversa — sei sintomi diversi, una causa sola.
+# That brought down zygote, netd, keystore2, audioserver, statsd, and
+# gpuservice, each complaining about a different library -- six symptoms, one
+# root cause.
 mount -t tmpfs -o mode=0755,uid=0,gid=0 tmpfs /android/linkerconfig
 
-# /metadata e' una partizione a se' su un dispositivo vero, e init ci scrive
-# durante post-fs. Un tmpfs basta per una VM usa e getta.
+# /metadata is a separate partition on real devices, and init writes to it
+# during post-fs. A tmpfs is enough for a throwaway VM.
 mkdir -p /android/metadata
 mount -t tmpfs -o mode=0771,uid=0,gid=1000 tmpfs /android/metadata
 
 echo "=== winq: partizioni pronte, passo a init second_stage" > /dev/kmsg
 
-# I mount di servizio vanno spostati nella nuova radice: switch_root non li
-# porta con se', e la seconda fase di init si aspetta /proc, /sys e /dev
-# gia' montati (nel percorso normale li monta la prima fase).
+# Move the service mounts into the new root: switch_root does not carry them
+# over, and second-stage init expects /proc, /sys, and /dev already mounted
+# (normally mounted by first-stage init).
 mount --move /proc /android/proc
 mount --move /sys  /android/sys
 mount --move /dev  /android/dev

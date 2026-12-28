@@ -2,25 +2,24 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full text
+ * is in the LICENSE file at the root of this repository.
  */
 
-/* variants.c -- quale immagine di Android si avvia, e cosa manca per avviarla.
+/* variants.c -- which Android image boots, and what is missing to boot it.
  *
- * Vedi variants.h per il perche' di questo modulo e per il confine che
- * rispetta. Qui c'e' solo il come.
+ * See variants.h for why this module exists and the boundary it enforces. Only
+ * the how lives here.
  *
- * SOLO LIBRERIA STANDARD, come clipboard-frame.c: e' la ragione per cui questo
- * file si compila e si prova da solo in test-shell.sh (riga delle dipendenze
- * vuota), senza VM e senza emulatore. Il primo #include di windows.h scritto
- * qui dentro spegnerebbe quella prova.
+ * STANDARD LIBRARY ONLY, like clipboard-frame.c: that is why this file
+ * compiles and is tested standalone in test-shell.sh (empty dependency line),
+ * without a VM or emulator. The first #include of windows.h written here
+ * disables that test.
  *
- * NIENTE REGISTRO, per lo stesso motivo di clipboard-frame.c: un errore si
- * comunica col valore di ritorno e con la stringa errore che il chiamante ha
- * fornito, non con una riga scritta da qualche parte -- chiamare il registro
- * da qui tirerebbe dentro un modulo del guscio e romperebbe la purezza che
- * questo file esiste apposta per avere. */
+ * NO LOGGING, for the same reason as clipboard-frame.c: errors are reported
+ * via the return value and the caller-provided error string, not a line
+ * written somewhere -- calling the log from here would pull in a shell module
+ * and break the purity this file exists to preserve. */
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,13 +27,12 @@
 
 #include "variants.h"
 
-/* La tabella dei due percorsi fissi, presa dal task cosi' com'e'.
+/* Table of the two fixed paths, taken from the task as-is.
  *
- * I NOMI SONO ASIMMETRICI DI PROPOSITO -- la vanilla non ha suffisso -- e
- * restano cosi' per non invalidare la documentazione gia' scritta sui
- * percorsi di oggi. La riga di registro all'avvio (task sv-3, che vive fuori
- * da questo modulo puro) dice quale variante e' attiva e da quali file: e'
- * la compensazione per l'asimmetria. */
+ * NAMES ARE INTENTIONALLY ASYMMETRIC -- vanilla has no suffix -- and stay that
+ * way so existing documentation about today's paths remains valid. The startup
+ * log line (task sv-3, outside this pure module) says which variant is active
+ * and from which files: that compensates for the asymmetry. */
 static const struct {
     const char *immagine;
     const char *dati;
@@ -45,10 +43,10 @@ static const struct {
 
 const char *var_testo(VarNome v)
 {
-    /* Qualunque valore che non sia VAR_GAPPS ripiega su "vanilla", incluso un
-     * VarNome fuori tabella: e' lo stesso principio del resto del guscio (per
-     * esempio dpi_scala con un DPI a zero) di non separare un caso quasi
-     * impossibile in un ramo che nessuna prova puo' raggiungere per davvero. */
+    /* Any value other than VAR_GAPPS falls back to "vanilla", including an
+     * out-of-table VarNome: same principle as the rest of the shell (e.g.,
+     * dpi_scala with DPI zero) of not splitting a near-impossible case into a
+     * branch no test can really hit. */
     return v == VAR_GAPPS ? "gapps" : "vanilla";
 }
 
@@ -57,12 +55,12 @@ bool var_da_testo(const char *s, VarNome *fuori)
     if (s == NULL || fuori == NULL) {
         return false;
     }
-    /* Un testo sconosciuto NON tocca *fuori, come ap_trama_estrai non tocca
-     * *lung e *usati sui suoi esiti diversi da 1: chi chiama deve poter
-     * distinguere "non lo so" da "e' vanilla" per decidere lui il ripiego,
-     * che e' la spec (vedi il commento su var_da_testo in variants.h) -- se
-     * questa funzione scrivesse gia' VAR_VANILLA da sola, il chiamante non
-     * saprebbe piu' se il file diceva davvero "vanilla" o se stava ripiegando. */
+    /* Unknown text does NOT touch *fuori, just as ap_trama_estrai leaves *lung
+     * and *usati untouched on outcomes other than 1: the caller must be able
+     * to distinguish "unknown" from "vanilla" to apply the fallback itself, as
+     * specified (see var_da_testo in variants.h) -- if this function already
+     * wrote VAR_VANILLA, the caller would no longer know whether the file
+     * actually said "vanilla" or fell back. */
     if (strcmp(s, "vanilla") == 0) {
         *fuori = VAR_VANILLA;
         return true;
@@ -160,11 +158,10 @@ void var_percorsi(VarNome v, const char **immagine, const char **dati)
     }
 }
 
-/* Copia in dest la prossima parola di *p (delimitata da spazio o tab),
- * avanzando *p oltre di essa. Ritorna false se la parola non ci sta in max
- * caratteri (compreso il terminatore) -- caso che qui vuol dire "riga
- * malformata", non "campo troncato in silenzio" -- oppure se a quel punto
- * della riga non c'e' nessuna parola (fine riga o solo spazi). */
+/* Copies the next word of *p (delimited by space or tab) into dest, advancing
+ * *p past it. Returns false if the word does not fit in max chars (including
+ * terminator) -- which here means "malformed line", not "silently truncated
+ * field" -- or if there is no word at this point (EOL or whitespace only). */
 static bool prossima_parola(const char **p, char *dest, size_t max)
 {
     size_t n = 0;
@@ -186,9 +183,8 @@ static bool prossima_parola(const char **p, char *dest, size_t max)
     return n > 0;
 }
 
-/* True se da qui alla fine della riga non resta altro che spazi: serve a
- * scoprire un quinto campo, che altrimenti verrebbe silenziosamente ignorato
- * invece di far fallire la riga. */
+/* True if only whitespace remains until end of line: detects a fifth field
+ * that would otherwise be silently ignored instead of failing the line. */
 static bool resto_vuoto(const char *p)
 {
     while (*p == ' ' || *p == '\t') {
@@ -197,11 +193,10 @@ static bool resto_vuoto(const char *p)
     return *p == '\0' || *p == '\r' || *p == '\n';
 }
 
-/* Interpreta un campo byte: SOLO cifre decimali, non vuoto, senza segno --
- * "-1" non e' un uint64_t piu' piccolo, e' un errore di formato. Un byte
- * fuori dai limiti di unsigned long long (piu' di quanto qualunque disco di
- * questa macchina potra' mai contenere) e' trattato come non numerico:
- * strtoull satura e non lo direbbe da sola. */
+/* Parses a byte count field: decimal digits ONLY, non-empty, unsigned --
+ * "-1" is not a smaller uint64_t, it is a format error. A count overflowing
+ * unsigned long long (more than any disk on this machine will ever hold) is
+ * treated as non-numeric: strtoull saturates and would not report it alone. */
 static bool leggi_byte(const char *s, uint64_t *n)
 {
     const char *p;
@@ -216,13 +211,12 @@ static bool leggi_byte(const char *s, uint64_t *n)
             return false;
         }
     }
-    /* errno va azzerato qui: strtoull non lo fa in caso di successo, e un
-     * ERANGE lasciato da una chiamata precedente (a questa stessa funzione o
-     * a qualunque altra) farebbe rifiutare un campo byte perfettamente
-     * valido. Ed e' questo controllo, non *resto, a rendere vero il commento
-     * sopra la funzione: su un campo tutto cifre che eccede unsigned long
-     * long, strtoull satura a ULLONG_MAX ma lascia comunque *resto a '\0' --
-     * la differenza si vede solo in errno. */
+    /* Clear errno here: strtoull does not clear it on success, and an ERANGE
+     * left by a previous call (to this or any other function) would reject a
+     * valid byte field. And it is this check, not *resto, that backs the
+     * comment above: on an all-digit field exceeding unsigned long long,
+     * strtoull saturates to ULLONG_MAX while still setting *resto to '\0' --
+     * only errno shows the difference. */
     errno = 0;
     v = strtoull(s, &resto, 10);
     if (*resto != '\0' || errno == ERANGE) {
@@ -245,8 +239,8 @@ bool var_stato_leggi(VarStato *s, const char *percorso,
 
     f = fopen(percorso, "rb");
     if (f == NULL) {
-        /* Assente NON e' un errore: e' lo stato di chi non ha ancora scelto
-         * niente. s e' gia' vuota per il memset qui sopra. */
+        /* Missing is NOT an error: it is the state of someone who has not
+         * chosen anything yet. s is already zeroed by the memset above. */
         return true;
     }
 
@@ -260,11 +254,10 @@ bool var_stato_leggi(VarStato *s, const char *percorso,
 
         n++;
 
-        /* Riga piu' lunga del buffer: non si analizza una coda come se fosse
-         * una riga a se', o il numero di riga si sfaserebbe per tutto il
-         * resto del file. Si guarda il byte successivo e non feof(), che
-         * dopo una fgets che ha riempito il buffer esatto non e' ancora
-         * acceso. */
+        /* Line longer than the buffer: do not parse a tail as a separate line,
+         * or line numbers shift for the rest of the file. Peek the next byte
+         * rather than checking feof(), which is not yet set after an fgets
+         * that filled the buffer exactly. */
         if (strchr(linea, '\n') == NULL) {
             int prossimo = fgetc(f);
 
@@ -298,10 +291,10 @@ bool var_stato_leggi(VarStato *s, const char *percorso,
             goto male;
         }
 
-        /* "vendor" non e' una VarNome: e' unico, serve a entrambe le
-         * varianti e non ha un /data (vedi VarStato.vendor in variants.h),
-         * quindi la sua riga si riconosce PRIMA di chiedere a var_da_testo,
-         * che altrimenti la rifiuterebbe come "variante sconosciuta". */
+        /* "vendor" is not a VarNome: it is unique, shared by both variants, and
+         * has no /data (see VarStato.vendor in variants.h), so recognize its
+         * line BEFORE asking var_da_testo, which would reject it as "unknown
+         * variant". */
         e_vendor = strcmp(variante_s, "vendor") == 0;
         if (!e_vendor && !var_da_testo(variante_s, &v)) {
             snprintf(errore, errore_n, "Unknown variant: %s", variante_s);
@@ -318,9 +311,9 @@ bool var_stato_leggi(VarStato *s, const char *percorso,
             goto male;
         }
 
-        /* file_s e' bloccato da prossima_parola a VAR_NOME_MAX - 1 caratteri e
-         * sha_s a VAR_SHA256_CIFRE esatti (appena controllato sopra): le due
-         * strcpy che seguono non possono traboccare i campi di VarVoce. */
+        /* file_s is bounded by prossima_parola to VAR_NOME_MAX - 1 chars and
+         * sha_s to exactly VAR_SHA256_CIFRE (just checked above): the two
+         * strcpy calls below cannot overflow VarVoce's fields. */
         voce = e_vendor ? &s->vendor : &s->voci[v];
         strcpy(voce->file, file_s);
         strcpy(voce->sha256, sha_s);
@@ -346,10 +339,10 @@ bool var_stato_scrivi(const VarStato *s, const char *percorso,
 
     errore[0] = '\0';
 
-    /* "wb" e non "w": su Windows "w" tradurrebbe ogni \n in \r\n, e il file
-     * che ne uscirebbe non sarebbe piu' quello che var_stato_leggi si aspetta
-     * di leggere byte per byte -- lo stesso motivo per cui log.c e le
-     * trame degli appunti se ne guardano. */
+    /* "wb" and not "w": on Windows "w" would translate every \n to \r\n, and
+     * the resulting file would no longer match what var_stato_leggi expects to
+     * read byte for byte -- the same reason log.c and clipboard frames avoid
+     * it. */
     f = fopen(percorso, "wb");
     if (f == NULL) {
         snprintf(errore, errore_n, "Cannot write %s", percorso);
@@ -360,8 +353,8 @@ bool var_stato_scrivi(const VarStato *s, const char *percorso,
         const VarVoce *voce = &s->voci[i];
 
         if (voce->file[0] == '\0') {
-            /* Mai scelta: niente riga per questa variante, non una riga di
-             * campi vuoti che var_stato_leggi dovrebbe poi interpretare. */
+            /* Never chosen: no line for this variant, not a blank-fields line
+             * var_stato_leggi would then have to parse. */
             continue;
         }
         if (fprintf(f, "%s %s %s %llu\n", var_testo((VarNome)i), voce->file,
@@ -372,8 +365,8 @@ bool var_stato_scrivi(const VarStato *s, const char *percorso,
         }
     }
 
-    /* Il vendor, con la stessa parola chiave "vendor" letta sopra: stessa
-     * regola delle due varianti, niente riga se non e' mai stato scaricato. */
+    /* Vendor, using the same "vendor" keyword read above: same rule as the two
+     * variants, no line if never downloaded. */
     if (s->vendor.file[0] != '\0') {
         if (fprintf(f, "vendor %s %s %llu\n", s->vendor.file, s->vendor.sha256,
                     (unsigned long long)s->vendor.byte) < 0) {
@@ -390,9 +383,9 @@ bool var_stato_scrivi(const VarStato *s, const char *percorso,
     return true;
 }
 
-/* Porta una cifra esadecimale in minuscolo. Le cifre decimali e ogni altro
- * carattere passano invariati: qui contano solo le lettere A-F, che sono
- * l'unico punto in cui un'impronta sha256 puo' differire per maiuscole. */
+/* Lowercases a hex digit. Decimal digits and all other characters pass
+ * through unchanged: only A-F matter here, the only place a sha256 hash can
+ * differ in case. */
 static char sha256_minuscola(char c)
 {
     if (c >= 'A' && c <= 'F') {
@@ -401,20 +394,17 @@ static char sha256_minuscola(char c)
     return c;
 }
 
-/* Confronta due impronte sha256 senza distinguere maiuscole da minuscole.
+/* Compares two sha256 hashes case-insensitively.
  *
- * Il manifesto di Waydroid scrive l'impronta in minuscolo, ma certutil --
- * lo strumento con cui su Windows si calcola un'impronta a mano -- la
- * stampa di serie in MAIUSCOLO. Un variants.txt scritto o corretto a mano
- * copiando l'uscita di certutil avrebbe quindi cifre maiuscole, e un
- * confronto sensibile al caso farebbe risultare VAR_IMPRONTA_SBAGLIATA su
- * un'immagine che invece e' quella giusta -- esito che qui vuol dire "non
- * si avvia".
+ * Waydroid's manifest writes hashes in lowercase, but certutil -- the Windows
+ * tool used to compute a hash by hand -- prints them in UPPERCASE by default.
+ * A variants.txt written or edited manually from certutil output would have
+ * uppercase digits, and a case-sensitive check would report
+ * VAR_IMPRONTA_SBAGLIATA on the right image -- which here means "won't boot".
  *
- * NON si usa stricmp/strcasecmp: non sono C11 standard, e usarle romperebbe
- * la purezza di questo modulo (vedi il commento in testa al file). Le
- * uniche lettere che possono comparire in un'impronta sha256 sono A-F/a-f,
- * quindi basta normalizzare quelle. */
+ * Do NOT use stricmp/strcasecmp: they are not standard C11 and would break
+ * this module's purity (see the file header comment). The only letters in a
+ * sha256 hash are A-F/a-f, so normalizing those suffices. */
 static bool sha256_uguale(const char *a, const char *b)
 {
     size_t i;
@@ -433,17 +423,16 @@ VarMancante var_cosa_manca(const VarStato *s, VarNome v,
 {
     const VarVoce *voce = &s->voci[v];
 
-    /* Mai scaricata, oppure il file non c'e' piu': non importa cosa dice lo
-     * stato, incluso il caso della voce mai scelta (voce->file[0] == 0), per
-     * cui non esiste comunque un'impronta attesa con cui confrontare. */
+    /* Never downloaded, or file is gone: regardless of state, including an
+     * unchosen entry (voce->file[0] == 0), for which no expected hash exists
+     * anyway. */
     if (!immagine_c_e) {
         return VAR_MANCA_IMMAGINE;
     }
-    /* Il file c'e' ma non e' quello atteso: NON si avvia "provando lo
-     * stesso". Con una voce mai scelta, voce->sha256 e' la stringa vuota, e
-     * un file vero non ha mai quell'impronta: si finisce comunque qui, che e'
-     * il comportamento prudente -- un file spuntato senza passare da questo
-     * stato non e' un file di cui fidarsi. */
+    /* File exists but is not the expected one: DO NOT boot "and try anyway".
+     * For an unchosen entry voce->sha256 is empty, and a real file never has
+     * that hash: we still land here, which is the prudent behavior -- a file
+     * appearing without going through this state is not one to trust. */
     if (sha_del_file == NULL || !sha256_uguale(sha_del_file, voce->sha256)) {
         return VAR_IMPRONTA_SBAGLIATA;
     }
@@ -453,12 +442,11 @@ VarMancante var_cosa_manca(const VarStato *s, VarNome v,
     return VAR_PRONTA;
 }
 
-/* Cerca la stringa C ordinaria `ago` (un letterale, quindi terminato da NUL)
- * dentro [inizio, fine), senza mai leggere da fine in poi. strstr non si
- * puo' usare qui: si aspetta un ARGOMENTO terminato da NUL, e il manifesto
- * non lo e' -- e' per questo che var_manifesto_piu_recente riceve n invece
- * di fidarsi di un terminatore che il testo arrivato dalla rete potrebbe non
- * avere, o potrebbe avere nel posto sbagliato. */
+/* Searches for the ordinary C string `ago` (a literal, hence NUL-terminated)
+ * inside [inizio, fine), never reading at or past fine. strstr cannot be used
+ * here: it expects a NUL-terminated haystack, and the manifest is not -- that
+ * is why var_manifesto_piu_recente takes n instead of trusting a terminator
+ * that network input may lack or place wrongly. */
 static const char *manifesto_trova(const char *inizio, const char *fine,
                                    const char *ago)
 {
@@ -476,27 +464,25 @@ static const char *manifesto_trova(const char *inizio, const char *fine,
     return NULL;
 }
 
-/* Avanza p oltre lo spazio bianco -- spazio, tab, CR, LF -- che il JSON
- * ammette fra i due punti di un campo e il suo valore, senza mai leggere da
- * fine in poi.
+/* Advances p past whitespace -- space, tab, CR, LF -- allowed by JSON between
+ * a field's colon and its value, never reading at or past fine.
  *
- * IL MANIFESTO VERO scrive "datetime": 1775188491 con uno spazio dopo i due
- * punti, non "datetime":1775188491 senza spazio come si era assunto scrivendo
- * questo file la prima volta: manifesto_numero e manifesto_stringa si
- * fermavano proprio su quello spazio -- un carattere che non e' ne' una cifra
- * ne' la virgoletta di apertura attesa -- e il manifesto vero veniva sempre
- * rifiutato con "voce senza datetime, o datetime non numerico".
+ * THE REAL MANIFEST writes "datetime": 1775188491 with a space after the
+ * colon, not "datetime":1775188491 without a space as originally assumed when
+ * this file was first written: manifesto_numero and manifesto_stringa stopped
+ * right on that space -- neither a digit nor the expected opening quote -- and
+ * the real manifest was always rejected with "entry has no datetime, or
+ * datetime is not numeric".
  *
- * COME E' SFUGGITO ALLE 83 PROVE GIA' VERDI: il JSON di prova era scritto a
- * mano in forma compatta, senza nessuno spazio dopo i due punti -- una prova
- * costruita sul formato immaginato, non su quello che il server di Waydroid
- * manda davvero. Vedi prova_manifesto_spaziatura_vera in test-variants.c, che
- * usa un estratto autentico del manifesto e sarebbe fallita su questo difetto
- * prima della correzione.
+ * HOW IT SLIPPED PAST 83 GREEN TESTS: the test JSON was handwritten in compact
+ * form with no space after colons -- a test built on the imagined format, not
+ * what Waydroid's server actually sends. See prova_manifesto_spaziatura_vera in
+ * test-variants.c, which uses an authentic manifest excerpt and would have
+ * failed on this bug before the fix.
  *
- * Non e' un lettore JSON generale (vedi il commento sopra
- * var_manifesto_piu_recente): tollera lo spazio bianco solo nel punto preciso
- * in cui questo modulo guarda, fra la chiave e il valore. */
+ * Not a general JSON parser (see the comment above var_manifesto_piu_recente):
+ * tolerates whitespace only at the exact point this module checks, between
+ * key and value. */
 static const char *manifesto_salta_spazi(const char *p, const char *fine)
 {
     while (p < fine && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) {
@@ -505,19 +491,18 @@ static const char *manifesto_salta_spazi(const char *p, const char *fine)
     return p;
 }
 
-/* Estrae il valore di un campo stringa "nome":"valore", dove `campo` e' la
- * chiave coi due punti compresi ma SENZA la virgoletta di apertura (per
- * esempio "\"filename\":"): quella virgoletta puo' avere spazio bianco
- * davanti nel testo vero (vedi manifesto_salta_spazi), quindi non fa parte
- * del letterale cercato -- la si cerca a runtime dopo aver saltato lo
- * spazio. Il valore finisce alla prima virgoletta successiva.
+/* Extracts the value of a string field "name":"value", where `campo` is the
+ * key including colon but WITHOUT the opening quote (e.g., "\"filename\":"):
+ * real text may have whitespace before that quote (see manifesto_salta_spazi),
+ * so it is not part of the searched literal -- look for it at runtime after
+ * skipping whitespace. The value ends at the next quote.
  *
- * Fallisce, senza mai guardare oltre `fine`, in quattro casi: il campo non
- * c'e' dentro [inizio, fine); dopo il campo (e lo spazio bianco che puo'
- * seguirlo) non c'e' una virgoletta di apertura; la stringa non si chiude
- * prima di `fine` (voce troncata); il valore non ci sta in max byte,
- * compreso il terminatore -- e in quest'ultimo caso NON si tronca, si
- * rifiuta, perche' un filename troncato produrrebbe un URL che non esiste. */
+ * Fails without ever reading past `fine` in four cases: the field is absent
+ * in [inizio, fine); no opening quote follows the field (and optional
+ * whitespace); the string does not close before `fine` (truncated entry); the
+ * value does not fit in max bytes including terminator -- in which case we
+ * refuse rather than truncate, because a truncated filename yields a
+ * nonexistent URL. */
 static bool manifesto_stringa(const char *inizio, const char *fine,
                               const char *campo, char *dest, size_t max)
 {
@@ -550,32 +535,28 @@ static bool manifesto_stringa(const char *inizio, const char *fine,
     return true;
 }
 
-/* Estrae il valore di un campo numerico "nome":123, dove `campo` e' la
- * chiave con i due punti compresi (per esempio "\"size\":"). Fra i due punti
- * e la prima cifra puo' esserci lo spazio bianco che il manifesto vero
- * scrive -- vedi il commento sopra manifesto_salta_spazi -- e lo si salta
- * prima di cercare le cifre. Il valore e' poi la sequenza di cifre decimali
- * che segue, niente segno, letta con leggi_byte esattamente come i byte di
- * variants.txt: stesso rifiuto di campo vuoto e di overflow. Un valore non
- * numerico (lettere, un segno meno) da' zero cifre e fallisce qui, prima
- * ancora di chiamare leggi_byte.
+/* Extracts the value of a numeric field "name":123, where `campo` is the key
+ * including colon (e.g., "\"size\":"). Whitespace sent by the real manifest
+ * may sit between colon and first digit -- see manifesto_salta_spazi -- and is
+ * skipped before reading digits. The value is the following run of unsigned
+ * decimal digits, parsed with leggi_byte just like variants.txt byte counts:
+ * same empty and overflow rejections. Non-numeric values (letters, minus sign)
+ * yield zero digits and fail here before calling leggi_byte.
  *
- * DOPO le cifre si controlla anche cosa segue, perche' fermarsi alla prima
- * non-cifra non basta: "1e10" darebbe le cifre "1" e "123.5" darebbe "123",
- * ed entrambe verrebbero lette come numeri validi (1 e 123) invece di essere
- * rifiutate -- esattamente il contrario della regola di questo modulo, che
- * rifiuta invece di fraintendere. Un size letto per difetto in questo modo
- * entra nel calcolo dello spazio libero necessario e fa partire uno
- * scaricamento che poi non ci sta. In JSON valido dopo un numero puo' venire
- * solo spazio, la virgola di un altro campo, o la graffa che chiude
- * l'oggetto: qualunque altra cosa (una lettera, un punto, un altro segno) e'
- * un errore di formato, non un numero da troncare al pezzo buono. */
+ * Also check what FOLLOWS the digits, because stopping at the first non-digit
+ * is not enough: "1e10" would yield "1" and "123.5" would yield "123", both
+ * accepted as valid numbers (1 and 123) instead of rejected -- the exact
+ * opposite of this module's rule of refusing rather than misreading. An
+ * under-read size feeds the free-space check and starts a download that does
+ * not fit. In valid JSON only whitespace, a comma, or the closing brace may
+ * follow a number: anything else (letter, dot, sign) is a format error, not a
+ * number to truncate to its good prefix. */
 static bool manifesto_numero(const char *inizio, const char *fine,
                              const char *campo, uint64_t *fuori)
 {
     const char *p = manifesto_trova(inizio, fine, campo);
     const char *q;
-    char buf[32]; /* un uint64_t ha al massimo 20 cifre, piu' il terminatore */
+    char buf[32]; /* a uint64_t has at most 20 digits, plus terminator */
     size_t len;
 
     if (p == NULL) {
@@ -591,13 +572,12 @@ static bool manifesto_numero(const char *inizio, const char *fine,
     if (len == 0 || len >= sizeof(buf)) {
         return false;
     }
-    /* Se q e' arrivato esattamente a fine, il carattere dopo le cifre e'
-     * quello che il chiamante ha usato per delimitare questo intervallo --
-     * in ogni caso di questo file, la graffa che chiude l'oggetto -- ed e'
-     * uno dei separatori ammessi: si accetta senza leggere *fine, perche' le
-     * funzioni di questo file non guardano mai a fine o oltre. Solo quando
-     * resta un carattere DENTRO l'intervallo (q < fine) va controllato
-     * davvero: e' li' che si scoprono "e" di "1e10" o "." di "123.5". */
+    /* If q stopped right at fine, the character after the digits is the
+     * delimiter the caller used for this slice -- in every case in this file,
+     * the object's closing brace -- which is one of the allowed separators:
+     * accept without reading *fine, because functions here never read at or
+     * past fine. Only when a char remains INSIDE the slice (q < fine) do we
+     * inspect it: that catches "e" in "1e10" or "." in "123.5". */
     if (q < fine) {
         char dopo = *q;
 
@@ -635,28 +615,25 @@ bool var_manifesto_piu_recente(const char *json, size_t n, VarVoce *fuori,
     }
     fine = json + n;
 
-    /* Si scorre cercando "datetime": -- e' L'ANCORA con cui questo ciclo
-     * trova ogni voce, non solo "il primo campo" della forma vera del
-     * manifesto. Una voce SENZA quella chiave non ha nulla da cui essere
-     * trovata: il ciclo non la vede affatto, quindi la salta IN SILENZIO,
-     * senza far fallire il manifesto -- diversamente da un campo mancante
-     * dentro una voce che invece e' stata trovata. Per ogni "datetime"
-     * trovato si cerca poi la graffa di chiusura DENTRO IL BUFFER: se non
-     * c'e', la voce e' troncata e tutto il manifesto si rifiuta li', senza
-     * guardare oltre fine. Un altro campo mancante o fuori misura in una
-     * voce trovata (filename, id, size) fa invece fallire lo stesso tutto
-     * il manifesto, non solo quella voce: e' lo stesso principio di
-     * var_stato_leggi su una riga malformata, per lo stesso motivo -- un
-     * risultato letto a meta' e' peggio di nessun risultato. */
+    /* Scan for "datetime": -- it is THE ANCHOR this loop uses to find each
+     * entry, not just "the first field" of the real manifest shape. An entry
+     * WITHOUT that key has nothing to be found by: the loop does not see it at
+     * all and SKIPS IT SILENTLY without failing the manifest -- unlike a
+     * missing field inside an entry that was found. For each "datetime" found,
+     * look for the closing brace INSIDE THE BUFFER: if missing, the entry is
+     * truncated and the entire manifest is rejected right there without reading
+     * past fine. Another missing or out-of-range field in a found entry
+     * (filename, id, size) likewise fails the whole manifest, not just that
+     * entry: same principle as var_stato_leggi on a malformed line, for the
+     * same reason -- a half-read result is worse than no result. */
     p = json;
     while ((p = manifesto_trova(p, fine, "\"datetime\":")) != NULL) {
         const char *oggetto_fine;
         char nome_file[VAR_NOME_MAX];
-        char id[VAR_SHA256_CIFRE + 2]; /* +2: un id di 65 cifre deve stare
-                                         * per intero nel buffer, cosi' il
-                                         * controllo di lunghezza qui sotto
-                                         * lo scopre invece di confonderlo
-                                         * con "non ci sta". */
+        char id[VAR_SHA256_CIFRE + 2]; /* +2: a 65-digit id must fit fully in
+                                         * the buffer so the length check below
+                                         * catches it instead of confusing it
+                                         * with "does not fit". */
         char url[VAR_URL_MAX];
         uint64_t datetime, byte;
 
@@ -694,11 +671,10 @@ bool var_manifesto_piu_recente(const char *json, size_t n, VarVoce *fuori,
             snprintf(errore, errore_n, "Entry has no size, or size is not numeric");
             return false;
         }
-        /* "url": il campo che var_manifesto_piu_recente non leggeva prima di
-         * questa correzione -- vedi VarVoce.url per il perche' leggerlo,
-         * invece di ricostruirlo, e' quello che serve. Stessa regola del
-         * filename: non ci sta nel buffer, la voce si rifiuta invece di
-         * troncare. */
+        /* "url": the field var_manifesto_piu_recente did not read before this
+         * fix -- see VarVoce.url for why reading it instead of reconstructing
+         * it is needed. Same rule as filename: if it does not fit in the
+         * buffer, reject the entry instead of truncating. */
         if (!manifesto_stringa(p, oggetto_fine, "\"url\":", url,
                                sizeof(url))) {
             snprintf(errore, errore_n,
@@ -739,14 +715,13 @@ uint64_t var_spazio_necessario(VarMancante m, uint64_t archivio_byte,
         return dati_byte;
     case VAR_MANCA_IMMAGINE:
     case VAR_IMPRONTA_SBAGLIATA:
-        /* Un'impronta sbagliata si ripara come un'immagine mancante: si
-         * riscarica l'archivio e si estrae. Si conta anche dati_byte pure se
-         * il /data esistesse gia' -- sovrastimare qui e' l'unico errore che
-         * non fa fermare un'installazione a meta' per mancanza di spazio non
-         * previsto, e la decisione opposta (contare solo archivio+estratto)
-         * richiederebbe sapere se il /data c'e' gia', informazione che questa
-         * funzione PURA non riceve: var_cosa_manca l'ha gia' consumata per
-         * arrivare all'esito, e non la restituisce. */
+        /* A wrong hash is repaired like a missing image: re-download the
+         * archive and extract. dati_byte is counted even if /data already
+         * exists -- overestimating here is the only error that avoids stalling
+         * an install mid-way for unexpected lack of space, and the opposite
+         * (counting only archive+extracted) would need to know if /data
+         * exists, info this PURE function does not receive: var_cosa_manca
+         * already consumed it to reach its outcome and does not return it. */
         return archivio_byte + estratto_byte + dati_byte;
     default:
         return 0;

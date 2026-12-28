@@ -2,21 +2,22 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
-/* test-vm.c -- prove dell'assemblaggio degli argomenti, senza avviare QEMU.
+/* test-vm.c -- tests for argument assembly, without launching QEMU.
  *
- * Perche' vale la pena provarlo: lo script che questo guscio sostituisce ha
- * avuto un difetto proprio qui. Passando gli argomenti come ARRAY, Start-Process
- * li uniate con spazi senza citare quelli che ne contengono, e QEMU riceveva
- * "printk.devkmsg=on" come nome di file. Citando a mano, le virgolette
- * finivano nel valore e il kernel leggeva
+ * Why it is worth testing: the script this shell replaces had a bug right
+ * here. Passing arguments as an ARRAY, Start-Process joined them with spaces
+ * without quoting those containing spaces, so QEMU received
+ * "printk.devkmsg=on" as a filename. Quoting by hand, the quotes ended up
+ * inside the value and the kernel read
  *     Kernel command line: "console=ttyAMA0 audit=0"
- * cioe' non configurava la seriale e ignorava tutti gli androidboot.*: il guest
- * sembrava inchiodarsi e la finestra restava su "Display output is not active".
- * Una prova che guarda la stringa costa un secondo e chiude quella categoria. */
+ * i.e. it did not configure the serial console and ignored all androidboot.*:
+ * the guest appeared to hang and the window stayed on "Display output is not
+ * active". A test checking the string costs one second and closes that class
+ * of bug. */
 #include <stdio.h>
 #include <string.h>
 #include "vm.c"
@@ -52,9 +53,9 @@ static void ci_sono_i_pezzi_indispensabili(void)
     CHECK(strstr(buf, "virtio-multitouch-pci") != NULL);
 }
 
-/* La rotella ha bisogno di un mouse, e di un mouse messo in un modo preciso.
- * Queste prove proteggono un meccanismo che, se rotto, fallisce in silenzio da
- * un lato (niente scorrimento) e in modo grosso dall'altro (niente tocco). */
+/* The wheel needs a mouse, and a mouse wired in a specific way. These tests
+ * guard a mechanism that, if broken, fails silently on one side (no scrolling)
+ * and loudly on the other (no touch). */
 static void il_mouse_c_e_e_non_e_legato_alla_console(void)
 {
     Config c;
@@ -62,18 +63,18 @@ static void il_mouse_c_e_e_non_e_legato_alla_console(void)
 
     config_default(&c);
     CHECK(vm_argomenti(&c, buf, sizeof(buf)) > 0);
-    /* Il mouse serve perche' e' l'unico dispositivo che dichiara REL_WHEEL. */
+    /* The mouse is required because it is the only device declaring REL_WHEEL. */
     CHECK(strstr(buf, "-device virtio-mouse-pci ") != NULL);
-    /* Il legame degli altri due alla console e' cio' che impedisce al mouse di
-     * rubare il tocco: senza, il primo gestore che rivendica i BTN si prende
-     * anche INPUT_BUTTON_TOUCH. */
+    /* Binding the other two to the console is what keeps the mouse from
+     * stealing touch: without it, the first handler claiming BTN also grabs
+     * INPUT_BUTTON_TOUCH. */
     CHECK(strstr(buf, "id=gpu0") != NULL);
     CHECK(strstr(buf, "virtio-keyboard-pci,display=gpu0") != NULL);
     CHECK(strstr(buf, "virtio-multitouch-pci,display=gpu0") != NULL);
-    /* Il mouse NON deve avere display=: se qualcuno glielo aggiungesse "per
-     * coerenza", la rotella tornerebbe al multitouch e non scorrerebbe piu',
-     * senza un errore da nessuna parte. Questa prova esiste per fermare quella
-     * modifica, ed e' il motivo per cui la si scrive al negativo. */
+    /* The mouse must NOT have display=: if someone added it "for consistency",
+     * the wheel would route back to multitouch and stop scrolling, with no
+     * error anywhere. This test exists to block that change, which is why it
+     * is written as a negative assertion. */
     CHECK(strstr(buf, "virtio-mouse-pci,display") == NULL);
 }
 
@@ -91,8 +92,8 @@ static void la_riga_del_kernel_e_citata_una_volta_sola(void)
     if (!p) {
         return;
     }
-    /* Deve esserci "console=ttyAMA0 ..." fra virgolette, e le virgolette non
-     * devono comparire DENTRO il valore. */
+    /* There must be "console=ttyAMA0 ..." in quotes, and quotes must not
+     * appear INSIDE the value. */
     CHECK(strstr(p, "\"console=ttyAMA0") != NULL);
     CHECK(strstr(p, "\\\"") == NULL);
     for (; *p && *p != '\n'; p++) {
@@ -132,24 +133,24 @@ static void l_audio_compare_solo_se_acceso(void)
     Config c;
     char buf[4096];
 
-    /* il default e' ACCESO, quindi i due pezzi ci sono senza che
-     * nessuno tocchi la configurazione. */
+    /* Default is ON, so both pieces are present without anyone touching
+     * config. */
     config_default(&c);
     vm_argomenti(&c, buf, sizeof(buf));
-    /* out.fixed-settings=off e' MISURATO, non cosmetico: senza, QEMU apre
-     * l'uscita a 44100 e ricampiona i 48000 del guest a ogni frame. Con il tono
-     * di prova i campioni a zero -- cioe' i buchi che si sentono come suono
-     * scattoso -- passano dal 37% al 14%, e il picco medio da 0,0249 a 0,0360. */
+    /* out.fixed-settings=off is MEASURED, not cosmetic: without it, QEMU opens
+     * output at 44100 and resamples the guest's 48000 every frame. With the
+     * test tone, zero samples -- i.e. dropouts heard as choppy audio -- drop
+     * from 37% to 14%, and the average peak rises from 0.0249 to 0.0360. */
     CHECK(strstr(buf, "-audiodev dsound,id=a0,out.fixed-settings=off") != NULL);
-    /* Il buffer host va tenuto PICCOLO e il timer veloce, perche' il guest
-     * apre il PCM con 21 ms di buffer: con queste due i buchi passano dal 14%
-     * a ZERO. Un buffer grande fa il contrario (misurato: 63%). */
+    /* The host buffer must stay SMALL and the timer fast, because the guest
+     * opens PCM with a 21 ms buffer: with these two, dropouts drop from 14% to
+     * ZERO. A large buffer does the opposite (measured: 63%). */
     CHECK(strstr(buf, "out.buffer-length=30000") != NULL);
     CHECK(strstr(buf, "timer-period=2500") != NULL);
     CHECK(strstr(buf, "virtio-sound-pci,audiodev=a0") != NULL);
 
-    /* E spegnendolo devono sparire ENTRAMBI: un audiodev senza il device, o il
-     * device senza l'audiodev, e' una riga di comando che QEMU rifiuta. */
+    /* And turning it off must remove BOTH: an audiodev without the device, or
+     * the device without the audiodev, is a command line QEMU rejects. */
     c.audio = false;
     vm_argomenti(&c, buf, sizeof(buf));
     CHECK(strstr(buf, "audiodev") == NULL);
@@ -165,14 +166,13 @@ static void un_buffer_troppo_piccolo_ritorna_zero(void)
     CHECK(vm_argomenti(&c, buf, sizeof(buf)) == 0);
 }
 
-/* Questo difetto e' stato trovato ESEGUENDO il guscio, non leggendo vm.c: il
- * guscio si fermava con "manca guest/images/initramfs.img" mentre il file
- * vive davvero in guest/images/android/. Nessuna delle prove sopra se ne
- * accorgeva, perche' guardano i pezzi della stringa (flag, numeri, virgolette)
- * e non i percorsi per intero. Il kernel resta in guest/images/ perche' viene
- * da una catena di costruzione diversa (build-guest-kernel.sh) da quella delle
- * immagini del guest (build-all.ps1, che le scrive sotto android/): la prova
- * qui sotto blocca un futuro appiattimento delle due cartelle in una sola. */
+/* This bug was found by RUNNING the shell, not reading vm.c: the shell stopped
+ * with "manca guest/images/initramfs.img" while the file actually lives under
+ * guest/images/android/. None of the tests above caught it, because they check
+ * pieces of the string (flags, numbers, quotes) rather than full paths. The
+ * kernel stays in guest/images/ because it comes from a different build chain
+ * (build-guest-kernel.sh) than the guest images (build-all.ps1, which writes
+ * them under android/): the test below blocks flattening both folders into one. */
 static void i_percorsi_delle_immagini_sono_sotto_android(void)
 {
     Config c;
@@ -185,14 +185,13 @@ static void i_percorsi_delle_immagini_sono_sotto_android(void)
     CHECK(strstr(buf, "guest/images/android/system.img") != NULL);
     CHECK(strstr(buf, "guest/images/android/vendor.img") != NULL);
     CHECK(strstr(buf, "guest/images/android/data.img") != NULL);
-    /* La forma appiattita e' il difetto: se ricompare, questa deve fallire. */
+    /* The flattened form is the bug: if it comes back, this must fail. */
     CHECK(strstr(buf, "guest/images/system.img") == NULL);
 }
 
-/* La variante sceglie quale coppia di immagini finisce nella riga di comando:
- * vedi var_percorsi in variants.h. vendor.img resta fisso per entrambe le
- * varianti -- tutte le personalizzazioni del progetto viaggiano
- * nell'initramfs, non nelle due immagini di sistema. */
+/* The variant picks which pair of images lands on the command line: see
+ * var_percorsi in variants.h. vendor.img stays fixed for both variants -- all
+ * project customizations travel in initramfs, not in the two system images. */
 static void la_variante_sceglie_le_immagini(void)
 {
     Config c;
@@ -217,20 +216,19 @@ static void la_variante_sceglie_le_immagini(void)
     CHECK(strstr(buf, "data.img") == NULL);
 }
 
-/* Importante 1 della revisione: nessuna prova legava l'elenco
- * vm_necessari (cio' che vm_verifica_file controlla) alla stringa prodotta da
- * vm_argomenti (cio' che QEMU riceve davvero). Se i due elenchi tornano a
- * divergere -- esattamente il difetto appena corretto, con le immagini
- * spostate sotto android/ -- questa prova deve fallire da sola, senza
- * dipendere da quali file esistano sulla macchina: verifica l'INVARIANTE che
- * ogni percorso di vm_necessari che comincia con "guest/" compaia dentro la
- * stringa che vm_argomenti scrive.
+/* Review Important 1: no test tied the vm_necessari list (what vm_verifica_file
+ * checks) to the string produced by vm_argomenti (what QEMU actually
+ * receives). If the two lists drift apart again -- exactly the bug just fixed,
+ * with images moved under android/ -- this test must fail on its own without
+ * depending on which files exist on the machine: it checks the INVARIANT that
+ * every path in vm_necessari starting with "guest/" appears inside the string
+ * vm_argomenti writes.
  *
- * Si saltano di proposito i percorsi che non cominciano con "guest/":
- * runtime/bin/habumi-qemu.exe e' l'eseguibile stesso, mai un argomento passato
- * a se stesso, e adb.exe non c'entra con la riga di comando di QEMU (lo apre
- * un processo separato). Non e' una svista: sono gli unici due elementi di
- * vm_necessari che non hanno nulla da cercare in buf. */
+ * Paths not starting with "guest/" are skipped on purpose:
+ * runtime/bin/habumi-qemu.exe is the executable itself, never an argument
+ * passed to itself, and adb.exe has nothing to do with QEMU's command line
+ * (opened by a separate process). Not an oversight: those are the only two
+ * entries in vm_necessari with no business in buf. */
 static void invariante_necessari_in_argomenti(VarNome variante)
 {
     Config c;
@@ -250,29 +248,27 @@ static void invariante_necessari_in_argomenti(VarNome variante)
     }
 }
 
-/* Importante 1 della revisione FINALE (dopo l'introduzione della variante):
- * la prova sopra chiamava SEMPRE config_default(), cioe' sempre vanilla, e
- * quindi non poteva accorgersi che vm_necessari era rimasto cablato sulla
- * vanilla mentre vm_argomenti sceglieva le immagini giuste per la variante
- * attiva -- proprio il difetto che questa revisione ha trovato. Una prova che
- * non distingue i due casi non prova niente: si esercita quindi l'invariante
- * su ENTRAMBE le varianti, non solo sul default. */
+/* FINAL review Important 1 (after introducing variants): the test above ALWAYS
+ * called config_default(), i.e. always vanilla, so it could not catch
+ * vm_necessari staying hardcoded to vanilla while vm_argomenti picked the
+ * right images for the active variant -- the exact bug this review found. A
+ * test that does not distinguish the two cases proves nothing: therefore
+ * exercise the invariant on BOTH variants, not just the default. */
 static void ogni_percorso_guest_di_vm_necessari_e_negli_argomenti(void)
 {
     invariante_necessari_in_argomenti(VAR_VANILLA);
     invariante_necessari_in_argomenti(VAR_GAPPS);
 }
 
-/* Importante 1 della revisione finale, secondo controllo: la prova sopra
- * verifica solo che i file FISSI (kernel, initramfs, vendor.img) siano
- * negli argomenti, per entrambe le varianti -- ma quei tre non cambiano mai,
- * quindi da soli non discriminano il difetto delle due immagini scambiate.
- * Questa prova guarda invece proprio le DUE immagini che dipendono dalla
- * variante: con gapps attiva, l'elenco dei file necessari deve contenere
- * system-gapps.img e data-gapps.img, e NON deve contenere system.img ne'
- * data.img -- se vm_file_necessario tornasse a ignorare la variante e
- * restituire sempre la coppia vanilla, questa prova lo scopre anche senza
- * guardare vm_argomenti. */
+/* Final review Important 1, second check: the test above only checks that the
+ * FIXED files (kernel, initramfs, vendor.img) are in the arguments for both
+ * variants -- yet those three never change, so alone they do not catch the bug
+ * of the two swapped images. This test checks the exact TWO images that depend
+ * on the variant: with gapps active, the required-file list must contain
+ * system-gapps.img and data-gapps.img, and must NOT contain system.img or
+ * data.img -- if vm_file_necessario ever ignored the variant again and always
+ * returned the vanilla pair, this test catches it even without inspecting
+ * vm_argomenti. */
 static void con_gapps_i_necessari_sono_le_immagini_gapps(void)
 {
     int i;
@@ -302,12 +298,11 @@ static void con_gapps_i_necessari_sono_le_immagini_gapps(void)
     CHECK(!ha_data_vanilla);
 }
 
-/* Importante 1 della revisione, secondo controllo: qui si chiama
- * vm_verifica_file davvero, sul filesystem di questa macchina. Se i file ci
- * sono tutti deve tornare true. Se ne manca uno il controllo che conta e' che
- * "mancante" non sia vuoto: e' il nome che il guscio mostra a chi lo esegue,
- * e una stringa vuota sarebbe un messaggio d'errore inutile quanto nessun
- * messaggio. */
+/* Review Important 1, second check: this calls vm_verifica_file for real on
+ * this machine's filesystem. If all files exist it must return true. If one
+ * is missing, what matters is that "mancante" is non-empty: it is the name
+ * the shell shows the user, and an empty string would be as useless an error
+ * message as no message at all. */
 static void vm_verifica_file_riporta_un_nome_utile_se_manca_qualcosa(void)
 {
     Config c;
@@ -324,13 +319,13 @@ static void vm_verifica_file_riporta_un_nome_utile_se_manca_qualcosa(void)
     }
 }
 
-/* Bloccante Critico della revisione finale: "chiudere due volte stacca la
- * corrente al guest". La decisione era prima un "if" a due rami inline nel
- * gestore di WM_APP+1 in main.c, su nove stati possibili, e nessuna prova
- * poteva raggiungerla. Estratta in vm_azione_chiusura (vm.c), si prova qui
- * stato per stato: un CHECK per ognuno dei nove VmStato, cosi' la mappatura
- * intera resta protetta, non solo il caso che ha causato il difetto
- * (VM_SPEGNIMENTO). Vedi vm.c per la ragione di ciascuna riga. */
+/* Final review Critical Blocker: "closing twice pulls the plug on the guest".
+ * The decision used to be a two-branch inline "if" in the WM_APP+1 handler in
+ * main.c, across nine possible states, and no test could reach it. Extracted
+ * into vm_azione_chiusura (vm.c), it is tested here state by state: one CHECK
+ * for each of the nine VmStato values, keeping the whole mapping protected,
+ * not just the case that caused the bug (VM_SPEGNIMENTO). See vm.c for the
+ * rationale of each row. */
 static void ogni_stato_ha_la_sua_azione_di_chiusura(void)
 {
     CHECK(vm_azione_chiusura(VM_PREPARA) == CHIUSURA_DURA);
@@ -338,36 +333,35 @@ static void ogni_stato_ha_la_sua_azione_di_chiusura(void)
     CHECK(vm_azione_chiusura(VM_ATTESA_KERNEL) == CHIUSURA_DURA);
     CHECK(vm_azione_chiusura(VM_ATTESA_ANDROID) == CHIUSURA_SPEGNI);
     CHECK(vm_azione_chiusura(VM_PRONTO) == CHIUSURA_SPEGNI);
-    /* QUESTO E' IL CASO CHE HA CAUSATO IL BLOCCANTE: prima della correzione,
-     * il chiamante trattava VM_SPEGNIMENTO come "altrimenti", cioe' uccisione
-     * immediata invece di attesa. */
+    /* THIS IS THE CASE THAT CAUSED THE BLOCKER: before the fix, the caller
+     * treated VM_SPEGNIMENTO as "else", i.e. immediate kill instead of wait. */
     CHECK(vm_azione_chiusura(VM_SPEGNIMENTO) == CHIUSURA_ATTENDI);
     CHECK(vm_azione_chiusura(VM_USCITO) == CHIUSURA_DURA);
     CHECK(vm_azione_chiusura(VM_MORTA) == CHIUSURA_DURA);
     CHECK(vm_azione_chiusura(VM_FALLITA) == CHIUSURA_DURA);
 }
 
-/* La decisione fra i due messaggi dei due minuti. Vale la pena provarla per la
- * stessa ragione della citazione della riga del kernel: il guasto che chiude si
- * era gia' presentato, e non era un errore di calcolo ma un messaggio che
- * accusava un avvio fermo mentre il guest stava parlando -- stampato 51 volte
- * su una sessione che poi e' arrivata in fondo. */
+/* Decision between the two two-minute messages. Worth testing for the same
+ * reason as kernel command-line quoting: the failure it closes had already
+ * happened, and it was not a math bug but a message accusing a stalled boot
+ * while the guest was talking -- printed 51 times during a session that later
+ * finished booting. */
 static void il_guardiano_distingue_vivo_e_lento_da_fermo(void)
 {
-    /* Prima dichiarazione: vale il totale, perche' non c'e' un prima. */
+    /* First report: use the total, because there is no previous count. */
     CHECK(vm_righe_nuove(0, -1) == 0);
     CHECK(vm_righe_nuove(1, -1) == 1);
     CHECK(vm_righe_nuove(2144, -1) == 2144);
 
-    /* Dichiarazioni successive: conta la differenza, non il totale. E' il
-     * cuore del difetto: 2144 righe ferme da due minuti sono un guest fermo,
-     * non un guest che ha detto 2144 cose. */
+    /* Subsequent reports: the delta matters, not the total. That is the core
+     * of the bug: 2144 lines stuck for two minutes is a stalled guest, not a
+     * guest that spoke 2144 times. */
     CHECK(vm_righe_nuove(2144, 2144) == 0);
     CHECK(vm_righe_nuove(2145, 2144) == 1);
     CHECK(vm_righe_nuove(2400, 2144) == 256);
 
-    /* Un totale che torna indietro non produce un numero negativo, che
-     * sarebbe "fermo" proprio dove il guest ha ricominciato da capo. */
+    /* A total that goes backward must not produce a negative number, which
+     * would look "stalled" right where the guest restarted. */
     CHECK(vm_righe_nuove(0, 2144) == 0);
     CHECK(vm_righe_nuove(10, 2144) == 0);
 }
@@ -379,7 +373,7 @@ static void il_punto_di_blocco_non_e_il_numero_di_righe(void)
     vm_punto_normalizza("[ 98.789] calling chr_dev_init+0x4/0xb0 @ 42", b, sizeof(b));
     CHECK(!strcmp(a, "calling chr_dev_init"));
     CHECK(!strcmp(a, b));
-    /* 164 e 168 righe arrivano allo stesso initcall: il totale non decide. */
+    /* 164 and 168 lines both reach the same initcall: the total does not decide. */
     CHECK(vm_riprova_vcpu(6, 164, true, a, b, 6) == 3);
     CHECK(vm_riprova_vcpu(6, 168, true, a, b, 6) == 3);
     CHECK(vm_riprova_vcpu(3, 168, true, a, b, 6) == 3);
@@ -462,8 +456,9 @@ static void il_riavvio_chiude_il_proprio_lettore_prima_di_ruotare(void)
     CHECK(GetLastError() == ERROR_SHARING_VIOLATION);
     config_default(&c);
     vm_c = &c;
-    /* Il lancio fallisce perche' runtime/bin/habumi-qemu.exe non esiste qui.
-     * La rotazione deve pero' essere gia' riuscita, senza perdere la prova. */
+    /* Launch fails because runtime/bin/habumi-qemu.exe does not exist here.
+     * Rotation must already have succeeded, though, without losing the
+     * evidence. */
     CHECK(!vm_lancia());
     CHECK(vm_seriale == NULL);
     CHECK(!vm_punto_seriale[0] && !vm_blocco_silenzio && !vm_seriale_frammento);
@@ -494,8 +489,8 @@ static void il_riavvio_chiude_il_proprio_lettore_prima_di_ruotare(void)
     vm_c = NULL;
 }
 
-/* Esegue il vero vm_lancia con questo eseguibile al posto di QEMU. Nessun
- * guest viene avviato: il figlio misura console e stderr prima di uscire. */
+/* Runs the real vm_lancia with this executable standing in for QEMU. No guest
+ * is started: the child measures console and stderr before exiting. */
 static void qemu_non_crea_console_e_conserva_stderr(void)
 {
     char previous[MAX_PATH], temporary[MAX_PATH], root[MAX_PATH], self[MAX_PATH];

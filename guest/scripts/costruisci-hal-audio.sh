@@ -1,41 +1,41 @@
 #!/bin/bash
-# costruisci-hal-audio.sh -- ricostruisce audio.primary.waydroid.so con un
-# anello ALSA piu' grande.
+# costruisci-hal-audio.sh -- rebuilds audio.primary.waydroid.so with a larger
+# ALSA ring buffer.
 #
-# PERCHE'. L'anello da 1024 frame (21,3 ms) e' il TETTO di tutta la catena audio:
-# il buffer host non puo' riempirsi oltre cio' che il guest consegna, quindi ogni
-# riserva a monte era limitata da qui. Con throughput al 100% e ogni elemento
-# dimensionato al pareggio, qualunque jitter diventava udibile.
-# qemu/probe/sonda-alsa-guest.c ha verificato che il driver virtio-snd concede
-# fino a 8192 frame (170,7 ms), otto prove su otto sul percorso diretto hw:0,0.
+# WHY. The 1024-frame ring (21.3 ms) is the CEILING of the whole audio chain:
+# the host buffer cannot fill past what the guest delivers, so every upstream
+# reserve was capped here. At 100% throughput and every stage sized to break
+# even, any jitter became audible.
+# qemu/probe/sonda-alsa-guest.c verified that the virtio-snd driver allows up
+# to 8192 frames (170.7 ms), eight out of eight tests on the direct hw:0,0 path.
 #
-# RISULTATO MISURATO con i valori di questo script (4096/8):
-#     period_size  256 -> 512    (5,33 -> 10,67 ms)
-#     buffer_size 1024 -> 4096   (21,3 -> 85,3 ms)
-#     delay       1536 -> 7680   (32 -> 160 ms di riserva totale)
+# MEASURED RESULT with this script's values (4096/8):
+#     period_size  256 -> 512    (5.33 -> 10.67 ms)
+#     buffer_size 1024 -> 4096   (21.3 -> 85.3 ms)
+#     delay       1536 -> 7680   (32 -> 160 ms total reserve)
 #     AudioFlinger HAL frame count 1024 -> 4096
 #
-# PERCHE' NON UNA PATCH AL BINARIO. Tentata e FALLITA: il .so e' spogliato, la
-# dimensione del buffer e' 1024 moltiplicato per la dimensione del frame e il
-# compilatore piega quel prodotto in una tabella di salto sul formato. Patchati
-# due siti da 4096 a 16384 byte: nessun effetto, perche' non erano quelli che
-# governano lo stream di uscita. Dal sorgente c'e' UNA costante e si vede.
+# WHY NOT A BINARY PATCH. Tried and FAILED: the .so is stripped, the buffer size
+# is 1024 times frame size, and the compiler folds that product into a format
+# jump table. Patched two sites from 4096 to 16384 bytes: zero effect, because
+# they were not the sites controlling the output stream. From source there is
+# ONE visible constant.
 #
-# LE DUE COSTANTI, in audio/audio_hw.c:
-#     PLAYBACK_PERIOD_SIZE   1024 -> 4096   (l'anello INTERO in frame,
-#                                            malgrado il nome dica "period")
-#     PLAYBACK_PERIOD_COUNT     4 -> 8      (cosi' il periodo resta 512 frame
-#                                            invece di diventare 1024)
+# THE TWO CONSTANTS, in audio/audio_hw.c:
+#     PLAYBACK_PERIOD_SIZE   1024 -> 4096   (the ENTIRE ring in frames, despite
+#                                            the name saying "period")
+#     PLAYBACK_PERIOD_COUNT     4 -> 8      (so the period stays 512 frames
+#                                            instead of becoming 1024)
 #
-# COME SI VERIFICA CHE IL SORGENTE SIA IL NOSTRO. Cinque stringhe caratteristiche
-# del binario in esecuzione devono comparire nel sorgente scaricato -- lo script
-# lo controlla e si ferma se no. Senza questo si costruirebbe una versione
-# diversa da quella che l'immagine esegue, con un ABI possibilmente incompatibile.
+# HOW WE VERIFY IT IS OUR SOURCE. Five distinctive strings from the running
+# binary must appear in the downloaded source -- the script checks and stops
+# otherwise. Without that we could build a different version than the image
+# runs, with a possibly incompatible ABI.
 #
-# PERCHE' NON SI POSSONO USARE ABBOZZI DI INTESTAZIONI. struct audio_stream_out
-# deve avere ESATTAMENTE il layout che AudioFlinger si aspetta: un abbozzo
-# sbagliato produce un HAL che si carica e corrompe la memoria, non un errore.
-# Servono le intestazioni vere, ed e' la parte con piu' attrito.
+# WHY HEADER STUBS CANNOT BE USED. struct audio_stream_out must have the EXACT
+# layout AudioFlinger expects: a wrong stub builds an HAL that loads and
+# corrupts memory instead of failing cleanly. Real headers are required, and
+# that is the highest-friction part.
 set -euo pipefail
 
 LAVORO="${1:-}"
@@ -47,8 +47,8 @@ fi
 FRAME="${2:-4096}"
 PERIODI="${3:-8}"
 
-# NDK: si passa in NDK, oppure si cerca sotto %LOCALAPPDATA%, che e la
-# posizione predefinita di Android Studio su qualunque macchina Windows.
+# NDK: pass via NDK, or look under %LOCALAPPDATA%, Android Studio's default
+# location on any Windows machine.
 NDK="${NDK:-$(cygpath -u "${LOCALAPPDATA:-$HOME}" 2>/dev/null || echo "$HOME")/Android/Sdk/ndk/28.2.13676358}"
 BIN="$NDK/toolchains/llvm/prebuilt/windows-x86_64/bin"
 CC="$BIN/aarch64-linux-android31-clang.cmd"
@@ -71,8 +71,8 @@ fi
 echo "   $(stat -c %s "$SRC.originale") byte"
 
 echo "== 2. e' il sorgente del binario che l'immagine esegue?"
-# Cinque stringhe estratte dal .so in esecuzione. Se una manca, e' un'altra
-# versione e l'ABI potrebbe non corrispondere.
+# Five strings extracted from the running .so. If any is missing, it is a
+# different version and the ABI may not match.
 for s in "waydroid.pulse_runtime_path" "/run/user/1000/pulse" \
          "Failed to open pcm_out after" "Audio HAL for Waydroid" \
          "cannot open pcm_out driver"; do
@@ -92,9 +92,9 @@ prendi() {
     ( cd "$A/$nome" && git sparse-checkout set "$@" >/dev/null 2>&1 )
     echo "   $nome: $(find "$A/$nome" -name '*.h' | wc -l) intestazioni"
 }
-# include_all e NON include: in libhardware i file sotto include/ sono
-# collegamenti simbolici, che git su Windows scrive come TESTO -- e il
-# compilatore ci inciampa con "expected identifier or '('".
+# include_all, NOT include: in libhardware the files under include/ are
+# symlinks, which git on Windows checks out as plain TEXT -- and the compiler
+# chokes on them with "expected identifier or '('".
 prendi libhardware https://github.com/aosp-mirror/platform_hardware_libhardware.git include_all
 prendi media       https://android.googlesource.com/platform/system/media audio/include audio_utils/include
 prendi core        https://github.com/aosp-mirror/platform_system_core.git libcutils/include libsystem/include
@@ -116,8 +116,8 @@ cat > "$INC/alsa/version.h" <<'EOF'
 EOF
 {
     cat "$A/alsa/include/asoundlib-head.h"
-    # ump.h e ump_msg.h PRIMA di seq*: seqmid.h usa snd_ump_endpoint_info_t, e
-    # con l'ordine alfabetico non compila.
+    # ump.h and ump_msg.h BEFORE seq*: seqmid.h uses snd_ump_endpoint_info_t,
+    # and alphabetical order fails to compile.
     for h in asoundef.h version.h global.h input.h output.h error.h conf.h \
              pcm.h rawmidi.h ump.h ump_msg.h timer.h hwdep.h control.h \
              mixer.h seq_event.h seq.h seqmid.h seq_midi_event.h; do
@@ -150,8 +150,8 @@ print("   sostituite entrambe")
 PY
 
 echo "== 6. le librerie del guest, per le voci DT_NEEDED"
-# Senza di esse il .so si collega ma non dichiara cosa gli serve, e il
-# caricatore di Android non apre libasound.
+# Without them the .so links but does not declare its dependencies, and
+# Android's loader fails to open libasound.
 mkdir -p "$LAVORO/libs"
 if [ ! -f "$LAVORO/libs/libasound.so" ]; then
     ADB="${ADB:-$(cd "$(dirname "$0")/../.." && pwd)/runtime/bin/adb.exe}"
@@ -184,8 +184,8 @@ echo "== 8. collegamento e spoglio"
 "$STRIP" --strip-unneeded "$LAVORO/hal-nuovo.so"
 
 echo "== 9. verifiche sul prodotto"
-# HMI e' HAL_MODULE_INFO_SYM: senza quello AudioFlinger non riconosce il modulo,
-# e il sintomo sarebbe "nessun audio" senza nominare la causa.
+# HMI is HAL_MODULE_INFO_SYM: without it AudioFlinger does not recognize the
+# module, and the symptom is "no audio" without naming the cause.
 "$OBJDUMP" -T "$LAVORO/hal-nuovo.so" | grep -q "HMI" \
     && echo "   HMI presente" \
     || { echo "   HMI ASSENTE: AudioFlinger non caricherebbe il modulo"; exit 1; }

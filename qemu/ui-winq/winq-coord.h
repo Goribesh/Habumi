@@ -2,46 +2,46 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
 /* winq-coord.h
- * Mappatura pura finestra -> guest per il backend -display winq.
+ * Pure window -> guest mapping for the -display winq backend.
  *
- * Deliberatamente senza dipendenze da QEMU o da Windows: e' l'unico pezzo
- * di questo lavoro testabile in isolamento, senza VM e senza GPU, e deve
- * restare tale. */
+ * Deliberately free of QEMU or Windows dependencies: this is the only piece
+ * of this work testable in isolation, without a VM and without a GPU, and it
+ * must stay that way. */
 #ifndef WINQ_COORD_H
 #define WINQ_COORD_H
 #include <stdbool.h>
 
 typedef struct {
-    int win_w, win_h;      /* dimensioni utili della finestra, in pixel */
-    int guest_w, guest_h;  /* dimensioni raw naturali dello scanout */
-    unsigned rotation;     /* rotazioni orarie da 0 a 3 */
+    int win_w, win_h;      /* usable window dimensions, in pixels */
+    int guest_w, guest_h;  /* natural raw scanout dimensions */
+    unsigned rotation;     /* clockwise rotations from 0 to 3 */
 } WinqGeom;
 
-/* Coordinate normalizzate: dal display ruotato allo scanout naturale. */
+/* Normalized coordinates: from the rotated display to the natural scanout. */
 void winq_rotation_source_uv(unsigned rotation, double u, double v,
                             double *su, double *sv);
 
-/* Rettangolo occupato dall'immagine del guest dentro la finestra, in pixel:
- * origine (*x, *y) e dimensioni (*w, *h), con le bande nere che restano fuori.
- * Ritorna false se la geometria non e' ancora usabile (finestra minimizzata o
- * guest senza dimensioni), e in quel caso non tocca nulla.
+/* Rectangle occupied by the guest image inside the window, in pixels:
+ * origin (*x, *y) and dimensions (*w, *h), with the black bars left outside.
+ * Returns false if the geometry is not usable yet (minimized window or
+ * unsized guest), and in that case leaves outputs untouched.
  *
- * Esiste per una ragione precisa: il disegno (winq-present.c) e il tocco
- * (winq_win_to_guest, qui sotto) devono usare LO STESSO rettangolo, altrimenti
- * l'immagine e il punto toccato divergono di qualche pixel e il sintomo -- un
- * tocco che cade accanto a dove si e' premuto -- si attribuisce ad Android
- * invece che a due formule scritte due volte. Una formula sola, due chiamanti. */
+ * Exists for a specific reason: drawing (winq-present.c) and touch
+ * (winq_win_to_guest, below) must use THE SAME rectangle, otherwise the
+ * image and the touched point diverge by a few pixels and the symptom -- a
+ * touch landing next to where you pressed -- gets blamed on Android instead of
+ * on two formulas written twice. One formula, two callers. */
 bool winq_guest_rect(const WinqGeom *g, double *x, double *y,
                      double *w, double *h);
 
-/* Converte un punto della finestra nello spazio del guest.
- * Ritorna true se il punto e' dentro l'immagine, false se cade nelle bande.
- * In caso di false, *gx e *gy non vengono toccati. */
+/* Converts a window point into guest space.
+ * Returns true if the point is inside the image, false if it falls in the bars.
+ * On false, *gx and *gy are left untouched. */
 bool winq_win_to_guest(const WinqGeom *g, int wx, int wy, int *gx, int *gy);
 
 #endif

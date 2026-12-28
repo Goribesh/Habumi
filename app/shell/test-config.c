@@ -2,12 +2,12 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
-/* test-config.c -- si compila da solo. Scrive file temporanei nella cartella
- * corrente e li rimuove. */
+/* test-config.c -- compiles standalone. Writes temporary files in the current
+ * directory and removes them. */
 #include <stdio.h>
 #include <string.h>
 #include "shell.h"
@@ -45,9 +45,9 @@ static void i_default_sono_quelli_della_spec(void)
     CHECK(c.porta_adb == 15555);
     CHECK(c.porta_appunti == 15556);
     CHECK(strcmp(c.gl, "wgl") == 0);
-    /* Dal 01/08/2026 l'audio e' acceso di default: il kernel del guest ha
-     * virtio-snd builtin, quindi /dev/snd esiste e la catena fino a Windows e'
-     * provata. Un emulatore muto sorprende chi apre un video. */
+    /* Since 2026-08-01 audio is enabled by default: the guest kernel has
+     * virtio-snd built in, so /dev/snd exists and the chain to Windows is
+     * proven. A muted emulator surprises anyone opening a video. */
     CHECK(c.audio == true);
 }
 
@@ -108,20 +108,19 @@ static void la_porta_nell_intervallo_degli_emulatori_e_rifiutata(void)
 {
     Config c;
 
-    /* adb esplora 5554-5585 per scoprire gli emulatori e prenderebbe la nostra
-     * porta per uno di essi, lasciando tutto offline. Il difetto e' misurato e
-     * intermittente, quindi la configurazione non deve permetterlo. */
+    /* adb scans 5554-5585 to discover emulators and would mistake our port for
+     * one, leaving everything offline. The bug is measured and intermittent,
+     * so configuration must disallow it. */
     scrivi("prova-porta.txt", "adb_port=5555\n");
     config_default(&c);
     config_carica(&c, "prova-porta.txt");
     CHECK(c.porta_adb == 15555);
     remove("prova-porta.txt");
 
-    /* I DUE CONFINI ESATTI, non solo il centro dell'intervallo: e' la lezione
-     * di processo che questo stesso progetto ha imparato con 5555 (un valore
-     * centrale, che avrebbe passato la prova anche con un confine sbagliato
-     * di uno in "p >= 5554 && p <= 5585"). Una prova che non tocca i confini
-     * non e' una prova di un confine. */
+    /* THE TWO EXACT BOUNDARIES, not just the middle of the range: this is the
+     * process lesson this project learned with 5555 (a middle value that would
+     * have passed even with an off-by-one boundary in "p >= 5554 && p <= 5585").
+     * A test that does not touch the boundaries is not a boundary test. */
     scrivi("prova-porta-min.txt", "adb_port=5554\n");
     config_default(&c);
     config_carica(&c, "prova-porta-min.txt");
@@ -141,24 +140,24 @@ static void la_porta_nell_intervallo_degli_emulatori_e_rifiutata(void)
     remove("prova-porta2.txt");
 }
 
-/* porta_appunti ha TRE modi di essere rifiutata, e sono tre prove distinte
- * perche' hanno tre cause diverse: l'intervallo generale, l'intervallo che adb
- * esplora, e la collisione con porta_adb. Un rifiuto non ferma l'avvio: il
- * valore si ignora e resta il default. */
+/* porta_appunti has THREE ways to be rejected, and they are three separate
+ * checks because they have three distinct causes: general range, the range adb
+ * scans, and collision with porta_adb. A rejection does not stop startup: the
+ * value is ignored and the default stays. */
 static void la_porta_degli_appunti_ha_tre_rifiuti(void)
 {
     Config c;
 
-    /* Un valore buono passa: senza questo caso le prove qui sotto passerebbero
-     * anche con una chiave che non viene letta affatto. */
+    /* A good value passes: without this case the checks below would also pass
+     * for a key that is never read at all. */
     scrivi("prova-ap-buona.txt", "clipboard_port=16000\n");
     config_default(&c);
     config_carica(&c, "prova-ap-buona.txt");
     CHECK(c.porta_appunti == 16000);
     remove("prova-ap-buona.txt");
 
-    /* RIFIUTO 1: fuori da 1024..65535. I confini esatti, non un valore
-     * centrale: e' la lezione gia' imparata su adb_port=5555. */
+    /* REJECTION 1: outside 1024..65535. Exact boundaries, not a middle value:
+     * same lesson already learned on adb_port=5555. */
     scrivi("prova-ap-min.txt", "clipboard_port=1024\n");
     config_default(&c);
     config_carica(&c, "prova-ap-min.txt");
@@ -183,10 +182,10 @@ static void la_porta_degli_appunti_ha_tre_rifiuti(void)
     CHECK(c.porta_appunti == 15556);
     remove("prova-ap-sopra.txt");
 
-    /* RIFIUTO 2: dentro 5554..5585, che adb esplora in coppie per scoprire gli
-     * emulatori. Non e' la porta di adb, ma e' una porta che adb andra'
-     * comunque a sondare, e una connessione di adb su questo canale manderebbe
-     * byte che non sono trame. I due confini esatti piu' un valore in mezzo. */
+    /* REJECTION 2: inside 5554..5585, which adb scans in pairs to discover
+     * emulators. It is not adb's port, but it is a port adb will probe anyway,
+     * and an adb connection on this channel would send bytes that are not
+     * frames. Both exact boundaries plus a middle value. */
     scrivi("prova-ap-adbmin.txt", "clipboard_port=5554\n");
     config_default(&c);
     config_carica(&c, "prova-ap-adbmin.txt");
@@ -205,8 +204,8 @@ static void la_porta_degli_appunti_ha_tre_rifiuti(void)
     CHECK(c.porta_appunti == 15556);
     remove("prova-ap-adbmax.txt");
 
-    /* RIFIUTO 3: uguale a porta_adb. Due server sulla stessa porta non possono
-     * mettersi in ascolto entrambi. */
+    /* REJECTION 3: equal to porta_adb. Two servers cannot both listen on the
+     * same port. */
     scrivi("prova-ap-uguale.txt", "adb_port=16000\nclipboard_port=16000\n");
     config_default(&c);
     config_carica(&c, "prova-ap-uguale.txt");
@@ -214,11 +213,10 @@ static void la_porta_degli_appunti_ha_tre_rifiuti(void)
     CHECK(c.porta_appunti == 15556);
     remove("prova-ap-uguale.txt");
 
-    /* LO STESSO CASO CON LE RIGHE SCAMBIATE, ed e' la prova che conta di piu' di
-     * questa terna: se il confronto avvenisse mentre si legge la riga, qui
-     * porta_adb varrebbe ancora il suo default e la collisione passerebbe
-     * inosservata -- due porte uguali, e come sola traccia un errore di bind che
-     * non nomina la causa. */
+    /* SAME CASE WITH SWAPPED LINES, and the test that matters most of this
+     * trio: if the comparison ran while reading the line, porta_adb would
+     * still hold its default here and the collision would go unnoticed -- two
+     * equal ports, with only a bind error that fails to name the cause. */
     scrivi("prova-ap-uguale2.txt", "clipboard_port=16000\nadb_port=16000\n");
     config_default(&c);
     config_carica(&c, "prova-ap-uguale2.txt");
@@ -226,8 +224,8 @@ static void la_porta_degli_appunti_ha_tre_rifiuti(void)
     CHECK(c.porta_appunti == 15556);
     remove("prova-ap-uguale2.txt");
 
-    /* E il caso simmetrico che NON e' una collisione: porta_adb spostata su un
-     * valore diverso lascia passare il default degli appunti. */
+    /* And the symmetric case that is NOT a collision: porta_adb moved to a
+     * different value lets the clipboard default through. */
     scrivi("prova-ap-diversa.txt", "adb_port=16000\n");
     config_default(&c);
     config_carica(&c, "prova-ap-diversa.txt");
@@ -250,12 +248,12 @@ static void la_scala_guest_e_no_di_default_e_vuole_si_o_no(void)
 {
     Config c;
 
-    /* Il default (del codice) e' "no" perche' con "si" il guest disegnerebbe
-     * 4x i pixel su questa macchina. Il costo E' misurato (tabella nel
-     * commento della chiave in runtime/bin/config.txt e in
-     * qemu/PRESTAZIONI.md): la mediana GPU passa da 4 ms a 1280x800 a 7 ms a
-     * 2560x1600@60. Un default che costa senza che nessuno l'abbia chiesto e'
-     * peggio di una chiave in meno, anche conoscendone il prezzo. */
+    /* The (code) default is "no" because with "yes" the guest would draw 4x
+     * the pixels on this machine. The cost IS measured (table in the key
+     * comment in runtime/bin/config.txt and in qemu/PRESTAZIONI.md): GPU
+     * median rises from 4 ms at 1280x800 to 7 ms at 2560x1600@60. A default
+     * that costs without anyone asking is worse than one fewer key, even
+     * knowing its price. */
     config_default(&c);
     CHECK(c.scala_guest == false);
 
@@ -271,9 +269,9 @@ static void la_scala_guest_e_no_di_default_e_vuole_si_o_no(void)
     CHECK(c.scala_guest == false);
     remove("prova-scala-no.txt");
 
-    /* Un valore illeggibile NON accende la chiave: accenderla per errore
-     * quadruplicherebbe i pixel che il guest disegna, con un costo che nessuno
-     * ha misurato. La ragione finisce nel registro, come per ogni altra chiave. */
+    /* An unreadable value must NOT enable the key: enabling it by mistake
+     * would quadruple the pixels the guest draws, at a cost nobody measured.
+     * The reason goes to the log, as with every other key. */
     scrivi("prova-scala-forse.txt", "guest_scale=forse\n");
     config_default(&c);
     config_carica(&c, "prova-scala-forse.txt");
@@ -281,10 +279,9 @@ static void la_scala_guest_e_no_di_default_e_vuole_si_o_no(void)
     remove("prova-scala-forse.txt");
 }
 
-/* hz: 0 = automatico (winq legge GetDeviceCaps(VREFRESH), il comportamento di
- * oggi), oppure 24..240. I DUE CONFINI ESATTI, non solo un valore centrale:
- * stessa lezione di adb_port=5555 (un valore centrale avrebbe passato la
- * prova anche con un confine sbagliato di uno). */
+/* hz: 0 = automatic (winq reads GetDeviceCaps(VREFRESH), today's behavior), or
+ * 24..240. THE TWO EXACT BOUNDARIES, not just a middle value: same lesson as
+ * adb_port=5555 (a middle value would pass even with an off-by-one boundary). */
 static void la_hz_e_zero_di_default_e_vuole_0_o_24_240(void)
 {
     Config c;
@@ -293,10 +290,10 @@ static void la_hz_e_zero_di_default_e_vuole_0_o_24_240(void)
     CHECK(c.hz == 0);
 
     scrivi("prova-hz-zero.txt", "hz=0\n");
-    /* Seminato a un valore diverso da 0 apposta: se intero_o_zero rifiutasse lo
-     * zero invece di accettarlo, c.hz resterebbe 120 e questo CHECK fallirebbe
-     * per davvero. Senza questo seme il campo varrebbe gia' 0 dal config_default
-     * di sopra, e la prova passerebbe anche con lo zero rifiutato. */
+    /* Seeded to a nonzero value on purpose: if intero_o_zero rejected zero
+     * instead of accepting it, c.hz would stay 120 and this CHECK would truly
+     * fail. Without this seed the field would already be 0 from config_default
+     * above, and the test would pass even with zero rejected. */
     c.hz = 120;
     config_carica(&c, "prova-hz-zero.txt");
     CHECK(c.hz == 0);
@@ -333,8 +330,8 @@ static void la_hz_e_zero_di_default_e_vuole_0_o_24_240(void)
     remove("prova-hz-sopra.txt");
 }
 
-/* densita: 0 = non toccare (comportamento di oggi), oppure 120..640. Stessi
- * confini esatti della prova sopra, per la stessa ragione. */
+/* density: 0 = leave untouched (today's behavior), or 120..640. Same exact
+ * boundaries as the test above, for the same reason. */
 static void la_densita_e_zero_di_default_e_vuole_0_o_120_640(void)
 {
     Config c;
@@ -343,10 +340,10 @@ static void la_densita_e_zero_di_default_e_vuole_0_o_120_640(void)
     CHECK(c.densita == 0);
 
     scrivi("prova-densita-zero.txt", "density=0\n");
-    /* Stesso seme della prova gemella su hz, e per la stessa ragione: senza
-     * un valore diverso da 0 prima del carico, un intero_o_zero che rifiutasse
-     * lo zero lascerebbe c.densita a 0 (dal config_default di sopra) e il
-     * CHECK passerebbe comunque. */
+    /* Same seed as the twin hz test, and for the same reason: without a
+     * nonzero value before loading, an intero_o_zero rejecting zero would
+     * leave c.densita at 0 (from config_default above) and the CHECK would
+     * pass anyway. */
     c.densita = 300;
     config_carica(&c, "prova-densita-zero.txt");
     CHECK(c.densita == 0);
@@ -383,10 +380,10 @@ static void la_densita_e_zero_di_default_e_vuole_0_o_120_640(void)
     remove("prova-densita-sopra.txt");
 }
 
-/* variante: vanilla di default. Una parola sconosciuta o la chiave assente
- * non fermano l'avvio: si resta a vanilla, e config_carica lo scrive nel
- * registro (vedi il commento li' per il perche' -- fermarsi per una parola
- * sbagliata in un file di configurazione sarebbe peggio del difetto). */
+/* variant: vanilla by default. An unknown word or missing key does not stop
+ * startup: it stays vanilla, and config_carica logs it (see the comment there
+ * for why -- failing startup over a typo in a config file would be worse than
+ * the bug). */
 static void la_variante_e_vanilla_di_default_e_vuole_vanilla_o_gapps(void)
 {
     Config c;
@@ -400,9 +397,8 @@ static void la_variante_e_vanilla_di_default_e_vuole_vanilla_o_gapps(void)
     CHECK(c.variante == VAR_GAPPS);
     remove("prova-variante-gapps.txt");
 
-    /* Seminata a GAPPS apposta, come gia' si fa per hz e densita' qui sopra:
-     * senza questo seme il default di config_default nasconderebbe un
-     * var_da_testo("vanilla", ...) che non funzionasse. */
+    /* Seeded to GAPPS on purpose, like hz and density above: without this seed
+     * the config_default value would mask a broken var_da_testo("vanilla", ...). */
     scrivi("prova-variante-vanilla.txt", "variant=vanilla\n");
     config_default(&c);
     c.variante = VAR_GAPPS;
@@ -410,14 +406,14 @@ static void la_variante_e_vanilla_di_default_e_vuole_vanilla_o_gapps(void)
     CHECK(c.variante == VAR_VANILLA);
     remove("prova-variante-vanilla.txt");
 
-    /* Una parola sconosciuta non e' fatale: si resta al valore di serie. */
+    /* An unknown word is not fatal: stay at the default value. */
     scrivi("prova-variante-sconosciuta.txt", "variant=pippo\n");
     config_default(&c);
     config_carica(&c, "prova-variante-sconosciuta.txt");
     CHECK(c.variante == VAR_VANILLA);
     remove("prova-variante-sconosciuta.txt");
 
-    /* La chiave assente lascia il default, come ogni altra chiave. */
+    /* A missing key leaves the default, like every other key. */
     config_default(&c);
     config_carica(&c, "questo-file-non-esiste.txt");
     CHECK(c.variante == VAR_VANILLA);

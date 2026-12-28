@@ -2,23 +2,23 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full text
+ * is in the LICENSE file at the root of this repository.
  */
 
-/* window.c -- la finestra del guscio: fasi, bottoni hardware, registro.
+/* window.c -- the shell window: phases, hardware buttons, activity log.
  *
- * Tre zone dall'alto in basso, e la ragione di ognuna:
- *   le FASI, perche' oggi per cento secondi non si vede nulla e non si
- *     distingue un avvio lento da uno rotto;
- *   i BOTTONI hardware, perche' power, volume, home, back e recenti non hanno
- *     nessun altro modo di essere premuti su un dispositivo senza tasti fisici;
- *   il REGISTRO, perche' quando qualcosa non va la ragione e' quasi sempre in
- *     una riga di seriale che oggi finisce in un file che nessuno apre.
+ * Three zones top to bottom, and why each exists:
+ *   PHASES, because otherwise for a hundred seconds nothing shows and a slow
+ *     boot looks indistinguishable from a broken one;
+ *   hardware BUTTONS, because power, volume, home, back, and recents have no
+ *     other way to be pressed on a device without physical keys;
+ *   LOG, because when something goes wrong the reason is almost always in a
+ *     serial line that would otherwise sit in a file nobody opens.
  *
- * PERCHE' UN CONTROLLO EDIT E NON UNA LISTA: il testo si seleziona e si copia
- * gratis, che e' cio' che si vuole fare con una riga di errore. Una ListView
- * sarebbe piu' bella e meno utile. */
+ * WHY AN EDIT CONTROL AND NOT A LIST: text selection and copying come for
+ * free, which is what you want with an error line. A ListView would be
+ * prettier and less useful. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,13 +40,13 @@
 #define FIN_ADATTA    1102
 #define FIN_FULLSCREEN 1103
 
-/* LE COSTANTI DI POSIZIONE, tutte a 96 DPI e tutte qui. Prima vivevano due
- * volte -- una nella creazione dei controlli e una nel gestore di WM_SIZE -- con
- * valori che gia' non concordavano: la creazione usava FIN_LARGHEZZA - 40 per la
- * larghezza del pannello e WM_SIZE usava w - 20. Con la scala in mezzo due copie
- * diventerebbero due layout diversi a due DPI diversi, e il sintomo (controlli
- * che saltano al primo ridimensionamento) non nominerebbe la causa. Da qui in
- * poi le posizioni le decide fin_disponi e nessun altro. */
+/* POSITION CONSTANTS, all at 96 DPI and all here. Previously they lived twice
+ * -- once in control creation and once in the WM_SIZE handler -- with values
+ * that already disagreed: creation used FIN_LARGHEZZA - 40 for panel width
+ * while WM_SIZE used w - 20. With scaling added, two copies would become two
+ * different layouts at different DPIs, and the symptom (controls jumping on
+ * first resize) would not name the cause. From here on fin_disponi alone
+ * decides positions. */
 #define FIN_MARGINE    10
 #define FIN_TITOLO_Y   10
 #define FIN_TITOLO_H   22
@@ -56,72 +56,64 @@
 #define FIN_BOT_W      70
 #define FIN_BOT_H      28
 #define FIN_BOT_PASSO  76
-/* Lo spazio verticale fra due righe di bottoni, quando la larghezza non basta
- * per tenerli su una sola. Vedi fin_disponi. */
+/* Vertical gap between two button rows when width is not enough to keep them
+ * on one. See fin_disponi. */
 #define FIN_BOT_GAP     5
 #define FIN_LOG_LABEL_H 18
 #define FIN_LOG_TOP_GAP  5
 #define FIN_LOG_TEXT_GAP 2
-/* Il corpo del carattere a 96 DPI. 12 pixel e' l'altezza dei caratteri del
- * Segoe UI a 9 punti, cioe' il carattere di interfaccia predefinito di Windows. */
+/* Font size at 96 DPI. 12 pixels is the character height of 9 pt Segoe UI,
+ * Windows' default UI font. */
 #define FIN_FONT_PX    12
 
-/* Due costanti DISTINTE apposta: unificarle e' esattamente il guasto che
- * questo commento serve a impedire.
+/* Two DISTINCT constants on purpose: merging them is the exact bug this
+ * comment exists to prevent.
  *
- * FIN_LOG_TETTO e' il tetto RIGIDO imposto al controllo EDIT con
- * EM_SETLIMITTEXT. Un controllo EDIT di Win32 senza limite esplicito accetta
- * di default solo 30000 caratteri: oltre, rifiuta in silenzio ogni
- * EM_REPLACESEL, senza errore. Un avvio di Android produce pero' MOLTO
- * piu' di 30000 caratteri di seriale -- MISURATO: 201344 in un avvio -- da
- * qui la necessita' di alzarlo.
+ * FIN_LOG_TETTO is the HARD cap set on the EDIT control via EM_SETLIMITTEXT.
+ * Without an explicit limit a Win32 EDIT accepts only 30000 chars by default:
+ * past that, it silently rejects every EM_REPLACESEL with no error. Yet an
+ * Android boot produces FAR more than 30000 chars of serial -- MEASURED:
+ * 201344 in one boot -- so we raise it.
  *
- * FIN_LOG_TRONCA e' la soglia applicativa: quando il testo del pannello la
- * supera, finestra_passo libera spazio dalla testa PRIMA che il tetto del
- * controllo venga raggiunto.
+ * FIN_LOG_TRONCA is the application threshold: when panel text exceeds it,
+ * finestra_passo frees space from the head BEFORE the control's cap is hit.
  *
- * Una correzione precedente aveva legato le due cose alla STESSA macro. Con
- * un solo valore, GetWindowTextLengthA non puo' MAI superare il tetto del
- * controllo, quindi "len > FIN_LOG_TRONCA" non e' MAI vera: il troncamento
- * diventa codice morto. Il sintomo e' peggio di un pannello che si blocca:
- * registro_nuove marca le righe come consegnate non appena le copia nel
- * buffer, quindi le righe arrivate dopo la saturazione del controllo sono
- * PERSE per sempre, non solo in ritardo. Una prova che scrive meno del tetto
- * non lo scopre, perche' non esercita mai il ramo del troncamento.
+ * A previous fix tied both to the SAME macro. With one value,
+ * GetWindowTextLengthA can NEVER exceed the control cap, so
+ * "len > FIN_LOG_TRONCA" is NEVER true: truncation becomes dead code. The
+ * symptom is worse than a stuck panel: registro_nuove marks lines delivered
+ * as soon as it copies them into the buffer, so lines arriving after control
+ * saturation are LOST forever, not merely delayed. A test writing less than
+ * the cap never catches it, because it never exercises the truncation branch.
  *
- * Il margine fra le due costanti deve bastare a contenere un intero blocco
- * di finestra_passo (il buffer di 8192 byte) fra un controllo della soglia
- * e il successivo: se il margine fosse troppo stretto lo stesso guasto si
- * ripresenterebbe in forma piu' rara. NON riunire queste due macro in una
- * sola, neppure per "semplificare": e' cio' che ha causato il guasto la
- * prima volta, e la seconda. */
+ * The margin between the two constants must hold an entire finestra_passo
+ * chunk (the 8192-byte buffer) between threshold checks: too tight a margin
+ * would reproduce the same bug more rarely. Do NOT merge these two macros,
+ * not even to "simplify": that caused the bug the first time and the second. */
 #define FIN_LOG_TRONCA 400000
 #define FIN_LOG_TETTO  (FIN_LOG_TRONCA + 65536)
 
-/* UN COMMENTO IN MAIUSCOLO NON E' BASTATO: questa distinzione e' stata rotta
- * DUE VOLTE, la seconda da una correzione che credeva di sistemarla legando
- * le due macro allo stesso valore. Con FIN_LOG_TETTO == FIN_LOG_TRONCA (o
- * anche solo troppo vicine) GetWindowTextLengthA non puo' MAI superare
- * FIN_LOG_TRONCA prima che il controllo EDIT rifiuti in silenzio ogni
- * EM_REPLACESEL oltre il proprio tetto: "len > FIN_LOG_TRONCA" diventa codice
- * morto, e le righe arrivate dopo la saturazione sono PERSE per sempre (non
- * solo in ritardo), perche' registro_nuove le marca consegnate appena le
- * copia. Il margine (8192, il buffer di finestra_passo e' 8192 byte) deve
- * bastare a contenere un intero blocco di finestra_passo fra un controllo
- * della soglia e il successivo. Questa e' una asserzione a COMPILAZIONE,
- * apposta: un commento si legge solo se lo si cerca, un _Static_assert si
- * IMPONE al primo build. */
+/* AN UPPERCASE COMMENT WAS NOT ENOUGH: this distinction was broken TWICE, the
+ * second time by a fix that thought it was cleaning up by tying both macros
+ * to one value. With FIN_LOG_TETTO == FIN_LOG_TRONCA (or too close)
+ * GetWindowTextLengthA can NEVER pass FIN_LOG_TRONCA before the EDIT silently
+ * rejects every EM_REPLACESEL beyond its cap: "len > FIN_LOG_TRONCA" becomes
+ * dead code, and lines after saturation are LOST forever (not just delayed),
+ * since registro_nuove marks them delivered as soon as it copies them. The
+ * margin (8192, matching finestra_passo's 8192-byte buffer) must hold a full
+ * finestra_passo chunk between threshold checks. This is a COMPILE-TIME
+ * assertion on purpose: a comment is read only if looked for, a
+ * _Static_assert enforces itself on the first build. */
 _Static_assert(FIN_LOG_TETTO > FIN_LOG_TRONCA + 8192,
                "FIN_LOG_TETTO deve stare almeno 8192 sopra FIN_LOG_TRONCA, o "
                "il troncamento del pannello diventa codice morto e le righe "
                "di seriale arrivate dopo la saturazione del controllo EDIT "
                "vengono perse in silenzio invece che solo ritardate");
 
-/* La Config serve al trascinamento: rilascio_avvia ha bisogno della porta di adb.
- * Si tiene il puntatore e non una copia perche' nel guscio la configurazione vive
- * quanto il programma -- ed e' un requisito, non una comodita': il thread del
- * rilascio conserva questo puntatore e lo usa per minuti dopo che il wndproc ha
- * finito. */
+/* Config is needed for drag-and-drop: rilascio_avvia needs the adb port. Keep
+ * the pointer rather than copying because in the shell Config lives as long as
+ * the program -- a requirement, not convenience: the drop thread retains this
+ * pointer and uses it minutes after wndproc returns. */
 static const Config *fin_config;
 static HWND fin_hwnd;
 static FullscreenState fin_fullscreen;
@@ -156,9 +148,9 @@ static HMODULE fin_dwm_modulo;
 typedef HRESULT (WINAPI *FinDwmSetWindowAttribute)(HWND, DWORD,
                                                     LPCVOID, DWORD);
 
-/* L'impostazione e' letta senza modificarla: se non e' disponibile si usa il
- * tema chiaro. L'alto contrasto ha priorita' e mantiene i colori scelti da
- * Windows, compresi quelli della finestra e del testo. */
+/* The setting is read without modifying it: if unavailable, default to light
+ * theme. High contrast takes priority and keeps Windows' chosen colors,
+ * including window and text colors. */
 static void fin_aggiorna_tema(void)
 {
     DWORD chiaro = 1;
@@ -216,8 +208,8 @@ static void fin_aggiorna_tema(void)
         setta = fin_dwm_modulo ? (FinDwmSetWindowAttribute)
             GetProcAddress(fin_dwm_modulo, "DwmSetWindowAttribute") : NULL;
         if (setta) {
-            /* DWMWA_USE_IMMERSIVE_DARK_MODE e' 20 sui Windows supportati.
-             * La chiamata dinamica lascia avviabile il guscio anche senza DWM. */
+            /* DWMWA_USE_IMMERSIVE_DARK_MODE is 20 on supported Windows versions.
+             * Dynamic lookup keeps the shell launchable even without DWM. */
             setta(fin_hwnd, 20, &scuro_titolo, sizeof(scuro_titolo));
             if (fin_log_finestra) { setta(fin_log_finestra, 20, &scuro_titolo, sizeof(scuro_titolo)); }
         }
@@ -253,9 +245,8 @@ static const struct {
     { ID_VARIANTE, "Variant" },
 };
 
-/* Il tempo trascorso non e' un ornamento: e' cio' che distingue "lento" da
- * "rotto". Un kernel che parte in 18 s e uno che parte in 90 danno la stessa
- * riga senza il numero. */
+/* Elapsed time is not ornament: it separates "slow" from "broken". A kernel
+ * booting in 18 s and one in 90 s produce the same line without the number. */
 void finestra_fase(const char *nome, const char *esito)
 {
     char aggiunta[128];
@@ -270,8 +261,8 @@ void finestra_fase(const char *nome, const char *esito)
     strncat(fin_testo_fasi, aggiunta,
             sizeof(fin_testo_fasi) - strlen(fin_testo_fasi) - 1);
     if (fin_fasi) {
-        /* La finestra mostra l'esito corrente; la cronologia completa resta
-         * nel buffer per non cambiare la raccolta delle fasi. */
+        /* The window shows the current outcome; full history stays in the
+         * buffer so phase collection does not change. */
         SetWindowTextA(fin_fasi, aggiunta);
     }
     if (fin_vista) {
@@ -296,16 +287,16 @@ void finestra_bottoni(bool attivi)
     }
 }
 
-/* Il bottone della VARIANTE da solo, e separato dagli altri otto per una
- * ragione trovata sul campo: gli altri passano tutti da adb e senza Android
- * vivo non farebbero nulla, ma cambiare variante NON ha bisogno di adb --
- * ferma la VM, scambia le immagini e riavvia. Tenerlo spento insieme agli
- * altri lo rendeva grigio proprio nell'unico caso in cui serve davvero, cioe'
- * quando l'avvio e' fallito e l'utente vuole provare l'altra immagine. Chi ci
- * e' finito dentro non aveva altra strada che aprire config.txt.
+/* The VARIANT button alone, split from the other eight for a reason found in
+ * the field: the others all go through adb and do nothing without a live
+ * Android, whereas switching variant does NOT need adb -- it stops the VM,
+ * swaps images, and restarts. Disabling it with the others greyed it out in
+ * the one case where it truly matters, i.e., when boot failed and the user
+ * wants to try the other image. Anyone stuck there had no path left except
+ * editing config.txt.
  *
- * Resta spento DURANTE un cambio di variante, e quello e' voluto: la seconda
- * pressione mentre la prima e' in corso e' proprio cio' che va impedito. */
+ * It stays disabled DURING a variant switch, intentionally: a second click
+ * while the first is in flight is exactly what must be blocked. */
 void finestra_bottone_variante(bool attivo)
 {
     size_t i;
@@ -318,9 +309,9 @@ void finestra_bottone_variante(bool attivo)
     }
 }
 
-/* Scrive SOLO l'etichetta: lo stato acceso/spento e' una decisione di
- * main.c (vedi il commento su ID_HOTKEY_TASTI la'), questa funzione si
- * limita a renderla visibile, come finestra_fase fa per le fasi di avvio. */
+/* Writes ONLY the label: on/off state is a main.c decision (see the comment
+ * on ID_HOTKEY_TASTI there); this function merely displays it, as
+ * finestra_fase does for boot phases. */
 void finestra_bottone_tasti(bool accesa)
 {
     size_t i;
@@ -340,24 +331,23 @@ void finestra_passo(void)
     char buf[8192];
     int n;
 
-    /* Il file continua a registrare; nessun controllo nascosto da aggiornare. */
+    /* The log file keeps recording; no hidden control to update. */
     if (!fin_log) { return; }
 
     n = registro_nuove(buf, sizeof(buf));
     while (n > 0) {
         int len = GetWindowTextLengthA(fin_log);
 
-        /* Il controllo EDIT ha un limite pratico: oltre qualche centinaio di
-         * migliaia di caratteri diventa lento a scorrere. Si tronca dalla testa
-         * invece di rallentare, perche' cio' che interessa e' sempre in fondo.
+        /* The EDIT control has a practical limit: past a few hundred thousand
+         * chars it becomes slow to scroll. Truncate from the head instead of
+         * slowing down, because what matters is always at the bottom.
          *
-         * Si segna il taglio con una riga invece di farlo in silenzio: un
-         * pannello che perde la propria testa senza dirlo sembra piu'
-         * completo di quanto sia, e chi lo apre per capire un guasto merita
-         * di sapere che l'inizio della sessione non c'e' piu', invece di
-         * dedurlo da un buco nei tempi. Il costo e' una riga in piu' ogni
-         * volta che si tronca, che nella pratica e' raro (serve una sessione
-         * lunga per raggiungere la soglia). */
+         * Mark the cut with a line instead of doing it silently: a panel that
+         * drops its head without saying so looks more complete than it is, and
+         * anyone opening it to debug deserves to know the start of the session
+         * is gone rather than inferring it from a gap in timestamps. Cost: one
+         * extra line per truncation, rare in practice (needs a long session to
+         * hit the threshold). */
         if (len > FIN_LOG_TRONCA) {
             static const char marcatore[] =
                 "[shell] (older log lines were discarded)\r\n";
@@ -378,20 +368,19 @@ HWND finestra_handle(void)
     return fin_hwnd;
 }
 
-/* IL CARATTERE VA SCALATO CON I CONTROLLI, o crescono loro e il testo no: il
- * sintomo sarebbe bottoni grandi con scritte minuscole in mezzo, che e' il
- * contrario dello scopo di questo lavoro.
+/* THE FONT MUST SCALE WITH THE CONTROLS, or they grow while text does not:
+ * big buttons with tiny labels in the middle, the opposite of this work's
+ * goal.
  *
- * Altezza NEGATIVA e non positiva: in LOGFONT un'altezza negativa e' l'altezza
- * dei CARATTERI, quella positiva e' l'altezza della cella (caratteri piu'
- * interlinea). Mescolarle darebbe due dimensioni diverse per lo stesso numero, e
- * il testo uscirebbe piu' piccolo del richiesto senza che nulla lo dica.
+ * NEGATIVE height, not positive: in LOGFONT negative height is character
+ * height, positive is cell height (characters plus leading). Mixing them gives
+ * two different sizes for the same number, making text smaller than asked with
+ * nothing saying why.
  *
- * DUE caratteri e non uno: il pannello di log mostra righe di seriale, dove
- * l'allineamento delle colonne e' informazione (un timestamp, un livello, un
- * tag). Con un carattere proporzionale quelle colonne diventano irregolari e si
- * legge peggio, mentre per fasi e bottoni un proporzionale e' cio' che usa il
- * resto di Windows. Costa un HFONT in piu' e una DeleteObject. */
+ * TWO fonts, not one: the log panel shows serial lines, where column alignment
+ * carries information (timestamp, level, tag). A proportional font breaks that
+ * alignment and hurts readability, while for phases and buttons a proportional
+ * font matches the rest of Windows. Costs one extra HFONT and DeleteObject. */
 static HFONT fin_crea_font(UINT dpi, const wchar_t *nome, int peso)
 {
     return CreateFontW(-dpi_scala(FIN_FONT_PX, dpi), 0, 0, 0, peso, FALSE,
@@ -400,16 +389,15 @@ static HFONT fin_crea_font(UINT dpi, const wchar_t *nome, int peso)
                        DEFAULT_PITCH | FF_DONTCARE, nome);
 }
 
-/* Dispone i controlli dentro un cliente di w x a pixel al DPI dato.
+/* Lays out controls inside a w x a client area at the given DPI.
  *
- * UNICA funzione che conosce le costanti di posizione: la creazione, WM_SIZE e
- * WM_DPICHANGED la chiamano tutte e tre. E' anche cio' che rende WM_DPICHANGED
- * quasi gratuito -- il gestore non ha un layout suo, riusa questo.
+ * SINGLE function knowing the position constants: creation, WM_SIZE, and
+ * WM_DPICHANGED all call it. That also makes WM_DPICHANGED nearly free -- the
+ * handler has no layout of its own, it reuses this.
  *
- * IDEMPOTENTE: chiamarla due volte con gli stessi argomenti non fa altro che
- * due giri di MoveWindow. Serve, perche' WM_DPICHANGED la chiama dopo un
- * SetWindowPos che a sua volta puo' aver mandato un WM_SIZE che l'ha gia'
- * chiamata. */
+ * IDEMPOTENT: calling it twice with the same arguments just runs two rounds of
+ * MoveWindow. Necessary because WM_DPICHANGED calls it after a SetWindowPos
+ * that may itself have sent a WM_SIZE that already called it. */
 static void fin_bordi(UINT dpi, int *width, int *height)
 {
     typedef BOOL (WINAPI *AdjustDpi)(LPRECT, DWORD, BOOL, DWORD, UINT);
@@ -485,20 +473,19 @@ static void fin_disponi(int w, int a, UINT dpi)
     int log_y;
     size_t i;
 
-    /* SI ESCE SU UN CLIENTE DEGENERE, e non e' prudenza generica: MINIMIZZARE la
-     * finestra manda un WM_SIZE con 0,0. Senza questa uscita ogni MoveWindow
-     * riceverebbe larghezze negative (w - 2 * m con w = 0 fa -20), i controlli
-     * verrebbero rimpiccioliti a nulla, e al ripristino resterebbero cosi'
-     * finche' l'utente non ridimensiona a mano: il sintomo e' "ho minimizzato e
-     * la finestra e' tornata vuota", che somiglia a un guasto del disegno e non
-     * a una moltiplicazione per zero. */
+    /* RETURN ON A DEGENERATE CLIENT, not generic caution: MINIMIZING the
+     * window sends WM_SIZE with 0,0. Without this return every MoveWindow
+     * would get negative widths (w - 2 * m with w = 0 is -20), shrinking
+     * controls to nothing, where they would stay on restore until resized by
+     * hand: "I minimized and the window came back blank", looking like a
+     * drawing bug rather than multiplying by zero. */
     if (w <= 0 || a <= 0) {
         return;
     }
 
-    /* Il carattere si rifa' solo quando il DPI cambia davvero: WM_SIZE arriva a
-     * ogni pixel di trascinamento del bordo, e creare due HFONT per ognuno
-     * consumerebbe handle GDI senza motivo. */
+    /* Recreate the font only when DPI actually changes: WM_SIZE fires on every
+     * pixel of border drag, and creating two HFONTs each time would burn GDI
+     * handles for no reason. */
     if (dpi != fin_dpi || !fin_font_ui) {
         HFONT vecchio_ui = fin_font_ui;
         HFONT vecchio_titolo = fin_font_titolo;
@@ -527,10 +514,10 @@ static void fin_disponi(int w, int a, UINT dpi)
         if (fin_log) {
             SendMessageW(fin_log, WM_SETFONT, (WPARAM)fin_font_log, TRUE);
         }
-        /* DOPO il WM_SETFONT del nuovo, non prima: distruggere un carattere
-         * ancora in uso da un controllo lo lascerebbe disegnare con un handle
-         * morto. E si distrugge, invece di lasciarlo andare: due HFONT per ogni
-         * cambio di DPI sono una perdita di handle GDI, lenta ma vera. */
+        /* AFTER WM_SETFONT of the new font, not before: destroying a font
+         * still held by a control would let it paint with a dead handle. And
+         * destroy it instead of leaking: two HFONTs per DPI change are a real
+         * if slow GDI handle leak. */
         if (vecchio_ui) {
             DeleteObject(vecchio_ui);
         }
@@ -573,18 +560,17 @@ static void fin_disponi(int w, int a, UINT dpi)
         MoveWindow(fin_fasi, m, dpi_scala(FIN_FASI_Y, dpi), w - 2 * m,
                    dpi_scala(FIN_FASI_H, dpi), TRUE);
     }
-    /* I BOTTONI VANNO A CAPO, invece di uscire dalla vista. Nove bottoni a
-     * passo 100 vogliono 910 pixel di riferimento, che a 200% diventano 1820: se
-     * l'utente restringe la finestra sotto quella misura, con una riga sola gli
-     * ultimi bottoni finiscono oltre il bordo destro e sono inarrivabili -- e
-     * "power" e "home" non hanno nessun altro modo di essere premuti su un
-     * dispositivo senza tasti fisici, quindi non e' un difetto estetico.
+    /* BUTTONS WRAP instead of leaving view. Nine buttons at pitch 100 want
+     * 910 reference pixels, 1820 at 200%: narrowing the window below that on a
+     * single row pushes the last buttons past the right edge where they are
+     * unreachable -- and "power" and "home" have no other way to be pressed on
+     * a device without physical keys, so this is not cosmetic.
      *
-     * Si va a capo solo se sulla riga c'e' gia' qualcosa (x > m): con una
-     * finestra piu' stretta di UN bottone, andare a capo a ogni bottone darebbe
-     * sette righe tutte fuori misura invece di una fila tagliata, che e' peggio.
-     * In quel caso si accetta che sporgano: la finestra e' piu' stretta del suo
-     * contenuto minimo, e non c'e' un layout giusto. */
+     * Wrap only if something is already on the row (x > m): if the window is
+     * narrower than ONE button, wrapping every button would make seven
+     * out-of-bounds rows instead of one clipped row, which is worse. Accept
+     * overflow then: the window is narrower than its minimum content and no
+     * layout is right. */
     for (i = 0; i < sizeof(fin_bottoni) / sizeof(fin_bottoni[0]); i++) {
         if (!fin_bottoni[i]) {
             continue;
@@ -597,8 +583,8 @@ static void fin_disponi(int w, int a, UINT dpi)
         x += passo;
     }
 
-    /* Etichetta e registro seguono la toolbar: con le righe aggiuntive il
-     * pannello resta sempre sotto i controlli. */
+    /* Label and log follow the toolbar: with extra rows the panel always stays
+     * beneath the controls. */
     etichetta_log_y = bot_y + (riga + 1) * bh + riga * gap +
                       m + dpi_scala(FIN_LOG_TOP_GAP, dpi);
     log_y = etichetta_log_y + dpi_scala(FIN_LOG_LABEL_H, dpi) +
@@ -610,50 +596,49 @@ static void fin_disponi(int w, int a, UINT dpi)
     if (fin_log) {
         int h = a - log_y - m;
 
-        /* Un'altezza negativa o nulla non si passa a MoveWindow: con la finestra
-         * schiacciata piu' dei bottoni il pannello non ci sta, e chiedere
-         * un'altezza negativa e' un errore silenzioso. Zero e' l'unico valore
-         * onesto: il pannello sparisce e ricompare appena c'e' posto. */
+        /* Do not pass a negative or zero height to MoveWindow: when squeezed
+         * smaller than the buttons the panel does not fit, and asking for a
+         * negative height is a silent error. Zero is the only honest value:
+         * the panel disappears and returns once there is room. */
         MoveWindow(fin_log, m, log_y, w - 2 * m, h > 0 ? h : 0, TRUE);
     }
 }
 
-/* Un file trascinato sulla finestra: si riceve il gesto, si mostra il dialogo, e
- * niente altro. Le decisioni stanno in drop.c -- classificare, misurare,
- * scrivere il testo, eseguire -- perche' qui non si devono conoscere adb, push e
- * install: window.c non deve diventare il file che sa tutto.
+/* A file dropped on the window: receive the gesture, show the dialog, and
+ * nothing else. Decisions live in drop.c -- classify, measure, format text,
+ * execute -- because here we must not know adb, push, or install: window.c
+ * must not become the file that knows everything.
  *
- * Il Piano sta sulla pila: ~8,6 KB, che nel wndproc ci stanno senza malloc. */
+ * Piano sits on the stack: ~8.6 KB, fits in wndproc without malloc. */
 static void fin_rilascio(HDROP drop)
 {
     Piano piano;
     char messaggio[1024];
 
     if (!rilascio_prepara(drop, &piano)) {
-        /* Niente da fare, e la ragione e' gia' nel registro: qui non se ne
-         * aggiunge una seconda che direbbe la stessa cosa peggio. */
+        /* Nothing to do, and the reason is already in the log: do not add a
+         * second line saying the same thing worse. */
         return;
     }
     if (rilascio_messaggio(messaggio, sizeof(messaggio), &piano) == 0) {
         return;
     }
-    /* MB_DEFBUTTON2 mette il predefinito su Annulla: un Invio premuto per
-     * distrazione non deve installare ne' copiare niente. */
+    /* MB_DEFBUTTON2 puts the default on Cancel: a distracted Enter must not
+     * install or copy anything. */
     if (MessageBoxA(fin_hwnd, messaggio, "Habumi",
                     MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) != IDOK) {
         registro_riga(REG_GUSCIO, "drop: cancelled");
         return;
     }
-    /* Lo stato lo legge chi lo conosce: vm_stato() sta qui, non dentro
-     * drop.c, che cosi' non dipende dalla macchina a stati e si prova senza
-     * linkarla. */
+    /* State is read by who knows it: vm_stato() lives here, not in drop.c, so
+     * drop.c stays independent of the state machine and testable without
+     * linking it. */
     rilascio_avvia(fin_config, &piano, vm_stato());
 }
 
-/* Chi esegue i messaggi del guscio: la registra main.c subito dopo
- * finestra_apri. NULL fino ad allora, e in quella finestra non puo' arrivarne
- * nessuno -- li posta questo stesso wndproc, oppure un thread che main.c non
- * ha ancora avviato. */
+/* Handler for shell messages: registered by main.c right after finestra_apri.
+ * NULL until then, and none can arrive in that window -- they are posted by
+ * this same wndproc, or by a thread main.c has not started yet. */
 static FinMsgGuscio fin_msg_guscio;
 
 void finestra_messaggi_guscio(FinMsgGuscio f)
@@ -661,8 +646,8 @@ void finestra_messaggi_guscio(FinMsgGuscio f)
     fin_msg_guscio = f;
 }
 
-/* Traduzione minima per i controlli della finestra: il chiamante la invoca
- * prima di DispatchMessage nei due cicli di main.c. */
+/* Minimal translation for window controls: caller invokes it before
+ * DispatchMessage in both loops of main.c. */
 bool finestra_tastiera(const MSG *msg)
 {
     HWND fuoco;
@@ -676,7 +661,7 @@ bool finestra_tastiera(const MSG *msg)
     }
 
     fuoco = GetFocus();
-    /* I messaggi del guest non sono navigazione fra i controlli del guscio. */
+    /* Guest messages are not navigation between shell controls. */
     if (fin_vista && IsChild(fin_vista, msg->hwnd)) { return false; }
     if (msg->wParam == VK_TAB) {
         HWND prossimo = GetNextDlgTabItem(fin_hwnd, fuoco,
@@ -707,8 +692,8 @@ bool finestra_tastiera(const MSG *msg)
     return false;
 }
 
-/* I pulsanti restano BUTTON standard per nome e WM_COMMAND. Il disegno manuale
- * mantiene visibili riempimento, pressione, disabilitazione e fuoco. */
+/* Buttons stay standard BUTTON controls for naming and WM_COMMAND. Manual
+ * drawing keeps fill, press, disabled state, and focus visible. */
 static void fin_disegna_icona(const DRAWITEMSTRUCT *d)
 {
     RECT r = d->rcItem;
@@ -958,17 +943,16 @@ static LRESULT CALLBACK fin_wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         if (fin_vista) { sessione_focus(true); }
         break;
     case WM_CLOSE:
-        /* Chiudere la finestra del guscio E' chiudere l'applicazione: non
-         * esistono due modi di uscire con due significati. Lo spegnimento lo
-         * decide main.c, che sa in quale stato siamo. */
+        /* Closing the shell window IS closing the app: there are not two exit
+         * paths with different meanings. main.c decides shutdown, knowing what
+         * state we are in. */
         PostMessageA(h, WM_APP + 1, 0, 0);
         return 0;
 
     case WM_DESTROY:
-        /* Ci si toglie dalla catena degli ascoltatori PRIMA di sparire: Windows
-         * la ripulisce da se' quando la finestra muore, ma farlo qui e' l'unico
-         * punto in cui e' visibile che quella registrazione esisteva. Se non
-         * era stata fatta, la chiamata fallisce e non fa nulla. */
+        /* Unregister BEFORE disappearing: Windows cleans it up when the window
+         * dies anyway, but doing it here makes visible that registration
+         * existed. If never registered, the call fails and does nothing. */
         RemoveClipboardFormatListener(h);
         PostQuitMessage(0);
         return 0;
@@ -998,13 +982,12 @@ static LRESULT CALLBACK fin_wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         return DefWindowProcA(h, msg, wp, lp);
 
     case WM_CLIPBOARDUPDATE:
-        /* Gli appunti di Windows sono cambiati. QUI NON SI FA NIENTE DI LUNGO,
-         * come per ogni altro ramo di questo wndproc: leggere gli appunti,
-         * convertire e consegnare al server costa, e questo messaggio arriva a
-         * OGNI copia di chiunque, non solo delle nostre. Si rimanda a main.c
-         * esattamente come fanno i bottoni con WM_APP+2 -- e per la stessa
-         * ragione in piu': window.c non deve conoscere il canale degli
-         * appunti, o torna a essere il file che sa tutto. */
+        /* Windows clipboard changed. Do NOTHING slow here, as in every other
+         * branch of this wndproc: reading, converting, and handing off to the
+         * server costs time, and this fires on EVERY copy by anyone, not just
+         * ours. Forward to main.c just like buttons with WM_APP+2 -- and for
+         * the same added reason: window.c must not know the clipboard channel,
+         * or it becomes the file that knows everything again. */
         PostMessageA(h, GUSCIO_MSG_APPUNTI_HOST, 0, 0);
         return 0;
 
@@ -1040,8 +1023,8 @@ static LRESULT CALLBACK fin_wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
 
-        /* Client sufficienti per almeno quattro pulsanti per riga e un log
-         * leggibile; la misura cresce insieme ai controlli al cambio DPI. */
+        /* Enough client area for at least four buttons per row and a readable
+         * log; grows together with controls on DPI change. */
         misure->ptMinTrackSize.x = dpi_scala(420, dpi);
         misure->ptMinTrackSize.y = dpi_scala(300, dpi);
         return 0;
@@ -1099,10 +1082,10 @@ static LRESULT CALLBACK fin_wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 
     case WM_DROPFILES:
         fin_rilascio((HDROP)wp);
-        /* DragFinish libera la memoria che Windows ha allocato per il
-         * rilascio: senza, ogni trascinamento perde memoria. Sta qui e non
-         * dentro fin_rilascio perche' la maniglia e' del messaggio, non della
-         * funzione che la legge. */
+        /* DragFinish frees the memory Windows allocated for the drop: without
+         * it, every drag-and-drop leaks. Lives here rather than inside
+         * fin_rilascio because the handle belongs to the message, not the
+         * function reading it. */
         DragFinish((HDROP)wp);
         return 0;
 
@@ -1117,27 +1100,27 @@ static LRESULT CALLBACK fin_wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             fin_disponi(cliente.right,cliente.bottom,HIWORD(wp));
             return 0;
         }
-        /* LA FINESTRA E' PASSATA SU UNO SCHERMO CON SCALA DIVERSA.
+        /* THE WINDOW MOVED TO A MONITOR WITH A DIFFERENT SCALE.
          *
-         * lParam porta il rettangolo SUGGERITO da Windows: si applica quello
-         * invece di calcolarlo, perche' e' l'unico che tiene conto anche della
-         * posizione relativa fra i due monitor -- una finestra a meta' fra due
-         * schermi non ha una posizione "giusta" ricavabile dalla sola scala.
+         * lParam carries Windows' SUGGESTED rect: apply it instead of
+         * computing our own, because it alone accounts for the relative
+         * position of both monitors -- a window straddling two displays has no
+         * "right" position derivable from scale alone.
          *
-         * wParam porta il DPI nuovo (identico nei due WORD, uno per asse) e si
-         * usa quello invece di richiamare GetDpiForWindow: durante questo
-         * messaggio e' la fonte autorevole.
+         * wParam carries the new DPI (same in both WORDs, one per axis); use
+         * it instead of calling GetDpiForWindow again: during this message it
+         * is the authoritative source.
          *
-         * fin_disponi si chiama COMUNQUE dopo SetWindowPos, e non si conta sul
-         * WM_SIZE che quello manda: se il rettangolo suggerito avesse la stessa
-         * dimensione di adesso (due schermi di scala diversa possono darla),
-         * SetWindowPos non manda nessun WM_SIZE e il layout resterebbe al DPI
-         * vecchio. fin_disponi e' idempotente, quindi la chiamata in piu' nel
-         * caso normale costa due giri di MoveWindow.
+         * Still call fin_disponi after SetWindowPos instead of relying on
+         * WM_SIZE: if the suggested rect has the same size as before (two
+         * monitors of different scales can produce that), SetWindowPos sends
+         * no WM_SIZE and layout would stay at the old DPI. fin_disponi is
+         * idempotent, so the extra call in the normal case just costs two
+         * rounds of MoveWindow.
          *
-         * LIMITE DICHIARATO: questo ramo NON e' stato verificato su un
-         * passaggio vero fra due monitor -- questa macchina ha un solo schermo.
-         * Vedi app/SHELL.md. */
+         * DECLARED LIMITATION: this branch has NOT been verified on a real
+         * two-monitor move -- this machine has only one screen. See
+         * app/SHELL.md. */
         const RECT *r = (const RECT *)lp;
         RECT cliente;
 
@@ -1155,52 +1138,51 @@ static LRESULT CALLBACK fin_wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 
     case WM_COMMAND:
         if (LOWORD(wp) == FIN_MENU) { fin_menu_mostra(); return 0; }
-        /* Si rimanda a main.c invece di premere i tasti qui: window.c non deve
-         * conoscere adb, o diventerebbe il file che sa tutto.
+        /* Forward to main.c instead of pressing keys here: window.c must not
+         * know adb, or it becomes the file that knows everything.
          *
-         * E si RIMANDA perche' WM_COMMAND arriva al wndproc e non alla coda che
-         * GetMessage legge: un blocco "if (msg.message == WM_COMMAND)" nel ciclo
-         * dei messaggi non scatterebbe mai. Il difetto sarebbe silenzioso --
-         * bottoni che si premono e non fanno nulla. */
+         * FORWARDED because WM_COMMAND goes to wndproc, not the queue
+         * GetMessage reads: an "if (msg.message == WM_COMMAND)" block in the
+         * message loop would never fire. The bug would be silent -- buttons
+         * that click and do nothing. */
         PostMessageA(h, WM_APP + 2, wp, lp);
         return 0;
 
     case WM_TIMER:
-        /* Il timer lo gestisce il ciclo dei messaggi in main.c, che sa lo stato
-         * della VM. Qui si consuma per non lasciarlo cadere in DefWindowProc. */
+        /* Handled by main.c's message loop, which knows VM state. Consume
+         * here so it does not fall into DefWindowProc. */
         return 0;
 
     case WM_QUERYENDSESSION:
-        /* L'UNICO momento in cui Windows concede tempo prima di uccidere tutto.
-         * Si chiede la chiusura e si risponde TRUE: rifiutare bloccherebbe lo
-         * spegnimento del computer, che nessuno vuole per un emulatore. Il tempo
-         * concesso e' di alcuni secondi -- lo spegnimento pulito MISURATO (Task
-         * 6, chiusura della finestra di Android) costa 4485 ms, quindi ci sta
-         * di misura e non sempre: dipende da quanto Windows concede quel
-         * giorno, e da questo non c'e' modo di saperlo in anticipo. */
+        /* The ONLY moment Windows grants time before killing everything.
+         * Request shutdown and return TRUE: refusing would block PC shutdown,
+         * which nobody wants for an emulator. Granted time is a few seconds --
+         * MEASURED clean shutdown (Task 6, closing the Android window) takes
+         * 4485 ms, so it barely fits and not always: it depends on how long
+         * Windows gives that day, unknowable ahead of time. */
         PostMessageA(h, WM_APP + 1, 0, 0);
         return TRUE;
 
     case WM_ENDSESSION:
         if (wp) {
-            /* Windows sta chiudendo ADESSO: non c'e' piu' tempo per aspettare
-             * lo spegnimento pulito, si fa il possibile e si esce. */
+            /* Windows is shutting down NOW: no time left to wait for clean
+             * shutdown, do what we can and exit. */
             registro_riga(REG_GUSCIO, "Windows is shutting down");
         }
         return 0;
 
-    /* I MESSAGGI DEL GUSCIO SI CONSEGNANO DA QUI, non dal ciclo di main().
-     * Vedi finestra_messaggi_guscio in shell.h per il perche' esteso: in
-     * breve, ogni modale (MessageBoxA, TrackPopupMenu) pompa con un ciclo
-     * PROPRIO che di quel controllo non sa niente e li lascia cadere in
-     * DefWindowProcA -- fra questi il WM_APP+1 di WM_QUERYENDSESSION, cioe' lo
-     * spegnimento pulito della VM durante un arresto di Windows.
+    /* SHELL MESSAGES ARE DELIVERED HERE, not from main()'s loop. See
+     * finestra_messaggi_guscio in shell.h for the full reason: in short, every
+     * modal (MessageBoxA, TrackPopupMenu) pumps with its OWN loop ignorant of
+     * that check and lets them fall into DefWindowProcA -- including WM_APP+1
+     * from WM_QUERYENDSESSION, i.e., clean VM shutdown during Windows
+     * shutdown.
      *
-     * Il numero nudo resta per i due che nascono in questo file (li posta
-     * WM_CLOSE/WM_QUERYENDSESSION il primo, WM_COMMAND il secondo); gli altri
-     * tre hanno un nome perche' arrivano da lontano. */
-    case WM_APP + 1:                  /* chiusura chiesta */
-    case WM_APP + 2:                  /* un bottone premuto */
+     * Bare numbers stay for the two originating in this file (posted by
+     * WM_CLOSE/WM_QUERYENDSESSION and WM_COMMAND); the other three have names
+     * because they arrive from elsewhere. */
+    case WM_APP + 1:                  /* close requested */
+    case WM_APP + 2:                  /* button pressed */
     case GUSCIO_MSG_APPUNTI_HOST:
     case GUSCIO_MSG_APPUNTI_GUEST:
     case GUSCIO_MSG_VARIANTE_PRONTA:
@@ -1229,8 +1211,8 @@ bool finestra_apri(const Config *c)
     WNDCLASSA wc = {0};
     size_t i;
 
-    /* la configurazione serve davvero: il trascinamento di un
-     * APK ha bisogno della porta di adb per installarlo. */
+    /* Config is genuinely needed: dropping an APK needs the adb port to
+     * install it. */
     fin_config = c;
     fin_guest_w = c->larghezza;
     fin_guest_h = c->altezza;
@@ -1277,23 +1259,22 @@ bool finestra_apri(const Config *c)
         SetEnvironmentVariableA("HABUMI_OWNER", NULL);
     }
 
-    /* Da qui la finestra accetta file trascinati. Va chiamata sulla finestra
-     * PRINCIPALE: i controlli figli non ereditano l'accettazione, ed e' giusto
-     * cosi' -- il rilascio vale per tutta la finestra, non per il pannello. */
+    /* From here on the window accepts dropped files. Must be called on the
+     * MAIN window: child controls do not inherit acceptance, rightly so --
+     * dropping applies to the whole window, not the panel. */
     DragAcceptFiles(fin_hwnd, TRUE);
 
-    /* E da qui la finestra riceve WM_CLIPBOARDUPDATE a ogni cambio degli appunti
-     * di Windows, di chiunque sia la copia.
+    /* And from here on the window gets WM_CLIPBOARDUPDATE on every Windows
+     * clipboard change, whoever copied.
      *
-     * AddClipboardFormatListener e non la vecchia catena di SetClipboardViewer:
-     * quella incatena le finestre una all'altra e un solo osservatore che muore
-     * male la spezza per tutti quelli che stanno sotto -- un difetto che non
-     * sarebbe nostro ma che sembrerebbe nostro.
+     * AddClipboardFormatListener rather than the old SetClipboardViewer chain:
+     * that chains windows together and a single dying observer breaks it for
+     * everyone downstream -- a bug that would not be ours yet look like ours.
      *
-     * Se fallisce si REGISTRA: senza questa riga il sintomo sarebbe "copio e nel
-     * guest non arriva niente", identico a quello di un guest scollegato, e
-     * nessuno saprebbe da quale dei due lati cercare. Non e' un motivo per non
-     * aprire la finestra: il verso guest -> Windows continua a funzionare. */
+     * If it fails, LOG IT: without this line the symptom is "I copy and
+     * nothing reaches the guest", identical to a disconnected guest, and
+     * nobody would know which side to check. Not a reason to abort opening the
+     * window: guest -> Windows still works. */
     if (!AddClipboardFormatListener(fin_hwnd)) {
         registro_riga(REG_GUSCIO, "clipboard: the window could not start "
                       "listening for Windows clipboard changes "
@@ -1301,17 +1282,16 @@ bool finestra_apri(const Config *c)
                       "the other direction still works", GetLastError());
     }
 
-    /* I controlli si creano a geometria ZERO e la prendono da fin_disponi poco
-     * piu' sotto. Non e' pigrizia: al momento di CreateWindowA il DPI della
-     * finestra non e' ancora noto, e scrivere qui delle coordinate vorrebbe dire
-     * una seconda copia delle costanti di posizione -- che e' proprio la
-     * duplicazione che ha gia' fatto divergere la larghezza del pannello
-     * (FIN_LARGHEZZA - 40 alla creazione, w - 20 in WM_SIZE). */
+    /* Controls are created at ZERO geometry and sized by fin_disponi below.
+     * Not laziness: at CreateWindowA time the window DPI is not yet known, and
+     * writing coordinates here would duplicate position constants -- the exact
+     * duplication that already made panel width diverge (FIN_LARGHEZZA - 40 at
+     * creation, w - 20 in WM_SIZE). */
     if (!fin_vista) {
     fin_titolo = CreateWindowA("STATIC", "Android runtime",
                              WS_CHILD | WS_VISIBLE | SS_LEFT,
                              0, 0, 0, 0, fin_hwnd, NULL, wc.hInstance, NULL);
-    /* Il titolo e la fase corrente condividono un'intestazione compatta. */
+    /* Title and current phase share a compact header. */
     fin_fasi = CreateWindowA("STATIC", "Starting...",
                              WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
                              fin_hwnd, NULL, wc.hInstance, NULL);
@@ -1361,26 +1341,24 @@ bool finestra_apri(const Config *c)
                             ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
                             0, 0, 0, 0,
                             fin_hwnd, NULL, wc.hInstance, NULL);
-    /* Va alzato SUBITO, prima che arrivi la prima riga di seriale: il default
-     * di 30000 caratteri di un controllo EDIT si raggiunge in pochi secondi
-     * di avvio (vedi la nota su FIN_LOG_TETTO/FIN_LOG_TRONCA sopra per la
-     * misura). Si usa FIN_LOG_TETTO e non FIN_LOG_TRONCA apposta: il tetto
-     * del controllo deve stare SOPRA la soglia di troncamento applicativo,
-     * mai allo stesso valore, altrimenti il troncamento diventa
-     * irraggiungibile (vedi il commento sopra la macro). */
+    /* Raise IMMEDIATELY before the first serial line arrives: an EDIT's
+     * default 30000-char limit fills within seconds of boot (see the note on
+     * FIN_LOG_TETTO/FIN_LOG_TRONCA above for the measurement). Use
+     * FIN_LOG_TETTO and not FIN_LOG_TRONCA on purpose: the control cap must
+     * stay ABOVE the application truncation threshold, never equal, or
+     * truncation becomes unreachable (see the comment above the macro). */
     SendMessageA(fin_log, EM_SETLIMITTEXT, FIN_LOG_TETTO, 0);
     }
 
-    /* LA FINESTRA SI CREA ALLA DIMENSIONE DI RIFERIMENTO E POI SI SCALA. Al
-     * momento di CreateWindowA non esiste ancora un HWND a cui chiedere il DPI,
-     * quindi 760x520 sono pixel di riferimento: su questa macchina, a 200%,
-     * sarebbero la META' della finestra che serve. Si scalano appena l'handle
-     * esiste.
+    /* CREATE AT REFERENCE SIZE, THEN SCALE. At CreateWindowA time no HWND
+     * exists yet to query DPI, so 760x520 are reference pixels: on this
+     * machine at 200% that would be HALF the window needed. Scale as soon as
+     * the handle exists.
      *
-     * Poi si dispone A MANO invece di contare sul WM_SIZE di SetWindowPos: a 96
-     * DPI la dimensione non cambia, nessun WM_SIZE arriva, e i controlli
-     * resterebbero a geometria zero -- una finestra vuota su ogni schermo non
-     * scalato. Cioe' il guasto piu' facile da introdurre qui, e il piu' visibile.
+     * Then lay out EXPLICITLY instead of relying on WM_SIZE from
+     * SetWindowPos: at 96 DPI the size does not change, no WM_SIZE arrives,
+     * and controls stay at zero geometry -- a blank window on every unscaled
+     * monitor. The easiest bug to introduce here, and the most visible.
      */
     {
         UINT dpi = dpi_di_finestra(fin_hwnd);

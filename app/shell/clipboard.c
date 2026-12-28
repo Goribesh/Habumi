@@ -2,160 +2,151 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full text
+ * is in the LICENSE file at the root of this repository.
  */
 
-/* clipboard.c -- il lato host degli appunti condivisi: il server, la sorveglianza
- * degli appunti di Windows, e il cablaggio fra i due.
+/* clipboard.c -- host side of shared clipboard: server, Windows clipboard
+ * listener, and the wiring between them.
  *
- * COSA NON STA QUI, ed e' la ragione per cui questo file resta leggibile: il
- * formato della trama, il tetto e la guardia contro l'eco stanno in
- * clipboard-frame.c, dove si provano senza rete e senza VM. Qui c'e' solo cio' che
- * una prova non puo' toccare -- Winsock, WM_CLIPBOARDUPDATE, due thread -- e
- * quando qualcosa di deciso finisce in questo file, quella decisione smette di
- * essere provata.
+ * WHAT DOES NOT LIVE HERE, which is why this file stays readable: frame format,
+ * cap, and echo guard live in clipboard-frame.c, where they are tested without
+ * networking or a VM. Only what a unit test cannot touch lives here -- Winsock,
+ * WM_CLIPBOARDUPDATE, two threads -- and whenever a decision lands in this
+ * file, it stops being unit-tested.
  *
- * I DUE THREAD, e chi tocca cosa. Il thread del SERVER (creato qui) possiede i
- * socket, il buffer di lettura e la composizione delle trame; il thread della
- * FINESTRA (quello di main.c) possiede gli appunti di Windows. Nessuno dei due
- * fa il lavoro dell'altro, e i due punti in cui si passano qualcosa sono i soli
- * protetti dal lucchetto:
+ * THE TWO THREADS, and who touches what. The SERVER thread (created here) owns
+ * the sockets, the read buffer, and frame assembly; the WINDOW thread (main.c)
+ * owns the Windows clipboard. Neither does the other's job, and the two points
+ * where they pass data are the only ones guarded by the lock:
  *
- *   guest  -> Windows: ap_verso_windows, consegnato con PostMessage perche'
- *                      SetClipboardData VUOLE il thread che possiede la
- *                      finestra -- da un altro thread non fallisce con un
- *                      errore, fa una cosa diversa;
- *   Windows -> guest:  ap_verso_guest, che il thread del server raccoglie al
- *                      giro successivo. Il thread della finestra NON chiama mai
- *                      send(): un guest che smette di leggere terrebbe ferma la
- *                      send fino alla propria scadenza, e con essa il pannello
- *                      del registro. E' la stessa ragione per cui il server non
- *                      sta sul thread della finestra.
+ *   guest  -> Windows: ap_verso_windows, delivered with PostMessage because
+ *                      SetClipboardData REQUIRES the thread that owns the
+ *                      window -- from another thread it does not fail with an
+ *                      error, it does something different;
+ *   Windows -> guest:  ap_verso_guest, picked up by the server thread on the
+ *                      next turn. The window thread NEVER calls send(): a
+ *                      guest that stops reading would stall send() until its
+ *                      timeout, freezing the log panel with it. Same reason
+ *                      the server does not run on the window thread.
  *
- * LA MEMORIA. Il tetto e' 1 MiB e i buffer che lo devono contenere sono sei
- * (lettura, estrazione, composizione, i due di consegna, e le due guardie
- * contro l'eco che ricordano un valore intero per verso): ~7 MiB di BSS, cioe'
- * pagine azzerate che il sistema materializza solo quando si copia davvero, in
- * un processo che poco dopo avvia una VM da 6 GB. Allocarle a runtime avrebbe
- * aggiunto un modo di fallire per risparmiare pagine che non si toccano.
+ * MEMORY. The cap is 1 MiB and six buffers must hold it (read, extract,
+ * compose, the two handoff buffers, and the two echo guards remembering one
+ * full value per direction): ~7 MiB of BSS, i.e., zero pages the OS backs only
+ * when actually copied, inside a process that soon starts a 6 GB VM. Dynamic
+ * allocation would add a failure mode to save untouched pages.
  */
-#include <winsock2.h>   /* PRIMA di windows.h: incluso dopo, windows.h tira
-                         * dentro il winsock.h di prima generazione e i due
-                         * header ridefiniscono le stesse struct. L'errore che
-                         * ne esce nomina fd_set, non l'ordine delle
-                         * inclusioni. shell.h include windows.h a sua volta,
-                         * quindi questa riga deve stare anche prima di quello. */
+#include <winsock2.h>   /* BEFORE windows.h: included after, windows.h pulls in
+                         * first-generation winsock.h and the two headers
+                         * redefine the same structs. The resulting error names
+                         * fd_set, not include order. shell.h includes
+                         * windows.h too, so this line must precede it too. */
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
 #include "shell.h"
 #include "clipboard-frame.h"
 
-/* Ogni quanto il thread del server si sveglia quando non succede niente.
+/* How often the server thread wakes when nothing happens.
  *
- * PERCHE' UN RISVEGLIO E NON UN RISVEGLIO SU RICHIESTA: il thread deve fare tre
- * cose (accettare, leggere, mandare cio' che la finestra ha lasciato) e solo le
- * prime due hanno un descrittore su cui select possa aspettare. Svegliare la
- * select dalla terza vorrebbe dire una coppia di socket collegati a se stessi
- * solo per suonare il campanello. Il costo di questa scelta e' un risveglio
- * ogni 200 ms su un thread che dorme, e fino a 200 ms di ritardo fra il Ctrl+C
- * su Windows e l'arrivo nel guest: invisibile a chi poi deve incollare. */
+ * WHY A WAKEUP POLL INSTEAD OF ON-DEMAND WAKEUP: the thread does three things
+ * (accept, read, send what the window left) and only the first two have a
+ * descriptor select can wait on. Waking select for the third would mean a
+ * loopback socket pair just to ring a doorbell. The cost of this choice is one
+ * wakeup every 200 ms on a sleeping thread, and up to 200 ms delay between
+ * Ctrl+C on Windows and arrival in the guest: invisible to whoever pastes. */
 #define AP_PASSO_MS 200
 
-/* Quanto si concede a una send prima di dichiararla persa.
+/* How long a send is allowed before declaring it lost.
  *
- * SERVE PERCHE' ALTRIMENTI IL SERVER SI PIANTA: un guest che smette di leggere
- * riempie la finestra di ricezione, la send si ferma per sempre, e da li' in poi
- * il thread non accetta piu' nessuna connessione nuova -- cioe' proprio la via
- * con cui un guest riavviato si ripara da se'. Scaduta la send, la connessione
- * si CHIUDE e non si riprova: dopo una send scaduta non si sa quanti byte siano
- * partiti, quindi il flusso ha perso l'allineamento fra le trame e l'unica cosa
- * onesta e' ricominciare. */
+ * NEEDED SO THE SERVER DOES NOT STALL: a guest that stops reading fills the
+ * receive window, send blocks forever, and from then on the thread never
+ * accepts a new connection -- the very path by which a restarted guest heals
+ * itself. After send timeout, the connection CLOSES and is not retried: after
+ * a timed-out send we do not know how many bytes left, so frame alignment is
+ * lost and the only honest thing is to start over. */
 #define AP_INVIO_MS 2000
 
-/* La porta che l'APK del guest ha COMPILATA DENTRO (PORTA in
- * guest/appunti-guest/src/com/godziller/habumi/clipboard/ServizioAppunti.java). Serve solo
- * a poter avvisare quando porta_appunti se ne discosta: vedi appunti_avvia.
- * Se un giorno si cambia la costante di la', va cambiata anche qui -- e finche'
- * sono due numeri in due linguaggi, l'unica difesa e' che il guscio se ne
- * accorga e lo scriva. */
+/* The port compiled into the guest APK (PORTA in
+ * guest/appunti-guest/src/com/godziller/habumi/clipboard/ServizioAppunti.java).
+ * Used only to warn when porta_appunti differs from it: see appunti_avvia.
+ * If the constant changes over there, it must change here too -- while they
+ * are two numbers in two languages, the only defense is the shell noticing and
+ * logging it. */
 #define AP_PORTA_APK 15556
 
-/* --- lo stato ------------------------------------------------------------ */
+/* --- state --------------------------------------------------------------- */
 
 static SOCKET ap_ascolto = INVALID_SOCKET;
-/* UNA SOLA connessione per volta. Il thread del server e' l'unico che la scrive;
- * il thread della finestra la legge (per sapere se c'e' qualcuno) sotto il
- * lucchetto, perche' fra il suo controllo e la chiusura da parte dell'altro
- * thread ci sta un istante. */
+/* ONE connection at a time. Only the server thread writes it; the window
+ * thread reads it (to see if anyone is connected) under the lock, because a
+ * moment sits between its check and the other thread closing it. */
 static SOCKET ap_cliente = INVALID_SOCKET;
 static HANDLE ap_thread_h;
 static volatile LONG ap_fermare;
 static CRITICAL_SECTION ap_lucchetto;
 static bool ap_acceso;
 
-/* Il buffer di lettura, e i byte gia' arrivati che non formano ancora una trama
- * intera. Grande quanto la trama piu' grande che il tetto permette: cosi' una
- * trama al tetto ci sta sempre per intero, e "non ci sta" non e' uno stato che
- * questo codice debba saper gestire. Solo il thread del server lo tocca. */
+/* Read buffer and already-arrived bytes not yet forming a complete frame.
+ * Sized to the largest frame the cap allows: a max-size frame always fits
+ * whole, so "doesn't fit" is not a state this code has to handle. Touched only
+ * by the server thread. */
 static unsigned char ap_rx[AP_TRAMA_INTESTAZIONE + AP_TETTO_BYTE];
 static size_t ap_rx_n;
-/* Dove ap_trama_estrai consegna il testo, e dove si compone quello in uscita.
- * Entrambi del solo thread del server. */
+/* Where ap_trama_estrai delivers text, and where outgoing frames are composed.
+ * Both owned solely by the server thread. */
 static char ap_rx_testo[AP_TETTO_BYTE];
 static unsigned char ap_tx[AP_TRAMA_INTESTAZIONE + AP_TETTO_BYTE];
 
-/* Consegna server -> finestra. */
+/* Server -> window handoff. */
 static char ap_verso_windows[AP_TETTO_BYTE];
 static size_t ap_verso_windows_n;
 static bool ap_verso_windows_pronto;
 
-/* Consegna finestra -> server. Un byte in piu' del tetto perche' qui ci finisce
- * la conversione da UTF-16, che porta con se' il terminatore: la TRAMA non lo
- * trasporta, ma WideCharToMultiByte lo scrive comunque e senza questo byte un
- * testo esattamente al tetto uscirebbe dal buffer di uno. */
+/* Window -> server handoff. One extra byte over the cap because UTF-16
+ * conversion lands here and brings its terminator: the FRAME does not carry
+ * it, but WideCharToMultiByte writes it anyway and without this byte a text
+ * right at the cap would overflow by one. */
 static char ap_verso_guest[AP_TETTO_BYTE + 1];
 static size_t ap_verso_guest_n;
 static bool ap_verso_guest_pronto;
 
-/* LE DUE GUARDIE CONTRO L'ECO, una per verso, e servono entrambe.
+/* THE TWO ECHO GUARDS, one per direction, both required.
  *
- * ap_eco_dal_guest ricorda l'ultimo testo ARRIVATO dal guest e viene consultato
- * prima di mandare: senza, scrivere negli appunti di Windows fa scattare
- * WM_CLIPBOARDUPDATE, quel testo torna al guest, il guest lo riscrive nei suoi
- * appunti, il suo listener scatta, e i due lati si rimbalzano la stessa riga per
- * sempre. E' il modo in cui questa funzione si rompe.
+ * ap_eco_dal_guest remembers the last text RECEIVED from the guest and is
+ * checked before sending: without it, writing to the Windows clipboard fires
+ * WM_CLIPBOARDUPDATE, that text goes back to the guest, the guest writes it to
+ * its clipboard, its listener fires, and both sides bounce the same line
+ * forever. That is how this feature breaks.
  *
- * ap_eco_verso_guest ricorda l'ultimo testo MANDATO e viene consultato prima di
- * scrivere negli appunti di Windows: chiude lo stesso anello percorso
- * nell'altro senso, e non si appoggia al fatto che l'app del guest abbia la
- * propria guardia. Una guardia sola avrebbe funzionato finche' l'altro lato
- * fosse stato scritto bene, cioe' avrebbe reso il difetto piu' raro invece di
- * impossibile.
+ * ap_eco_verso_guest remembers the last text SENT and is checked before
+ * writing to the Windows clipboard: closes the same loop in the other
+ * direction, and does not rely on the guest app having its own guard. A single
+ * guard would work only while the other side is bug-free, making the loop
+ * rarer instead of impossible.
  *
- * Statiche e non locali: ApEco pesa un AP_TETTO_BYTE pieno e lo stack di default
- * su Windows e' 1 MiB -- una di queste su una pila salta prima della prima riga.
+ * Static, not local: ApEco weighs a full AP_TETTO_BYTE and Windows' default
+ * stack is 1 MiB -- one of these on the stack blows before the first line.
  *
- * ap_eco_verso_guest la tocca solo il thread del server (la scrive quando manda,
- * la legge quando riceve). ap_eco_dal_guest la scrive il server e la legge la
- * finestra, quindi passa dal lucchetto. */
+ * ap_eco_verso_guest is touched only by the server thread (written on send,
+ * read on receive). ap_eco_dal_guest is written by the server and read by the
+ * window, so it goes through the lock. */
 static ApEco ap_eco_dal_guest;
 static ApEco ap_eco_verso_guest;
 
-/* "L'assenza del guest e' gia' stata detta". Vedi appunti_host_cambiati per
- * perche' quella riga non si ripete. Sotto lucchetto: la scrive la finestra, la
- * azzera il server quando qualcuno si collega. */
+/* "Guest absence already logged." See appunti_host_cambiati for why that line
+ * is not repeated. Under lock: written by window, cleared by server on
+ * connect. */
 static bool ap_assenza_detta;
 
-/* --- il thread del server ------------------------------------------------ */
+/* --- server thread ------------------------------------------------------- */
 
-/* La lunghezza annunciata nei quattro byte dell'intestazione, SOLO per il
- * messaggio di registro: la decisione di rifiutare l'ha gia' presa
- * ap_trama_estrai, e non si duplica qui -- due copie della stessa regola sono
- * due regole che un giorno divergono. Si legge byte per byte, come
- * clipboard-frame.c la scrive, e per la stessa ragione: su ARM64 il nativo e'
- * little-endian e un memcpy dell'intero darebbe un numero diverso. */
+/* Declared length from the four header bytes, ONLY for the log message: the
+ * decision to refuse was already made by ap_trama_estrai and is not duplicated
+ * here -- two copies of the same rule are two rules that diverge one day. Read
+ * byte by byte, just as clipboard-frame.c writes it, for the same reason: on
+ * ARM64 native order is little-endian and memcpy of the int would give a
+ * different number. */
 static unsigned long ap_dichiarata(const unsigned char *b)
 {
     return ((unsigned long)b[0] << 24) | ((unsigned long)b[1] << 16) |
@@ -171,10 +162,10 @@ static void ap_chiudi_cliente(void)
     closesocket(ap_cliente);
     ap_cliente = INVALID_SOCKET;
     LeaveCriticalSection(&ap_lucchetto);
-    /* I byte a meta' della connessione di prima NON sopravvivono alla
-     * connessione: interpretarli insieme a quelli della prossima darebbe una
-     * lunghezza composta da due flussi diversi, cioe' spazzatura che sembra una
-     * trama. */
+    /* Partial bytes from the prior connection do NOT survive across
+     * connections: mixing them with the next connection's bytes would yield a
+     * length spliced from two different streams -- garbage disguised as a
+     * frame. */
     ap_rx_n = 0;
 }
 
@@ -188,24 +179,23 @@ static void ap_accetta(void)
                       "in listen", WSAGetLastError());
         return;
     }
-    /* UNA CONNESSIONE PER VOLTA, E VINCE L'ULTIMA. Il caso vero e' l'app del
-     * guest che si riavvia: la sua connessione di prima puo' restare aperta a
-     * lungo dal nostro lato (un guest che sparisce non manda nessun FIN), e
-     * tenendo la vecchia il guest nuovo non parlerebbe mai con nessuno --
-     * cioe' la riconnessione a scalare, che e' il modo in cui questa funzione
-     * si ripara da se', non servirebbe a niente. */
+    /* ONE CONNECTION AT A TIME, LAST ONE WINS. The real case is the guest app
+     * restarting: its old connection can stay open on our side for a long time
+     * (a vanishing guest sends no FIN), and keeping the old one would mean the
+     * new guest talks to nobody -- breaking backoff reconnection, the very way
+     * this feature heals itself. */
     if (ap_cliente != INVALID_SOCKET) {
         registro_riga(REG_GUSCIO, "clipboard: new connection from the guest, the "
                                   "previous one closes (the last one wins)");
         ap_chiudi_cliente();
     }
-    /* Nemmeno la connessione accettata si eredita, per la stessa ragione
-     * dell'ascoltatore (vedi appunti_avvia): QEMU si riavvia a ogni riprova, e
-     * un socket accettato che finisse dentro l'orfano terrebbe in vita una
-     * connessione che dal nostro lato e' chiusa. */
+    /* Accepted connections are not inherited either, for the same reason as
+     * the listener (see appunti_avvia): QEMU restarts on every retry, and an
+     * inherited accepted socket inside an orphan would keep alive a connection
+     * already closed on our side. */
     SetHandleInformation((HANDLE)nuovo, HANDLE_FLAG_INHERIT, 0);
-    /* La scadenza in scrittura si mette PRIMA di usare il socket: vedi
-     * AP_INVIO_MS per cosa impedisce. */
+    /* Set send timeout BEFORE using the socket: see AP_INVIO_MS for what it
+     * prevents. */
     setsockopt(nuovo, SOL_SOCKET, SO_SNDTIMEO, (const char *)&scadenza,
                sizeof(scadenza));
     EnterCriticalSection(&ap_lucchetto);
@@ -216,36 +206,34 @@ static void ap_accetta(void)
     registro_riga(REG_GUSCIO, "clipboard: the guest connected");
 }
 
-/* Consegna al thread della finestra il testo appena estratto. */
+/* Hands freshly extracted text to the window thread. */
 static void ap_consegna_a_windows(const char *testo, size_t n)
 {
     HWND h;
 
-    /* GUARDIA 1 DI 2. Se e' identico a cio' che gli abbiamo appena mandato noi,
-     * e' l'eco del guest: gli appunti di Windows contengono gia' quel testo, e
-     * riscriverlo farebbe scattare WM_CLIPBOARDUPDATE e ripartire l'anello.
-     * Si tace, perche' non e' un errore: e' il caso normale ogni volta che il
-     * guest riceve qualcosa. */
+    /* GUARD 1 OF 2. If identical to what we just sent, it is the guest's echo:
+     * the Windows clipboard already holds that text, and rewriting it would
+     * fire WM_CLIPBOARDUPDATE and restart the loop. Stay quiet because it is
+     * not an error: it is the normal case whenever the guest receives text. */
     if (ap_eco_uguale(&ap_eco_verso_guest, testo, n)) {
         return;
     }
     EnterCriticalSection(&ap_lucchetto);
     memcpy(ap_verso_windows, testo, n);
     ap_verso_windows_n = n;
-    /* Se il thread della finestra non ha ancora consumato la consegna
-     * precedente, questa la sostituisce: per degli appunti l'ultimo valore e'
-     * l'unico che conta, e accodarli mostrerebbe all'utente un testo vecchio. */
+    /* If the window thread has not consumed the previous handoff yet, this
+     * replaces it: for a clipboard the latest value is all that matters, and
+     * queuing them would show the user stale text. */
     ap_verso_windows_pronto = true;
-    /* SI RICORDA PRIMA DI SCRIVERE, non dopo: la scrittura negli appunti fa
-     * scattare WM_CLIPBOARDUPDATE, e la notifica puo' arrivare prima che questo
-     * thread torni a girare. Ricordando dopo, l'anello avrebbe gia' fatto il
-     * primo giro. */
+    /* REMEMBER BEFORE WRITING, not after: writing to the clipboard triggers
+     * WM_CLIPBOARDUPDATE, and the notification can arrive before this thread
+     * runs again. Remembering afterward would let the loop take one spin. */
     ap_eco_ricorda(&ap_eco_dal_guest, testo, n);
     LeaveCriticalSection(&ap_lucchetto);
 
-    /* PostMessage e non SendMessage: SendMessage aspetterebbe che il thread
-     * della finestra abbia finito, e se quello e' fermo in un dialogo modale
-     * (il trascinamento ne apre uno) il server resterebbe fermo con lui. */
+    /* PostMessage, not SendMessage: SendMessage would wait for the window
+     * thread to finish, and if it is sitting in a modal dialog (drag-and-drop
+     * opens one) the server would block with it. */
     h = finestra_handle();
     if (h) {
         PostMessageA(h, GUSCIO_MSG_APPUNTI_GUEST, 0, 0);
@@ -271,13 +259,13 @@ static void ap_leggi(void)
     }
     ap_rx_n += (size_t)letti;
 
-    /* Un ciclo e non un solo tentativo: TCP e' un flusso, e in una sola lettura
-     * possono esserci due trame -- succede appena due copie si susseguono in
-     * fretta. Fermarsi alla prima lascerebbe la seconda nel buffer fino alla
-     * lettura successiva, cioe' consegnerebbe un testo vecchio al prossimo giro.
+    /* Loop rather than a single attempt: TCP is a stream, and one read can
+     * contain two frames -- happens whenever two copies happen back to back.
+     * Stopping at the first would leave the second in the buffer until the
+     * next read, delivering stale text on the next turn.
      *
-     * Lo spazio nel buffer non puo' finire: quel che resta e' sempre meno di una
-     * trama intera, e una trama intera ci sta per costruzione (vedi ap_rx). */
+     * Buffer space cannot run out: what remains is always less than one full
+     * frame, and a full frame fits by construction (see ap_rx). */
     for (;;) {
         size_t lung = 0;
         size_t usati = 0;
@@ -285,14 +273,14 @@ static void ap_leggi(void)
                                     sizeof(ap_rx_testo), &lung, &usati);
 
         if (esito == 0) {
-            return;   /* servono altri byte: si aspetta la prossima lettura */
+            return;   /* more bytes needed: wait for the next read */
         }
         if (esito < 0) {
-            /* OLTRE IL TETTO. Si chiude, e si dice QUANTI byte erano: senza il
-             * numero, chi legge il registro non sa se ha copiato un file enorme
-             * o se il flusso si e' disallineato. L'intestazione c'e' di certo --
-             * ap_trama_estrai non puo' rispondere -1 senza averla letta --
-             * quindi rileggerla per il messaggio e' sicuro. */
+            /* OVER THE CAP. Close, and log HOW MANY bytes: without the number,
+             * someone reading the log cannot tell whether a huge file was
+             * copied or the stream lost alignment. The header is definitely
+             * present -- ap_trama_estrai cannot return -1 without reading it
+             * -- so re-reading it for the message is safe. */
             registro_riga(REG_GUSCIO, "clipboard: the guest announced a "
                           "frame of %lu bytes, over the %lu cap: the "
                           "connection closes (refusing instead of "
@@ -307,7 +295,7 @@ static void ap_leggi(void)
     }
 }
 
-/* Manda al guest cio' che il thread della finestra ha lasciato, se c'e'. */
+/* Sends whatever the window thread left for the guest, if anything. */
 static void ap_manda_in_attesa(void)
 {
     size_t trama;
@@ -321,38 +309,36 @@ static void ap_manda_in_attesa(void)
     }
     ap_verso_guest_pronto = false;
     quanti = ap_verso_guest_n;
-    /* La trama si compone QUI, sotto il lucchetto: cosi' il testo condiviso
-     * finisce in un buffer che appartiene a questo thread, e la send parte
-     * SENZA lucchetto. Tenerlo durante la send bloccherebbe il thread della
-     * finestra alla prossima copia per tutta la scadenza dell'invio -- cioe'
-     * riporterebbe nel pannello il congelamento che questo thread esiste per
-     * evitare. */
+    /* Compose the frame HERE under the lock: that copies shared text into a
+     * buffer owned by this thread, so send runs WITHOUT the lock. Holding the
+     * lock during send would block the window thread on the next copy for the
+     * full send timeout -- bringing back the panel freeze this thread exists
+     * to avoid. */
     trama = ap_trama_componi(ap_verso_guest, quanti, ap_tx, sizeof(ap_tx));
-    /* Si ricorda cio' che si sta per mandare PRIMA di mandarlo, per la stessa
-     * ragione dell'altra guardia: l'eco del guest puo' tornare indietro prima
-     * che questa funzione finisca. */
+    /* Remember what is about to be sent BEFORE sending, same reason as the
+     * other guard: the guest's echo can come back before this call returns. */
     ap_eco_ricorda(&ap_eco_verso_guest, ap_verso_guest, quanti);
     LeaveCriticalSection(&ap_lucchetto);
 
     if (trama == 0) {
-        /* Il tetto e' gia' stato controllato da chi ha riempito il buffer, quindi
-         * qui ci si arriva solo se le due regole hanno smesso di concordare. */
+        /* The cap was already checked by whoever filled the buffer, so this is
+         * only reached if the two rules stopped agreeing. */
         registro_riga(REG_GUSCIO, "clipboard: %lu bytes could not be assembled "
                       "into a frame, not sent", (unsigned long)quanti);
         return;
     }
     if (ap_cliente == INVALID_SOCKET) {
-        /* Caduta fra il momento in cui la finestra ha lasciato il testo e adesso.
-         * Nessuna riga: la disconnessione l'ha gia' registrata chi l'ha vista. */
+        /* Dropped between when the window left the text and now. No log line:
+         * whoever saw the disconnect already logged it. */
         return;
     }
     mandati = send(ap_cliente, (const char *)ap_tx, (int)trama, 0);
     if (mandati == SOCKET_ERROR || (size_t)mandati != trama) {
-        /* Anche un invio PARZIALE chiude: su un socket bloccante la send torna
-         * solo quando ha preso tutto, quindi qui ci si arriva con la scadenza
-         * di AP_INVIO_MS -- e dopo quella non si sa quanti byte siano partiti,
-         * cioe' il guest ha in mano mezza intestazione e leggerebbe la prossima
-         * lunghezza dal posto sbagliato. */
+        /* Even a PARTIAL send closes: on a blocking socket send returns only
+         * after taking everything, so reaching here means AP_INVIO_MS timed
+         * out -- and afterward we do not know how many bytes left, meaning the
+         * guest may hold half a header and read the next length from the wrong
+         * offset. */
         registro_riga(REG_GUSCIO, "clipboard: send to the guest failed (%d), the "
                       "connection closes: half a frame would misalign "
                       "every frame after it", WSAGetLastError());
@@ -367,10 +353,9 @@ static DWORD WINAPI ap_thread(LPVOID arg)
 {
     (void)arg;
 
-    /* La lettura del flag passa da Interlocked come la presa del lucchetto in
-     * drop.c: volatile in C impedisce al compilatore di tenersi il valore in
-     * un registro, ma non e' una barriera, e questo flag lo scrive un altro
-     * thread. */
+    /* Read the flag via Interlocked like lock acquisition in drop.c: volatile
+     * in C stops the compiler from caching it in a register, but is not a
+     * barrier, and another thread writes this flag. */
     while (InterlockedCompareExchange(&ap_fermare, 0, 0) == 0) {
         fd_set letti;
         struct timeval scadenza;
@@ -383,9 +368,9 @@ static DWORD WINAPI ap_thread(LPVOID arg)
         }
         scadenza.tv_sec = 0;
         scadenza.tv_usec = AP_PASSO_MS * 1000;
-        /* Il primo argomento e' ignorato da Winsock (che tiene un vettore di
-         * socket, non una maschera di descrittori): si passa 0 come vuole la
-         * documentazione, e non un numero calcolato che sarebbe finto. */
+        /* First arg is ignored by Winsock (which holds a socket array, not a
+         * descriptor bitmask): pass 0 as documented instead of a fake computed
+         * number. */
         pronti = select(0, &letti, NULL, NULL, &scadenza);
         if (pronti == SOCKET_ERROR) {
             registro_riga(REG_GUSCIO, "clipboard: select failed (%d), the server "
@@ -394,11 +379,10 @@ static DWORD WINAPI ap_thread(LPVOID arg)
             break;
         }
         if (pronti > 0) {
-            /* SI LEGGE PRIMA DI ACCETTARE, e l'ordine conta: se nello stesso
-             * giro arrivassero dati sulla connessione vecchia e una connessione
-             * nuova, accettare per primo butterebbe via byte gia' arrivati.
-             * Cosi' invece la connessione vecchia dice l'ultima cosa che aveva
-             * da dire, e solo dopo cede il posto. */
+            /* READ BEFORE ACCEPT, and order matters: if data on the old
+             * connection and a new connection arrive on the same turn,
+             * accepting first would throw away bytes already received. This
+             * way the old connection delivers its last word before yielding. */
             if (ap_cliente != INVALID_SOCKET && FD_ISSET(ap_cliente, &letti)) {
                 ap_leggi();
             }
@@ -411,7 +395,7 @@ static DWORD WINAPI ap_thread(LPVOID arg)
     return 0;
 }
 
-/* --- avvio e arresto ----------------------------------------------------- */
+/* --- startup and shutdown ------------------------------------------------ */
 
 bool appunti_avvia(int porta)
 {
@@ -423,19 +407,19 @@ bool appunti_avvia(int porta)
         return true;
     }
 
-    /* LA PORTA E' COMPILATA DENTRO L'APK DEL GUEST, e questa chiave da sola non
-     * la cambia.
+    /* THE PORT IS COMPILED INTO THE GUEST APK, and this key alone does not
+     * change it.
      *
-     * PERCHE' LO DICIAMO invece di lasciarlo scoprire: l'app del guest chiama
-     * 10.0.2.2 su una costante (PORTA in ServizioAppunti.java), e se qui si
-     * ascolta altrove non si connette. Ma la connessione assente e' un caso
-     * NORMALE -- il guscio puo' non esserci affatto, quando la VM si avvia con
-     * start-android.ps1 -- quindi l'app tace di proposito, e il guasto sarebbe
-     * "gli appunti non funzionano" senza una sola riga da nessuna parte.
+     * WHY WE SAY SO instead of letting users discover it: the guest app calls
+     * 10.0.2.2 on a constant (PORTA in ServizioAppunti.java), and if we listen
+     * elsewhere it fails to connect. But a missing connection is a NORMAL case
+     * -- the shell may not exist at all, when the VM starts via
+     * start-android.ps1 -- so the app stays quiet on purpose, and the fault
+     * would be "clipboard does not work" with not a single line anywhere.
      *
-     * Una manopola che rompe la funzione senza dirlo e' peggio di nessuna
-     * manopola: qui almeno lo dice. Cambiare porta richiede di ricostruire
-     * l'APK con guest/appunti-guest/build.sh e reinstallarlo. */
+     * A knob that breaks the feature without saying so is worse than no knob:
+     * here at least it says so. Changing the port requires rebuilding the APK
+     * with guest/appunti-guest/build.sh and reinstalling it. */
     if (porta != AP_PORTA_APK) {
         registro_riga(REG_GUSCIO, "clipboard: porta_appunti=%d but the guest APK "
                       "calls %d, which is compiled into it: without "
@@ -460,38 +444,37 @@ bool appunti_avvia(int porta)
     memset(&indirizzo, 0, sizeof(indirizzo));
     indirizzo.sin_family = AF_INET;
     indirizzo.sin_port = htons((unsigned short)porta);
-    /* SOLO 127.0.0.1, mai INADDR_ANY: il guest arriva da qui attraverso la rete
-     * dell'emulatore (10.0.2.2 e' l'host visto da dentro), quindi non serve
-     * altro, e su INADDR_ANY questo ascoltatore sarebbe raggiungibile dalla rete
-     * locale. Che resti locale e' comunque un'esposizione dichiarata nella spec:
-     * anche qualunque altro processo di questa macchina puo' collegarsi. */
+    /* 127.0.0.1 ONLY, never INADDR_ANY: the guest reaches here through the
+     * emulator network (10.0.2.2 is the host seen from inside), so nothing
+     * else is needed, and INADDR_ANY would expose this listener to the LAN.
+     * Staying local is still a declared exposure in the spec: any other
+     * process on this machine can connect too. */
     indirizzo.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    /* IL SOCKET NON SI EREDITA, ed e' la riga che impedisce il guasto piu' caro
-     * di questo file.
+    /* THE SOCKET IS NOT INHERITED -- the line that prevents this file's most
+     * expensive bug.
      *
-     * vm.c lancia QEMU con CreateProcessA e bInheritHandles a TRUE (gli serve
-     * per il tubo dello stderr). I socket di Winsock sono handle EREDITABILI di
-     * nascita, quindi senza questa riga habumi-qemu.exe si ritrova una copia di
-     * questo ascoltatore. Finche' tutto va bene non si nota: QEMU non ci fa
-     * nulla. Si nota quando il guscio muore male e QEMU resta orfano, perche'
-     * la porta resta occupata dalla copia dentro l'orfano.
+     * vm.c launches QEMU with CreateProcessA and bInheritHandles = TRUE
+     * (needed for the stderr pipe). Winsock sockets are INHERITABLE handles at
+     * birth, so without this line habumi-qemu.exe gets a copy of this
+     * listener. While all goes well nobody notices: QEMU ignores it. You
+     * notice when the shell dies badly and QEMU stays orphaned, because the
+     * port stays occupied by the copy inside the orphan.
      *
-     * MISURATO, ed e' il motivo per cui la diagnosi era andata altrove:
-     * netstat mostra ancora "127.0.0.1:15556 LISTENING" col PID DEL GUSCIO
-     * MORTO. Si cerca quel processo, non c'e', e si conclude che la porta e'
-     * bloccata da un TIME_WAIT senza padrone. Non lo e': si libera nell'istante
-     * in cui si uccide QEMU.
+     * MEASURED, which is why diagnosis went astray: netstat still shows
+     * "127.0.0.1:15556 LISTENING" with the DEAD SHELL'S PID. You look up that
+     * process, it is gone, and you conclude the port is stuck in an ownerless
+     * TIME_WAIT. It is not: it frees the instant QEMU is killed.
      *
-     * NIENTE SO_REUSEADDR. Era la correzione che sembrava ovvia e non ripara
-     * nulla, MISURATO su questo Windows in quattro casi:
-     *  - TIME_WAIT vero sulla 15556, PID 0, nessun processo vivo -> il bind
-     *    riesce lo stesso, senza opzioni. Il commento di prima aveva ragione:
-     *    il TIME_WAIT e' delle connessioni accettate, non dell'ascoltatore.
-     *  - lo stesso con una connessione a meta' in FIN_WAIT_2.
-     *  - con un ascoltatore vivo, SO_REUSEADDR non ruba la porta come temeva il
-     *    commento di prima: da 10013, non 10048. Peggiora l'errore invece di
-     *    risolvere il caso, perche' 10013 non nomina la porta occupata.
-     *  - con l'orfano vivo, entrambi falliscono. La causa era lui. */
+     * NO SO_REUSEADDR. That was the obvious-looking fix and fixes nothing,
+     * MEASURED on this Windows in four cases:
+     *  - real TIME_WAIT on 15556, PID 0, no live process -> bind succeeds
+     *    anyway, with no options. The old comment was right: TIME_WAIT belongs
+     *    to accepted connections, not the listener.
+     *  - same with a half-closed connection in FIN_WAIT_2.
+     *  - with a live listener, SO_REUSEADDR does not steal the port as the old
+     *    comment feared: it returns 10013 instead of 10048. That makes the
+     *    error worse, since 10013 does not say the port is in use.
+     *  - with the orphan alive, both fail. The orphan was the cause. */
     SetHandleInformation((HANDLE)ap_ascolto, HANDLE_FLAG_INHERIT, 0);
     if (bind(ap_ascolto, (struct sockaddr *)&indirizzo,
              sizeof(indirizzo)) == SOCKET_ERROR) {
@@ -504,11 +487,10 @@ bool appunti_avvia(int porta)
         WSACleanup();
         return false;
     }
-    /* La coda dell'ascolto non e' la regola "una connessione per volta": quella
-     * la applica ap_accetta chiudendo la precedente. Qui una coda cortissima
-     * farebbe rifiutare il tentativo di un guest che si riconnette proprio
-     * mentre stiamo leggendo, e lo costringerebbe ad aspettare il prossimo
-     * tentativo a scalare. */
+    /* Listen backlog is not the "one connection at a time" rule: ap_accetta
+     * enforces that by closing the previous one. A tiny backlog here would
+     * refuse a guest reconnecting right while we are reading, forcing it to
+     * wait for the next backoff step. */
     if (listen(ap_ascolto, SOMAXCONN) == SOCKET_ERROR) {
         registro_riga(REG_GUSCIO, "clipboard: listen failed (%d)",
                       WSAGetLastError());
@@ -543,24 +525,24 @@ bool appunti_ferma(void)
         return true;
     }
     InterlockedExchange(&ap_fermare, 1);
-    /* SI ASPETTA il thread invece di lasciarlo andare: scrive nel registro, e
-     * chiudere il registro sotto un thread che ci scrive e' una scrittura su un
-     * FILE gia' chiuso. L'attesa copre il giro piu' lungo possibile -- un passo
-     * della select piu' una send scaduta -- con un margine. */
+    /* WAIT for the thread instead of detaching: it writes to the log, and
+     * closing the log under a thread writing to it writes to a closed FILE.
+     * The wait covers the longest possible turn -- one select step plus one
+     * timed-out send -- with margin. */
     if (WaitForSingleObject(ap_thread_h,
                             AP_PASSO_MS + AP_INVIO_MS + 1000) != WAIT_OBJECT_0) {
-        /* NON si distrugge niente: il thread e' ancora vivo e possiede i socket
-         * e il lucchetto. Distruggere una sezione critica che un altro thread
-         * puo' avere in mano e' comportamento non definito, e stiamo comunque
-         * uscendo dal processo -- che libera tutto da se'. */
+        /* Destroy NOTHING: the thread is still alive and owns the sockets and
+         * the lock. Destroying a critical section another thread may hold is
+         * undefined behavior, and we are exiting the process anyway -- the OS
+         * frees everything. */
         registro_riga(REG_GUSCIO, "clipboard: the server thread did not "
                                   "stop in time, exiting without waiting for it "
                                   "and without closing the log");
-        /* false, e chi chiama salta registro_chiudi: il thread e' vivo e puo'
-         * essere dentro registro_riga oltre il controllo "if (!reg_aperto)",
-         * che sta FUORI dal lucchetto -- distruggere adesso quella sezione
-         * critica e' comportamento non definito. Il registro svuota a ogni
-         * riga, quindi non chiuderlo non perde nulla. */
+        /* false, so the caller skips registro_chiudi: the thread is alive and
+         * may be inside registro_riga past the "if (!reg_aperto)" check, which
+         * sits OUTSIDE the lock -- destroying that critical section now is
+         * undefined behavior. The log flushes every line, so skipping close
+         * loses nothing. */
         return false;
     }
     CloseHandle(ap_thread_h);
@@ -579,7 +561,7 @@ bool appunti_ferma(void)
     return true;
 }
 
-/* --- il lato Windows, sempre sul thread della finestra ------------------- */
+/* --- Windows side, always on the window thread --------------------------- */
 
 void appunti_host_cambiati(void)
 {
@@ -592,14 +574,12 @@ void appunti_host_cambiati(void)
     if (!ap_acceso) {
         return;
     }
-    /* FORMATO NON TESTUALE: SI IGNORA IN SILENZIO, ed e' una decisione, non una
-     * dimenticanza. WM_CLIPBOARDUPDATE arriva a OGNI copia, compresa quella di
-     * un'immagine o di un file in Esplora risorse: una riga di registro per
-     * ognuna sarebbe rumore che copre le righe che servono.
+    /* NON-TEXT FORMAT: SILENTLY IGNORED, by decision, not oversight.
+     * WM_CLIPBOARDUPDATE fires on EVERY copy, including images or files in
+     * Explorer: one log line per copy would drown out the lines that matter.
      *
-     * Basta chiedere CF_UNICODETEXT: Windows sintetizza da se' quel formato
-     * quando negli appunti c'e' CF_TEXT, quindi controllarli entrambi non
-     * troverebbe nulla di piu'. */
+     * Asking for CF_UNICODETEXT suffices: Windows synthesizes it automatically
+     * when the clipboard holds CF_TEXT, so checking both finds nothing extra. */
     if (!IsClipboardFormatAvailable(CF_UNICODETEXT)) {
         return;
     }
@@ -613,14 +593,13 @@ void appunti_host_cambiati(void)
     LeaveCriticalSection(&ap_lucchetto);
 
     if (!collegato) {
-        /* Nessuna connessione: una riga e NIENT'ALTRO cambia -- nessun dialogo,
-         * gli appunti di Windows restano quelli che l'utente ha appena fatto.
+        /* No connection: one log line and NOTHING else changes -- no dialog,
+         * Windows clipboard stays what the user just copied.
          *
-         * UNA riga per periodo di disconnessione, non una per copia: finche' la
-         * VM non ha avviato (o l'app del guest non c'e' affatto) ogni Ctrl+C
-         * ne produrrebbe una, e sarebbero decine prima che qualcuno si colleghi.
-         * Il flag si azzera in ap_accetta, quindi la prossima disconnessione lo
-         * dice di nuovo. */
+         * ONE line per disconnected period, not one per copy: while the VM is
+         * still booting (or the guest app is absent) every Ctrl+C would log
+         * one, making dozens before anyone connects. The flag resets in
+         * ap_accetta, so the next disconnect logs it again. */
         if (!gia_detto) {
             registro_riga(REG_GUSCIO, "clipboard: no guest connected, what "
                           "you copy here does not reach Android. Not "
@@ -630,10 +609,10 @@ void appunti_host_cambiati(void)
     }
 
     if (!OpenClipboard(finestra_handle())) {
-        /* Gli appunti sono una risorsa di sistema che un solo processo per volta
-         * puo' aprire: un gestore di appunti che stava leggendo li tiene per
-         * qualche millisecondo. NON si riprova in un ciclo: sarebbe un'attesa sul
-         * thread della finestra, cioe' il pannello fermo. */
+        /* The clipboard is a system resource only one process can open at a
+         * time: a clipboard manager reading it holds it for a few ms. Do NOT
+         * retry in a loop: that would wait on the window thread and freeze the
+         * panel. */
         registro_riga(REG_GUSCIO, "clipboard: another application was holding "
                       "the clipboard (%lu), this copy did not reach the guest",
                       GetLastError());
@@ -645,14 +624,13 @@ void appunti_host_cambiati(void)
         CloseClipboard();
         return;
     }
-    /* Prima si MISURA e poi si converte: cosi' il numero da scrivere nel
-     * registro quando si sfonda il tetto e' quello vero, invece di "non ci
-     * stava". Il conteggio comprende il terminatore, che la trama non porta. */
+    /* MEASURE first, then convert: so the number logged when exceeding the cap
+     * is the true byte count instead of "didn't fit". Count includes the
+     * terminator, which the wire frame does not carry. */
     necessari = WideCharToMultiByte(CP_UTF8, 0, largo, -1, NULL, 0, NULL, NULL);
     if (necessari <= 1) {
-        /* Appunti vuoti, o una conversione che non e' riuscita. In nessuno dei
-         * due casi c'e' un testo da mandare, e mandare zero byte farebbe solo
-         * svuotare gli appunti del guest. */
+        /* Empty clipboard, or failed conversion. Neither case has text to
+         * send, and sending zero bytes would only clear the guest clipboard. */
         GlobalUnlock(dati);
         CloseClipboard();
         return;
@@ -671,11 +649,11 @@ void appunti_host_cambiati(void)
     EnterCriticalSection(&ap_lucchetto);
     WideCharToMultiByte(CP_UTF8, 0, largo, -1, ap_verso_guest, necessari,
                         NULL, NULL);
-    /* GUARDIA 2 DI 2. Se e' esattamente l'ultimo testo ARRIVATO dal guest,
-     * questa notifica e' l'effetto della nostra stessa scrittura negli appunti:
-     * rimandarlo indietro riaprirebbe l'anello. L'unico effetto collaterale e'
-     * che ricopiare a mano lo stesso identico testo non lo rispedisce, ed e'
-     * invisibile perche' il guest ce l'ha gia'. */
+    /* GUARD 2 OF 2. If identical to the last text RECEIVED from the guest,
+     * this notification is from our own clipboard write: sending it back would
+     * reopen the loop. The only side effect is that manually re-copying the
+     * exact same text does not re-send it, invisible because the guest already
+     * has it. */
     if (ap_eco_uguale(&ap_eco_dal_guest, ap_verso_guest,
                       (size_t)(necessari - 1))) {
         LeaveCriticalSection(&ap_lucchetto);
@@ -703,9 +681,9 @@ void appunti_guest_arrivato(void)
     }
     EnterCriticalSection(&ap_lucchetto);
     if (!ap_verso_windows_pronto) {
-        /* Due trame nella stessa lettura mandano due messaggi, e la prima
-         * chiamata ha gia' consegnato l'ultimo valore: non e' un errore, e' il
-         * prezzo di tenere un solo posto per la consegna invece di una coda. */
+        /* Two frames in one read post two messages, and the first call already
+         * delivered the latest value: not an error, just the cost of keeping a
+         * single handoff slot instead of a queue. */
         LeaveCriticalSection(&ap_lucchetto);
         return;
     }
@@ -714,9 +692,9 @@ void appunti_guest_arrivato(void)
     caratteri = MultiByteToWideChar(CP_UTF8, 0, ap_verso_windows, (int)byte,
                                     NULL, 0);
     if (caratteri > 0) {
-        /* GMEM_MOVEABLE e non GMEM_FIXED: gli appunti VOGLIONO una maniglia
-         * spostabile, e con un blocco fisso SetClipboardData riesce ma cio' che
-         * incolla l'altra applicazione e' spazzatura. */
+        /* GMEM_MOVEABLE, not GMEM_FIXED: the clipboard REQUIRES a moveable
+         * handle; with a fixed block SetClipboardData succeeds yet the pasting
+         * application receives garbage. */
         blocco = GlobalAlloc(GMEM_MOVEABLE,
                              ((size_t)caratteri + 1) * sizeof(wchar_t));
         if (blocco) {
@@ -724,9 +702,9 @@ void appunti_guest_arrivato(void)
             if (dove) {
                 MultiByteToWideChar(CP_UTF8, 0, ap_verso_windows, (int)byte,
                                     dove, caratteri);
-                /* Il terminatore lo mettiamo noi: la trama non lo trasporta e
-                 * CF_UNICODETEXT lo pretende. Senza, chi incolla legge oltre la
-                 * fine finche' non trova due zeri per caso. */
+                /* We add the terminator: the frame does not carry it and
+                 * CF_UNICODETEXT requires it. Without it, the pasting app
+                 * reads past the end until hitting two zeros by chance. */
                 dove[caratteri] = L'\0';
                 GlobalUnlock(blocco);
             } else {
@@ -755,9 +733,9 @@ void appunti_guest_arrivato(void)
         registro_riga(REG_GUSCIO, "clipboard: SetClipboardData failed (%lu), the "
                       "guest text was not pasted", GetLastError());
         CloseClipboard();
-        /* Solo qui si libera: se SetClipboardData e' riuscita il blocco e' del
-         * SISTEMA, e liberarlo sarebbe una doppia liberazione con l'esplosione
-         * a distanza in un'altra applicazione che incolla. */
+        /* Free only here: once SetClipboardData succeeds the SYSTEM owns the
+         * block, and freeing it would be a double-free exploding later inside
+         * another app when it pastes. */
         GlobalFree(blocco);
         return;
     }

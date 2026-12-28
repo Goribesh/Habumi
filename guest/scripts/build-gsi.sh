@@ -1,23 +1,22 @@
 #!/bin/bash
-# Costruisce una GSI di Android 13 arm64 dall'albero AOSP gia' sincronizzato.
+# Builds an Android 13 arm64 GSI from the already-synced AOSP tree.
 #
-# Perche' costruirla invece di scaricarla: per Android 13 Google non pubblica un
-# link diretto alla GSI, solo l'Android Flash Tool, che e' interattivo e passa dal
-# browser. L'albero AOSP 13 e' gia' sul disco di questa macchina — e' quello che
-# ha prodotto hwcomposer.drm.so — quindi la GSI costa solo tempo di CPU e viene
-# dalla stessa revisione esatta, android-13.0.0_r84.
+# Why build instead of download: for Android 13 Google does not publish a
+# direct GSI link, only the interactive browser-based Android Flash Tool. The
+# AOSP 13 tree is already on disk on this machine -- it is what produced
+# hwcomposer.drm.so -- so the GSI costs only CPU time and comes from the exact
+# same revision, android-13.0.0_r84.
 #
-# Perche' serve. Il system.img di LineageOS per Waydroid ha un SurfaceFlinger
-# patchato: attende vendor.waydroid.display@1.0::IWaydroidDisplay, servizio che
-# pubblica hwcomposer.waydroid.so, cioe' il compositore che stiamo sostituendo.
-# Dipendenza circolare. Una GSI ha un
-# SurfaceFlinger normale.
+# Why it is needed. LineageOS for Waydroid's system.img has a patched
+# SurfaceFlinger: it waits on vendor.waydroid.display@1.0::IWaydroidDisplay, a
+# service published by hwcomposer.waydroid.so -- the very compositor we are
+# replacing. Circular dependency. A GSI has a stock SurfaceFlinger.
 #
-# Il vendor NON si tocca: fornisce vulkan.virtio.so, gralloc.minigbm_gbm_mesa e
-# libEGL_mesa.so, e dichiara ro.vndk.version=33, che combacia con Android 13.
+# vendor is untouched: it provides vulkan.virtio.so, gralloc.minigbm_gbm_mesa,
+# and libEGL_mesa.so, and declares ro.vndk.version=33, matching Android 13.
 #
-# Tempo: la prima compilazione di un target completo impegna tutti i core per
-# un'ora e mezza o due. Il risultato utile e' un solo file, system.img.
+# Time: first full target build saturates all cores for 1.5 to 2 hours. The
+# useful output is a single file, system.img.
 
 set -euo pipefail
 
@@ -28,13 +27,13 @@ LUNCH="${LUNCH:-aosp_arm64-userdebug}"
 [ -d "$TREE" ] || { echo "FERMO: albero assente in $TREE"; exit 1; }
 cd "$TREE"
 
-# Il clang preistorico che serve solo al bitcode di RenderScript e' collegato a
-# libncurses.so.5, che le distro moderne non impacchettano piu': Ubuntu 26.04 ha
-# soltanto la variante wide, libncursesw.so.6. Senza il collegamento la
-# compilazione muore dopo venti minuti di analisi, al primo target di
-# RENDERSCRIPT_BITCODE, con quindici errori identici:
+# The prehistoric clang used only for RenderScript bitcode links against
+# libncurses.so.5, which modern distros no longer package: Ubuntu 26.04 only
+# ships the wide variant, libncursesw.so.6. Without the symlink the build dies
+# twenty minutes into analysis on the first RENDERSCRIPT_BITCODE target with
+# fifteen identical errors:
 #   clang.real: error while loading shared libraries: libncurses.so.5
-# Si verifica prima, perche' l'errore arriva tardi e sembra un problema di AOSP.
+# Check up front because the error arrives late and looks like an AOSP issue.
 RS_CLANG="prebuilts/clang/host/linux-x86/clang-3289846/bin/clang.real"
 if [ -x "$RS_CLANG" ] && ! "$RS_CLANG" --version >/dev/null 2>&1; then
     cat <<'EOF'
@@ -54,8 +53,8 @@ EOF
 fi
 
 echo "=== configurazione: $LUNCH"
-# set -u resta spento da qui: envsetup.sh e le funzioni che installa leggono
-# variabili non definite e muoiono con "TOP: unbound variable".
+# Keep set -u off from here: envsetup.sh and the functions it installs read
+# unset variables and die with "TOP: unbound variable".
 set +u
 source build/envsetup.sh
 lunch "$LUNCH"
@@ -67,11 +66,11 @@ echo "=== risultato"
 OUT="$TREE/out/target/product/generic_arm64"
 ls -l "$OUT/system.img"
 
-# Nessuna conversione: contrariamente a quanto si aspetterebbe da un'immagine di
-# fabbrica, il system.img del target aosp_arm64 e' **gia' raw**. Provato a passarlo
-# a simg2img, che risponde "Failed to read sparse file" — perche' sparso non e'.
+# No conversion needed: contrary to what you might expect from a factory image,
+# aosp_arm64's system.img is **already raw**. Running simg2img fails with
+# "Failed to read sparse file" -- because it is not sparse.
 #   file system.img -> Linux rev 1.0 ext2 filesystem data (extents) (large files)
-# Si monta direttamente con mount -o loop e QEMU lo usa come disco cosi' com'e'.
+# It mounts directly with mount -o loop and QEMU uses it as a disk as-is.
 echo "=== tipo di immagine e impronta"
 file "$OUT/system.img"
 sha256sum "$OUT/system.img"

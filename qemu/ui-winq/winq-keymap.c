@@ -2,20 +2,20 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
-/* winq-keymap.c -- vedi winq-keymap.h per il confine che questo file rispetta. */
+/* winq-keymap.c -- see winq-keymap.h for the boundary this file respects. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "winq-keymap.h"
 
 typedef struct {
-    int     vk;          /* virtual-key di Windows */
+    int     vk;          /* Windows virtual-key code */
     int32_t x_pm, y_pm;
-    bool    giu;         /* il dito sintetico e' appoggiato adesso */
+    bool    giu;         /* the synthetic finger is currently down */
 } MappaTocco;
 
 struct Mappa {
@@ -23,38 +23,38 @@ struct Mappa {
     int        n_tocchi;
 
     bool       joy_c_e;
-    int        joy_vk[4];        /* su, sinistra, giu', destra */
+    int        joy_vk[4];        /* up, left, down, right */
     bool       joy_premuto[4];
     int32_t    joy_cx, joy_cy, joy_r;
     bool       joy_giu;
 
-    /* Proporzioni dell'area cliente in pixel, zero finche' nessuno le ha
-     * dette. Vedi mappa_imposta_proporzioni in winq-keymap.h: servono a tenere
-     * ROTONDO il raggio del joystick, che il formato esprime in permille del
-     * lato corto mentre le coordinate sono in permille dei due lati. */
+    /* Client-area dimensions in pixels, zero until someone supplies them.
+     * See mappa_imposta_proporzioni in winq-keymap.h: used to keep the
+     * joystick radius ROUND, since the format expresses it in per mille of the
+     * short side while coordinates are in per mille of both sides. */
     int32_t    prop_w, prop_h;
 
-    /* modo impara */
+    /* learn mode */
     bool            imp_attivo;
     MappaImparaTipo imp_tipo;
     int             imp_vk;
     bool            imp_ha_centro;
     int32_t         imp_cx, imp_cy;
 
-    /* Il raggio dell'ULTIMO modo impara del joystick che si e' concluso: quello
-     * che il gesto ha MISURATO e quello che e' finito nella mappa. Sono diversi
-     * quando raggio_dentro_area ha dovuto ridurlo, ed e' l'unico modo che il
-     * chiamante ha di accorgersene -- vedi mappa_impara_raggio. */
+    /* Radius of the LAST completed joystick learn mode: what the gesture
+     * MEASURED and what ended up in the map. They differ when
+     * raggio_dentro_area had to clamp it, which is the only way the caller can
+     * notice -- see mappa_impara_raggio. */
     bool            imp_r_noto;
     int32_t         imp_r_misurato, imp_r_usato;
 };
 
-/* L'elenco CHIUSO dei nomi dei tasti. Un nome fuori da qui e' un errore di
- * lettura e non un tasto ignorato in silenzio: una mappa in cui una riga non
- * fa niente, e nessuno lo dice, e' peggio di una mappa rifiutata. */
+/* CLOSED list of key names. Any name outside it is a parse error, not a
+ * silently ignored key: a map where a line does nothing without saying so is
+ * worse than a rejected map. */
 static const struct { const char *nome; int vk; } tasti[] = {
-    /* I nomi inglesi vengono prima: vk_a_nome li salva nei nuovi profili.
-     * Le vecchie grafie restano leggibili nei profili gia' esistenti. */
+    /* English names come first: vk_a_nome writes them into new profiles.
+     * Older spellings remain readable in existing profiles. */
     { "SPACE", 0x20 }, { "ENTER", 0x0D }, { "SHIFT", 0x10 },
     { "UP", 0x26 }, { "DOWN", 0x28 }, { "LEFT", 0x25 }, { "RIGHT", 0x27 },
     { "SPAZIO", 0x20 }, { "INVIO", 0x0D }, { "MAIUSC", 0x10 },
@@ -65,7 +65,7 @@ static const struct { const char *nome; int vk; } tasti[] = {
     { "F9", 0x78 }, { "F10", 0x79 }, { "F11", 0x7A }, { "F12", 0x7B }
 };
 
-/* Ritorna il virtual-key, o -1 se il nome non e' riconosciuto. */
+/* Returns the virtual-key code, or -1 if the name is unrecognized. */
 static int nome_a_vk(const char *s)
 {
     size_t i;
@@ -80,8 +80,8 @@ static int nome_a_vk(const char *s)
     return -1;
 }
 
-/* Il giro inverso di nome_a_vk, per i tasti che hanno un nome per esteso.
- * Ritorna NULL per lettere e cifre, che si scrivono da se'. */
+/* Inverse of nome_a_vk, for keys with long names. Returns NULL for letters
+ * and digits, which write themselves. */
 static const char *vk_a_nome(int vk)
 {
     size_t i;
@@ -104,10 +104,10 @@ void mappa_distruggi(Mappa *m)
 
 void mappa_imposta_proporzioni(Mappa *m, int larghezza_px, int altezza_px)
 {
-    /* Una misura non positiva (finestra ridotta a icona) si registra come
-     * "non so": vedi winq-keymap.h. Non si tiene l'ultima buona, perche' allora
-     * il modulo continuerebbe a rispondere su proporzioni che non sono piu'
-     * quelle dell'area cliente e nessuno saprebbe da dove vengono. */
+    /* A non-positive dimension (minimized window) is recorded as "unknown":
+     * see winq-keymap.h. Do not keep the last good value, or the module would
+     * keep answering with dimensions that no longer match the client area and
+     * nobody would know where they came from. */
     if (larghezza_px <= 0 || altezza_px <= 0) {
         m->prop_w = 0;
         m->prop_h = 0;
@@ -117,20 +117,20 @@ void mappa_imposta_proporzioni(Mappa *m, int larghezza_px, int altezza_px)
     m->prop_h = altezza_px;
 }
 
-/* Il lato corto in pixel, o zero se le proporzioni non sono note. */
+/* Short side in pixels, or zero if dimensions are unknown. */
 static int32_t lato_corto(const Mappa *m)
 {
     if (m->prop_w <= 0 || m->prop_h <= 0) return 0;
     return m->prop_w < m->prop_h ? m->prop_w : m->prop_h;
 }
 
-/* Una lunghezza in permille del LATO CORTO -> la stessa lunghezza in permille
- * della larghezza (pm_x) o dell'altezza (pm_y). v deve essere >= 0: il segno
- * lo mette il chiamante DOPO, o l'arrotondamento verso lo zero della divisione
- * intera renderebbe i due versi asimmetrici.
+/* A length in per mille of the SHORT SIDE -> the same length in per mille of
+ * width (pm_x) or height (pm_y). v must be >= 0: the caller applies the sign
+ * AFTER, or integer division's truncation toward zero would make the two
+ * directions asymmetric.
  *
- * Con le proporzioni non note si risponde v: e' il comportamento di prima che
- * questa conversione esistesse, cioe' quello giusto su un'area quadrata. */
+ * When dimensions are unknown, returns v: the pre-conversion behavior, i.e.
+ * the right answer on a square area. */
 static int32_t pm_x_da_corto(const Mappa *m, int32_t v)
 {
     int32_t corto = lato_corto(m);
@@ -145,10 +145,11 @@ static int32_t pm_y_da_corto(const Mappa *m, int32_t v)
     return (int32_t)(((int64_t)v * corto + m->prop_h / 2) / m->prop_h);
 }
 
-/* Il giro inverso dei due qui sopra, per il modo impara: una lunghezza in
- * permille di larghezza (o di altezza) -> permille del lato corto. Serve a
- * misurare il raggio da due clic senza sommare mele e pere -- senza, lo stesso
- * gesto visivo darebbe raggi quasi doppi a seconda della direzione. */
+/* Inverse of the two functions above, for learn mode: a length in per mille
+ * of width (or height) -> per mille of the short side. Lets us measure the
+ * radius from two clicks without mixing apples and oranges -- without it, the
+ * same visual gesture would give nearly double the radius depending on
+ * direction. */
 static int32_t corto_da_pm_x(const Mappa *m, int32_t v)
 {
     int32_t corto = lato_corto(m);
@@ -169,8 +170,8 @@ int mappa_pm_a_px(int pm, int lato_px)
 
     if (lato_px <= 0) return 0;
     px = ((int64_t)pm * lato_px + 500) / 1000;
-    /* La saturazione, non il troncamento: vedi winq-keymap.h. 1000 permille e'
-     * legale nel formato e deve indicare l'ULTIMO pixel, non il primo fuori. */
+    /* Saturation, not truncation: see winq-keymap.h. 1000 per mille is legal
+     * in the format and must point to the LAST pixel, not the first one out. */
     if (px > lato_px - 1) px = lato_px - 1;
     if (px < 0) px = 0;
     return (int)px;
@@ -189,7 +190,7 @@ int mappa_px_a_pm(int px, int lato_px)
 
 static bool in_intervallo(int v) { return v >= 0 && v <= 1000; }
 
-/* True se dopo l'ultimo campo letto non c'e' altro che spazi o un commento. */
+/* True if after the last parsed field only whitespace or a comment remains. */
 static bool resto_vuoto(const char *s)
 {
     while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') s++;
@@ -202,15 +203,15 @@ bool mappa_carica(Mappa *m, const char *percorso,
     FILE *f;
     char linea[256];
     int n = 0;
-    /* Le proporzioni dell'area cliente NON vengono dal file e sopravvivono a
-     * ogni azzeramento qui dentro, riuscito o fallito: sono una proprieta'
-     * della finestra. Perderle vorrebbe dire che scegliere un profilo dal menu
-     * riporta di nascosto lo stick ellittico fino al primo ridimensionamento --
-     * un guasto che comparirebbe e sparirebbe senza motivo apparente. */
+    /* Client-area dimensions do NOT come from the file and survive every reset
+     * in here, succeeded or failed: they are a window property. Losing them
+     * would mean picking a profile from the menu secretly reverts to an
+     * elliptical stick until the next resize -- a bug appearing and
+     * vanishing for no apparent reason. */
     int32_t prop_w = m->prop_w, prop_h = m->prop_h;
 
-    /* Si azzera SUBITO: qualunque cosa vada storta piu' sotto, la mappa che
-     * resta e' vuota e non quella di prima. Vedi il commento nell'intestazione. */
+    /* Reset IMMEDIATELY: whatever goes wrong below, the remaining map is empty
+     * rather than the previous one. See the comment in the header. */
     memset(m, 0, sizeof(*m));
     m->prop_w = prop_w;
     m->prop_h = prop_h;
@@ -229,18 +230,16 @@ bool mappa_carica(Mappa *m, const char *percorso,
         char *p = linea;
 
         n++;
-        /* IL CONTATORE CONTA LE RIGHE FISICHE, non le chiamate a fgets, e per
-         * riuscirci deve accorgersi quando una riga non ci sta nel buffer.
-         * Senza questo controllo la CODA di una riga lunga veniva analizzata
-         * come una riga a se': il numero di riga si sfasava per tutto il resto
-         * del file e -- peggio -- un semplice COMMENTO lungo faceva rifiutare
-         * il file con "riga non riconosciuta", perche' la sua coda non
-         * cominciava piu' con '#'.
+        /* THE COUNTER COUNTS PHYSICAL LINES, not fgets calls, and to do that it
+         * must notice when a line does not fit in the buffer. Without this
+         * check the TAIL of a long line was parsed as its own line: line
+         * numbers drifted for the rest of the file and -- worse -- a plain long
+         * COMMENT rejected the file with "unrecognized line", because its tail
+         * no longer started with '#'.
          *
-         * L'assenza di '\n' non basta da sola: l'ultima riga di un file puo'
-         * legittimamente non averlo. Si guarda il byte successivo invece di
-         * feof(), che dopo una fgets che ha riempito il buffer esatto non e'
-         * ancora acceso. */
+         * A missing '\n' alone is not enough: the last line of a file may
+         * legitimately omit it. Peek at the next byte instead of feof(), which
+         * is not set yet after an fgets that filled the buffer exactly. */
         if (!strchr(linea, '\n')) {
             int prossimo = fgetc(f);
 
@@ -254,11 +253,11 @@ bool mappa_carica(Mappa *m, const char *percorso,
         while (*p == ' ' || *p == '\t') p++;
         if (*p == '#' || *p == '\n' || *p == '\r' || *p == '\0') continue;
 
-        /* I campi in piu' si scoprono con %n e non con una sscanf che conta i
-         * campi: "%15s %d %d %d %63s" su una riga "tocco" prenderebbe "tocco"
-         * col primo %s e fallirebbe subito sul %d, quindi non scatterebbe MAI
-         * e una riga "tocco Q 100 100 100" verrebbe accettata. %n dice dove
-         * l'analisi si e' fermata, e si guarda cosa resta. */
+        /* Extra fields are caught with %n rather than an sscanf counting
+         * fields: "%15s %d %d %d %63s" on a "touch" line would consume "touch"
+         * with the first %s and immediately fail on %d, so it would NEVER fire
+         * and "touch Q 100 100 100" would be accepted. %n reports where
+         * parsing stopped, and we inspect what remains. */
         consumati = 0;
         if (sscanf(p, "touch %63s %d %d %n", parola, &a, &b, &consumati) == 3
             && consumati > 0) {
@@ -271,11 +270,11 @@ bool mappa_carica(Mappa *m, const char *percorso,
                 snprintf(errore, errore_n, "Unknown key: %s", parola);
                 goto male;
             }
-            /* Un tasto che e' GIA' fra i quattro del joystick non puo' anche
-             * avere un tocco: mappa_tasto prova sempre prima il ramo del
-             * joystick, quindi il tocco non scatterebbe mai e la riga che lo
-             * dichiara sarebbe una mappa che funziona a meta' in silenzio.
-             * Si rifiuta il file, non si inventa un ordine di precedenza. */
+            /* A key that is ALREADY one of the four joystick keys cannot also
+             * have a touch: mappa_tasto always checks the joystick branch
+             * first, so the touch would never fire and the line declaring it
+             * would be a silently half-working map. Reject the file instead of
+             * inventing a precedence order. */
             if (m->joy_c_e) {
                 for (i = 0; i < 4; i++) {
                     if (m->joy_vk[i] == vk) {
@@ -331,11 +330,11 @@ bool mappa_carica(Mappa *m, const char *percorso,
                     goto male;
                 }
             }
-            /* I quattro tasti devono essere tutti DIVERSI. "joystick WWWW"
-             * passava ogni altro controllo e produceva tre indici su quattro
-             * MORTI: mappa_tasto trova il primo che combacia e ritorna, quindi
-             * W sarebbe solo "su" e le altre tre direzioni non esisterebbero,
-             * senza che niente lo dica. */
+            /* All four keys must be DISTINCT. "joystick WWWW" passed every
+             * other check and produced three dead slots out of four:
+             * mappa_tasto finds the first match and returns, so W would only
+             * be "up" and the other three directions would not exist, with
+             * nothing saying so. */
             for (i = 0; i < 4; i++) {
                 for (j = i + 1; j < 4; j++) {
                     if (m->joy_vk[i] == m->joy_vk[j]) {
@@ -346,10 +345,10 @@ bool mappa_carica(Mappa *m, const char *percorso,
                     }
                 }
             }
-            /* Stesso controllo del ramo "tocco" qui sopra, ma nel verso
-             * opposto: il file puo' dichiarare prima i tocchi e poi il
-             * joystick che li contiene, e la collisione va rifiutata in
-             * entrambi gli ordini. */
+            /* Same check as the "touch" branch above, in the opposite order:
+             * the file may declare touches first and then the joystick that
+             * contains them, and the collision must be rejected in both
+             * orders. */
             for (i = 0; i < 4; i++) {
                 for (j = 0; j < m->n_tocchi; j++) {
                     if (m->tocchi[j].vk == m->joy_vk[i]) {
@@ -364,27 +363,27 @@ bool mappa_carica(Mappa *m, const char *percorso,
                 snprintf(errore, errore_n, "Coordinate outside 0..1000");
                 goto male;
             }
-            /* IL CERCHIO SI VALIDA INTERO, non un campo alla volta. Con i tre
-             * campi controllati separatamente "joystick WASD 200 750 250"
-             * passava: premendo A il dito finiva a -50 permille, la conversione
-             * dava una coordinata cliente negativa e il record veniva SCARTATO
-             * a valle. Su, giu' e destra funzionavano, sinistra no, e nessuno
-             * lo diceva. Si rifiuta il file col numero di riga, come per ogni
-             * altra coordinata fuori intervallo (spec sezione 12).
+            /* THE CIRCLE IS VALIDATED AS A WHOLE, not one field at a time.
+             * With the three fields checked separately, "joystick WASD 200 750
+             * 250" passed: pressing A put the finger at -50 per mille, the
+             * conversion produced a negative client coordinate, and the record
+             * was DROPPED downstream. Up, down, and right worked, left did not,
+             * and nothing said why. Reject the file with line number, as for
+             * any other out-of-range coordinate (spec section 12).
              *
-             * E SI VALIDA PER ASSE, con le STESSE due conversioni che
-             * joy_posizione usera' a runtime. Il raggio e' in permille del LATO
-             * CORTO, cx e cy in permille dei rispettivi assi: confrontarli
-             * direttamente somma mele e pere. Su un'area 1600x900
-             * "joystick WASD 150 500 200" veniva rifiutato con "il joystick
-             * esce dall'area", ma premendo A il dito finisce a
-             * 150 - pm_x_da_corto(200) = 37 permille, cioe' ben dentro: un
-             * profilo scritto a mano e perfettamente valido smetteva di
-             * caricarsi PER INTERO, con un messaggio che non era vero.
+             * AND VALIDATE PER AXIS, using the SAME two conversions
+             * joy_posizione will use at runtime. The radius is in per mille of
+             * the SHORT SIDE, cx and cy in per mille of their own axes:
+             * comparing them directly mixes apples and oranges. On 1600x900
+             * "joystick WASD 150 500 200" was rejected as extending outside
+             * the area, yet pressing A puts the finger at
+             * 150 - pm_x_da_corto(200) = 37 per mille, well inside: a valid
+             * hand-written profile stopped loading ENTIRELY, with an untrue
+             * message.
              *
-             * Con le proporzioni non ancora note pm_*_da_corto rispondono il
-             * raggio tale e quale, cioe' il caso QUADRATO: e' esattamente il
-             * controllo di prima, che li' e' quello giusto. */
+             * When dimensions are not yet known pm_*_da_corto return the
+             * radius unchanged, i.e. the SQUARE case: the exact previous
+             * check, which is right there. */
             rx = pm_x_da_corto(m, c);
             ry = pm_y_da_corto(m, c);
             if (a - rx < 0 || a + rx > 1000 || b - ry < 0 || b + ry > 1000) {
@@ -412,46 +411,45 @@ bool mappa_carica(Mappa *m, const char *percorso,
     return true;
 }
 
-/* La posizione del dito del joystick, in permille.
+/* Joystick finger position, in per mille.
  *
- * La direzione e' la somma dei versori dei tasti premuti, NORMALIZZATA. Senza
- * normalizzare, W+D darebbe 1,41 volte il raggio e il dito uscirebbe dall'area
- * dello stick: le quattro direzioni pure funzionerebbero e le diagonali no,
- * che e' il modo peggiore di rompersi perche' sembra un difetto del gioco.
+ * Direction is the sum of the pressed keys' unit vectors, NORMALIZED. Without
+ * normalizing, W+D would give 1.41x the radius and the finger would leave the
+ * stick area: cardinal directions would work and diagonals would not, the
+ * worst way to break because it looks like a game bug.
  *
- * 707/1000 e' 1/sqrt(2) in aritmetica intera: l'errore e' sotto il permille,
- * che e' la tolleranza dichiarata nella spec. */
+ * 707/1000 is 1/sqrt(2) in integer arithmetic: error is under one per mille,
+ * the tolerance declared in the spec. */
 static void joy_posizione(const Mappa *m, int32_t *x, int32_t *y)
 {
     int dx = 0, dy = 0;
     int32_t d = m->joy_r;
 
-    if (m->joy_premuto[0]) dy -= 1;   /* su */
-    if (m->joy_premuto[1]) dx -= 1;   /* sinistra */
-    if (m->joy_premuto[2]) dy += 1;   /* giu' */
-    if (m->joy_premuto[3]) dx += 1;   /* destra */
+    if (m->joy_premuto[0]) dy -= 1;   /* up */
+    if (m->joy_premuto[1]) dx -= 1;   /* left */
+    if (m->joy_premuto[2]) dy += 1;   /* down */
+    if (m->joy_premuto[3]) dx += 1;   /* right */
 
     if (dx && dy) {
         d = (d * 707 + 500) / 1000;
     }
-    /* Il raggio e' in permille del LATO CORTO e va convertito PER ASSE, o lo
-     * stick e' un'ellisse: su un'area 1600x900 con raggio 120, sommarlo tale e
-     * quale a cx e a cy sposta il dito di 192 px a destra e di 108 px in su.
-     * La normalizzazione delle diagonali qui sopra serve proprio a tenere il
-     * dito su un CERCHIO, e senza questa conversione il cerchio si riapriva in
-     * ellisse subito dopo, in pixel. Vedi mappa_imposta_proporzioni. */
+    /* The radius is in per mille of the SHORT SIDE and must be converted PER
+     * AXIS, or the stick is an ellipse: on 1600x900 with radius 120, adding it
+     * raw to cx and cy moves the finger 192 px right and 108 px up. Diagonal
+     * normalization above exists specifically to keep the finger on a CIRCLE,
+     * and without this conversion the circle reopened into an ellipse in
+     * pixels immediately afterward. See mappa_imposta_proporzioni. */
     *x = m->joy_cx + dx * pm_x_da_corto(m, d);
     *y = m->joy_cy + dy * pm_y_da_corto(m, d);
 }
 
-/* Come sarebbe joy_qualcuno_premuto DOPO aver scritto joy_premuto[i] a
- * "premuto", ma calcolato SENZA ancora scriverlo. mappa_tasto lo usa per
- * sapere quante azioni servira' emettere prima di controllare az_max: se si
- * mutasse lo stato prima e ci si accorgesse solo dopo che az_max non basta,
- * la funzione tornerebbe zero azioni con m->joy_premuto (e a volte joy_giu)
- * gia' cambiati, e la chiamata successiva vedrebbe uno stato che il
- * chiamante non ha mai osservato -- il dito incollato o il BEGIN spurio
- * descritti nel rilievo. */
+/* What joy_qualcuno_premuto would be AFTER setting joy_premuto[i] to
+ * "premuto", computed WITHOUT writing it yet. mappa_tasto uses it to know how
+ * many actions it will need to emit before checking az_max: mutating state
+ * first and discovering az_max is too small only afterward would return zero
+ * actions with m->joy_premuto (and sometimes joy_giu) already changed, so the
+ * next call would see state the caller never observed -- the stuck finger or
+ * spurious BEGIN described in the review finding. */
 static bool joy_qualcuno_premuto_dopo(const Mappa *m, int i, bool premuto)
 {
     int k;
@@ -468,8 +466,8 @@ int mappa_tasto(Mappa *m, int vk, bool premuto, bool ripetizione,
 {
     int n = 0, i;
 
-    /* Windows manda WM_KEYDOWN a raffica mentre il tasto e' giu'. Senza questa
-     * riga un tocco mantenuto diventerebbe una raffica di BEGIN. */
+    /* Windows sends repeated WM_KEYDOWN while a key is held. Without this line
+     * a held touch would become a burst of BEGINs. */
     if (ripetizione) {
         return 0;
     }
@@ -480,14 +478,14 @@ int mappa_tasto(Mappa *m, int vk, bool premuto, bool ripetizione,
             int necessarie;
 
             if (m->joy_vk[i] != vk) continue;
-            if (m->joy_premuto[i] == premuto) return 0;  /* niente e' cambiato */
+            if (m->joy_premuto[i] == premuto) return 0;  /* nothing changed */
 
-            /* az_max si controlla QUI, prima di toccare m->joy_premuto: il
-             * ramo dei tocchi qui sotto lo fa gia' cosi', e su questo ramo
-             * l'ordine sbagliato e' il modo in cui un rilascio rifiutato
-             * lascia joy_giu vero per sempre (nessun END raggiunge mai il
-             * chiamante) e una pressione rifiutata fa apparire il tasto
-             * successivo come "il primo", con un secondo BEGIN spurio. */
+            /* Check az_max HERE, before touching m->joy_premuto: the touch
+             * branch below already does it that way, and on this branch the
+             * wrong order is how a rejected release leaves joy_giu true
+             * forever (no END ever reaches the caller) and a rejected press
+             * makes the next key look like "the first", emitting a spurious
+             * second BEGIN. */
             giu_dopo = joy_qualcuno_premuto_dopo(m, i, premuto);
             necessarie = (!m->joy_giu && giu_dopo) ? 2 : 1;
             if (az_max < necessarie) return 0;
@@ -533,7 +531,7 @@ int mappa_tasto(Mappa *m, int vk, bool premuto, bool ripetizione,
         return 1;
     }
 
-    return 0;   /* non mappato: il chiamante lo manda al guest come tasto */
+    return 0;   /* unmapped: caller sends it to the guest as a key */
 }
 
 bool mappa_tasto_e_mio(const Mappa *m, int vk)
@@ -574,12 +572,12 @@ int mappa_rilascia_tutto(Mappa *m, MappaAzione *az, int az_max)
 
 bool mappa_impara_inizia(Mappa *m, MappaImparaTipo tipo)
 {
-    /* Il joystick usa SEMPRE W, A, S, D (vedi mappa_impara_punto): se uno di
-     * questi e' gia' un tocco, il conflitto e' gia' noto qui, prima di
-     * qualunque clic. Entrare comunque in modo impara produrrebbe un joystick
-     * che mappa_carica rifiuterebbe non appena il file venisse salvato e
-     * riletto: si rifiuta l'ingresso in modo impara, non si aspetta il clic
-     * per scoprire il conflitto. */
+    /* The joystick ALWAYS uses W, A, S, D (see mappa_impara_punto): if one of
+     * them is already a touch, the conflict is already known here, before any
+     * click. Entering learn mode anyway would produce a joystick that
+     * mappa_carica rejects as soon as the file is saved and reloaded: refuse
+     * entering learn mode instead of waiting for a click to discover the
+     * conflict. */
     if (tipo == MAPPA_IMPARA_JOYSTICK) {
         static const int joy_vk[4] = { 'W', 'A', 'S', 'D' };
         int i, j;
@@ -593,10 +591,10 @@ bool mappa_impara_inizia(Mappa *m, MappaImparaTipo tipo)
     m->imp_tipo = tipo;
     m->imp_vk = -1;
     m->imp_ha_centro = false;
-    /* Si dimentica il raggio dell'apprendimento PRECEDENTE: senza,
-     * mappa_impara_raggio riporterebbe un vecchio numero come se fosse di
-     * questo giro, e il registro direbbe "raggio ridotto" su un gesto che non
-     * ha ridotto niente. */
+    /* Forget the radius from the PREVIOUS learn session: otherwise
+     * mappa_impara_raggio would report an old number as if it belonged to this
+     * round, and the log would say "radius reduced" on a gesture that reduced
+     * nothing. */
     m->imp_r_noto = false;
     return true;
 }
@@ -621,15 +619,15 @@ bool mappa_impara_tasto(Mappa *m, int vk)
     int i;
 
     if (!m->imp_attivo) return false;
-    /* Si accetta solo cio' che il lettore sa riscrivere: altrimenti il modo
-     * impara produrrebbe un file che poi si rifiuta di leggere. */
+    /* Only accept what the reader can parse back: otherwise learn mode would
+     * produce a file it then refuses to read. */
     if (!((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9') ||
           vk_a_nome(vk) != NULL)) {
         return false;
     }
-    /* Se il joystick e' definito, non si puo' assegnare un tocco ai suoi quattro
-     * tasti: il file che ne uscirebbe rifiuterebbe poi di leggersi. La prova
-     * prova_impara_rifiuta_joystick chiude quel giro. */
+    /* If the joystick is defined, a touch cannot be assigned to its four keys:
+     * the resulting file would fail to reload. prova_impara_rifiuta_joystick
+     * covers that round trip. */
     if (m->joy_c_e) {
         for (i = 0; i < 4; i++) {
             if (m->joy_vk[i] == vk) return false;
@@ -639,20 +637,20 @@ bool mappa_impara_tasto(Mappa *m, int vk)
     return true;
 }
 
-/* Distanza fra due punti, in permille del LATO CORTO -- l'unita' del raggio.
+/* Distance between two points, in per mille of the SHORT SIDE -- the radius
+ * unit.
  *
- * I due delta arrivano in unita' DIVERSE: dx e' in permille della larghezza,
- * dy in permille dell'altezza. Sommarne i quadrati cosi' com'erano mescolava
- * mele e pere, e su un'area non quadrata lo stesso gesto visivo dava raggi
- * quasi doppi a seconda della direzione in cui lo si faceva -- uno stick che
- * viene diverso a ogni apprendimento, senza che si capisca perche'. Si
- * riportano prima entrambi all'unita' del raggio. */
+ * The two deltas arrive in DIFFERENT units: dx is in per mille of width, dy in
+ * per mille of height. Summing their squares as-is mixed apples and oranges,
+ * and on a non-square area the same visual gesture yielded nearly double the
+ * radius depending on direction -- a stick that comes out differently on every
+ * learn session for no obvious reason. Convert both to the radius unit first. */
 static int32_t distanza(const Mappa *m, int32_t ax, int32_t ay,
                         int32_t bx, int32_t by)
 {
-    /* Il valore assoluto PRIMA della conversione: quelle funzioni arrotondano,
-     * e la divisione intera arrotonda verso lo zero, quindi su un delta
-     * negativo darebbero un modulo diverso dallo stesso delta positivo. */
+    /* Take absolute value BEFORE converting: those functions round, and
+     * integer division truncates toward zero, so a negative delta would yield
+     * a different magnitude than the same positive delta. */
     int64_t dx = corto_da_pm_x(m, bx > ax ? bx - ax : ax - bx);
     int64_t dy = corto_da_pm_y(m, by > ay ? by - ay : ay - by);
     int64_t q = dx * dx + dy * dy;
@@ -661,48 +659,46 @@ static int32_t distanza(const Mappa *m, int32_t ax, int32_t ay,
     return r;
 }
 
-/* Il raggio ridotto a quello piu' grande che tiene il cerchio dentro 0..1000
- * su entrambi gli assi. Zero significa "non c'e' spazio per nessun cerchio":
- * il chiamante (mappa_impara_punto) rifiuta il clic invece di scrivere uno
- * stick morto.
+/* Radius clamped to the largest value that keeps the circle inside 0..1000 on
+ * both axes. Zero means "no circle fits": the caller (mappa_impara_punto)
+ * rejects the click instead of writing a dead stick.
  *
- * mappa_carica RIFIUTA un joystick che esce dall'area (vedi li'), e questo
- * modo non deve poter scrivere un file che poi si rifiuta di leggere: e' la
- * stessa regola gia' applicata ai tasti in mappa_impara_inizia e
- * mappa_impara_tasto. Si RIDUCE invece di rifiutare il clic, perche' un bordo
- * cliccato lontano dal centro e' un gesto ambiguo e il cerchio piu' grande
- * possibile e' la lettura piu' vicina a quello che e' stato chiesto.
+ * mappa_carica REJECTS a joystick extending outside the area (see there), and
+ * this mode must not write a file it then refuses to read: same rule already
+ * applied to keys in mappa_impara_inizia and mappa_impara_tasto. Clamp instead
+ * of rejecting the click, because an edge clicked far from the center is an
+ * ambiguous gesture and the largest fitting circle is the closest reading of
+ * what was asked.
  *
- * PER ASSE, come la validazione in mappa_carica e per la stessa ragione: cx e
- * cy sono in permille dei rispettivi assi, il raggio in permille del LATO
- * CORTO. Il margine si misura sugli assi e va riportato all'unita' del raggio
- * PRIMA di prendere il minimo, o su un'area non quadrata si riduce di un
- * fattore sbagliato -- troppo su un asse, troppo poco sull'altro, e nel secondo
- * caso il file scritto viene poi rifiutato dal lettore. */
+ * PER AXIS, like the validation in mappa_carica and for the same reason: cx
+ * and cy are in per mille of their own axes, the radius in per mille of the
+ * SHORT SIDE. The margin is measured on the axes and must be converted to the
+ * radius unit BEFORE taking the min, or on a non-square area we clamp by the
+ * wrong factor -- too much on one axis, too little on the other, and in the
+ * latter case the written file is then rejected by the reader. */
 static int32_t raggio_dentro_area(const Mappa *m, int32_t cx, int32_t cy,
                                   int32_t r)
 {
-    /* I due margini restano nell'unita' del proprio asse: e' quella in cui
-     * mappa_carica li confrontera'. */
+    /* Both margins stay in their own axis's unit: that is what mappa_carica
+     * compares them against. */
     int32_t lim_x = cx < 1000 - cx ? cx : 1000 - cx;
     int32_t lim_y = cy < 1000 - cy ? cy : 1000 - cy;
     int32_t mx, my, massimo;
 
-    /* Un centro fuori da 0..1000 non arriva qui -- mappa_px_a_pm satura e
-     * mappa_carica valida -- ma un margine negativo vorrebbe dire "nessun
-     * cerchio ci sta", e va trattato come zero invece di finire dentro le
-     * conversioni, dove cambierebbe segno all'arrotondamento. */
+    /* A center outside 0..1000 cannot get here -- mappa_px_a_pm clamps and
+     * mappa_carica validates -- but a negative margin would mean "no circle
+     * fits", so treat it as zero instead of feeding it into conversions where
+     * it would flip rounding direction. */
     if (lim_x < 0) lim_x = 0;
     if (lim_y < 0) lim_y = 0;
     mx = corto_da_pm_x(m, lim_x);
     my = corto_da_pm_y(m, lim_y);
     massimo = mx < my ? mx : my;
-    /* corto_da_pm_* ARROTONDA, quindi il candidato puo' sforare di un permille
-     * una volta riconvertito. Si scende finche' non ci sta per davvero secondo
-     * la conversione ESATTA che usera' mappa_carica: senza, il modo impara
-     * tornerebbe a produrre, per un solo permille, un file che il lettore
-     * rifiuta -- il guasto che questa funzione esiste per impedire. Il ciclo
-     * gira zero o una volta. */
+    /* corto_da_pm_* ROUNDS, so the candidate can exceed the limit by one per
+     * mille once converted back. Step down until it truly fits under the EXACT
+     * conversion mappa_carica uses: without this, learn mode would go back to
+     * producing, by a single per mille, a file the reader rejects -- the bug
+     * this function exists to prevent. This loop runs zero or one times. */
     while (massimo > 0 && (pm_x_da_corto(m, massimo) > lim_x ||
                            pm_y_da_corto(m, massimo) > lim_y)) {
         massimo--;
@@ -723,28 +719,26 @@ MappaImparaEsito mappa_impara_punto(Mappa *m, int x_pm, int y_pm)
             m->imp_cx = x_pm;
             m->imp_cy = y_pm;
             m->imp_ha_centro = true;
-            return MAPPA_ESITO_ANCORA;  /* serve il secondo clic */
+            return MAPPA_ESITO_ANCORA;  /* second click needed */
         }
         misurato = distanza(m, m->imp_cx, m->imp_cy, x_pm, y_pm);
         usato = raggio_dentro_area(m, m->imp_cx, m->imp_cy, misurato);
-        /* I due numeri si registrano SEMPRE, anche sul ramo che fallisce qui
-         * sotto: sono l'unico modo che il chiamante ha di sapere che il raggio
-         * e' stato ridotto, e senza una riga di registro la riduzione e'
-         * invisibile. Il caso non degenere e' il piu' frequente: lo stick di un
-         * gioco sta in un ANGOLO, li' il massimo consentito e' piccolo, e lo
-         * stick funziona ma "tira" a una distanza diversa da quella misurata.
-         * Vedi mappa_impara_raggio. */
+        /* ALWAYS record both numbers, even on the failing branch below: they
+         * are the caller's only way to know the radius was reduced, and
+         * without a log line the clamping is invisible. The non-degenerate
+         * case is the most common: a game's stick sits in a CORNER where the
+         * allowed maximum is small, so the stick works yet "pulls" a different
+         * distance than measured. See mappa_impara_raggio. */
         m->imp_r_noto = true;
         m->imp_r_misurato = misurato;
         m->imp_r_usato = usato;
         if (usato <= 0) {
-            /* UNO STICK CON RAGGIO ZERO E' MORTO: BEGIN e UPDATE cadono nello
-             * stesso punto, il file si rilegge senza un errore e il gioco non
-             * riceve nessuna direzione. Si RIFIUTA il clic invece di scriverlo:
-             * un fallimento che il chiamante deve dire e' meglio di una mappa
-             * che si carica e non fa niente. Ci si arriva col centro esattamente
-             * su un bordo (nessun raggio ci sta) o coi due clic nello stesso
-             * punto (niente da misurare). */
+            /* A ZERO-RADIUS STICK IS DEAD: BEGIN and UPDATE land on the same
+             * point, the file reloads with no error, and the game receives no
+             * direction. REJECT the click instead of writing it: a failure the
+             * caller must report beats a map that loads and does nothing.
+             * Reached when the center sits right on an edge (no radius fits)
+             * or both clicks hit the same point (nothing to measure). */
             m->imp_attivo = false;
             return MAPPA_ESITO_FALLITO;
         }
@@ -758,14 +752,13 @@ MappaImparaEsito mappa_impara_punto(Mappa *m, int x_pm, int y_pm)
         return MAPPA_ESITO_FATTO;
     }
 
-    /* Il tasto non e' ancora arrivato: il modo impara resta APERTO. Non e' un
-     * fallimento, ma il chiamante deve dirlo -- un clic che non produce niente
-     * e non scrive niente nel registro sembra un guasto. */
+    /* The key has not arrived yet: learn mode stays OPEN. Not a failure, but
+     * the caller must report it -- a click that does nothing and logs nothing
+     * looks like a bug. */
     if (m->imp_vk < 0) return MAPPA_ESITO_ANCORA;
 
-    /* SOSTITUISCE se il tasto c'e' gia': due righe per lo stesso tasto sono un
-     * errore di lettura, e questo modo non deve poter scrivere un file
-     * illeggibile. */
+    /* REPLACE if the key already exists: two lines for the same key are a
+     * parse error, and this mode must not write an unreadable file. */
     for (i = 0; i < m->n_tocchi; i++) {
         if (m->tocchi[i].vk == m->imp_vk) {
             m->tocchi[i].x_pm = x_pm;
@@ -774,9 +767,9 @@ MappaImparaEsito mappa_impara_punto(Mappa *m, int x_pm, int y_pm)
             return MAPPA_ESITO_FATTO;
         }
     }
-    /* Non c'e' piu' posto: il modo impara si CHIUDE senza scrivere niente. E'
-     * l'unico ramo che si chiude fallendo, ed e' quello che un ritorno a due
-     * valori confondeva con "serve un altro clic". */
+    /* No room left: learn mode CLOSES without writing anything. This is the
+     * only branch that closes by failing, the one a two-value return used to
+     * confuse with "needs another click". */
     if (m->n_tocchi >= MAPPA_TOCCHI_MAX) {
         m->imp_attivo = false;
         return MAPPA_ESITO_FALLITO;
@@ -790,24 +783,23 @@ MappaImparaEsito mappa_impara_punto(Mappa *m, int x_pm, int y_pm)
     return MAPPA_ESITO_FATTO;
 }
 
-/* Il blocco di commenti in TESTA al file esistente, allocato con malloc e
- * terminato da '\n', oppure NULL se il file non c'e' o non ne ha.
+/* Leading comment block of the existing file, malloc-allocated and terminated
+ * with '\n', or NULL if the file does not exist or has none.
  *
- * Si legge PRIMA che mappa_salva apra il file in scrittura: "wb" lo tronca, e
- * rileggerlo dopo vorrebbe dire rileggerlo vuoto.
+ * Read BEFORE mappa_salva opens the file for writing: "wb" truncates it, so
+ * reading afterward would see an empty file.
  *
- * Si copiano BYTE, senza analizzarli: le fini riga restano quelle che erano.
+ * Copies raw BYTES without parsing: line endings stay as they were.
  *
- * UNA RIGA DI COMMENTO PIU' LUNGA DEL BUFFER CHIUDE LA TESTA e non ci entra.
- * Qui arriverebbe a pezzi, e tenerne solo il primo emetterebbe una riga lunga
- * quanto tutto il buffer e senza fine riga: cioe' esattamente il file che
- * mappa_carica rifiuta con "riga troppo lunga" -- lo stesso modulo che scrive
- * un file che non sa rileggere, e per giunta con la coda del commento persa.
- * Il limite e' quello del LETTORE (vedi mappa_carica: una riga fisica deve
- * starci in questo stesso buffer, fine riga compresa) e vale per i commenti
- * come per i dati, quindi un file che mappa_carica ha accettato non puo'
- * contenerne una: il caso nasce solo da una modifica a mano fatta fra il
- * caricamento e il salvataggio. Limite dichiarato nella spec, sezione 14. */
+ * A COMMENT LINE LONGER THAN THE BUFFER CLOSES THE HEADER and is left out.
+ * It would arrive in pieces here, and keeping only the first piece would emit
+ * a buffer-length line without a newline: the exact file mappa_carica rejects
+ * with "Line too long" -- the same module writing a file it cannot reload,
+ * and dropping the tail of the comment besides. The limit matches the READER
+ * (see mappa_carica: a physical line must fit in this same buffer, newline
+ * included) and applies to comments as to data, so a file accepted by
+ * mappa_carica cannot contain one: this only arises after a manual edit
+ * between load and save. Limit stated in the spec, section 14. */
 static char *testa_commenti(const char *percorso)
 {
     FILE *f = fopen(percorso, "rb");
@@ -823,11 +815,11 @@ static char *testa_commenti(const char *percorso)
         bool intera = strchr(linea, '\n') != NULL;
 
         if (!intera) {
-            /* L'assenza di '\n' ha due cause diverse, e vanno distinte come in
-             * mappa_carica: l'ULTIMA riga di un file puo' legittimamente non
-             * averlo -- e allora e' tutta qui, e un commento va conservato --
-             * oppure la riga e' piu' lunga del buffer. Le separa il byte
-             * successivo; feof() qui non e' ancora acceso. */
+            /* A missing '\n' has two distinct causes, distinguished as in
+             * mappa_carica: the LAST line of a file may legitimately omit it
+             * -- in which case the whole line is here and a comment must be
+             * preserved -- or the line is longer than the buffer. The next
+             * byte tells them apart; feof() is not set yet here. */
             int prossimo = fgetc(f);
 
             if (prossimo == EOF) {
@@ -838,29 +830,28 @@ static char *testa_commenti(const char *percorso)
         }
         while (*p == ' ' || *p == '\t') p++;
         if (!intera) {
-            break;      /* riga troppo lunga: la testa finisce PRIMA di questa */
+            break;      /* line too long: header ends BEFORE this line */
         }
         if (*p == '#') {
-            /* ftell e non un contatore nostro: e' dove la lettura e' arrivata
-             * davvero, quindi comprende anche le righe vuote gia' scavalcate
-             * qui sotto. */
+            /* ftell rather than our own counter: it is where reading actually
+             * reached, so it includes any blank lines already skipped below. */
             fine = ftell(f);
             continue;
         }
-        /* Una riga vuota non chiude la testa e non la allunga da sola: se
-         * dopo arriva un altro commento, ftell la ingloba; se dopo arrivano i
-         * dati, resta fuori. */
+        /* A blank line neither ends the header nor extends it on its own: if
+         * another comment follows, ftell absorbs it; if data follows, it stays
+         * out. */
         if (*p == '\n' || *p == '\r' || *p == '\0') continue;
-        break;      /* prima riga di dati: la testa finisce qui */
+        break;      /* first data line: header ends here */
     }
 
     if (fine <= 0 || fseek(f, 0, SEEK_SET) != 0) {
         fclose(f);
         return NULL;
     }
-    /* +2: il terminatore, e il '\n' da aggiungere se il file finiva senza --
-     * senza quello la prima riga di dati si attaccherebbe all'ultimo commento
-     * e il file non si rileggerebbe piu'. */
+    /* +2: terminator, plus a '\n' to append if the file ended without one --
+     * without it the first data line would glue onto the last comment and the
+     * file would fail to reload. */
     testo = malloc((size_t)fine + 2);
     if (!testo) {
         fclose(f);
@@ -877,7 +868,7 @@ static char *testa_commenti(const char *percorso)
 
 bool mappa_salva(Mappa *m, const char *percorso, char *errore, size_t errore_n)
 {
-    /* PRIMA di aprire in scrittura: vedi testa_commenti. */
+    /* BEFORE opening for writing: see testa_commenti. */
     char *testa = testa_commenti(percorso);
     FILE *f = fopen(percorso, "wb");
     bool bene;
@@ -889,14 +880,13 @@ bool mappa_salva(Mappa *m, const char *percorso, char *errore, size_t errore_n)
         snprintf(errore, errore_n, "Cannot write %s", percorso);
         return false;
     }
-    /* "wb" e non "w": su Windows "w" tradurrebbe ogni \n in \r\n, e il formato
-     * dichiarato ha fine riga LF.
+    /* "wb", not "w": on Windows "w" would translate every \n into \r\n, and the
+     * declared format uses LF line endings.
      *
-     * I commenti in testa al file che c'era si riemettono tali e quali: senza,
-     * il primo "impara un tasto" cancellava in silenzio le sei righe che
-     * documentano il formato in runtime/keymaps/default.txt, e con loro
-     * qualunque annotazione dell'utente. L'intestazione fissa serve solo
-     * quando non c'era niente da conservare. */
+     * Leading comments from the existing file are re-emitted verbatim: without
+     * them, the first "learn a key" silently wiped the six format-doc lines in
+     * runtime/keymaps/default.txt and any user notes. The fixed header is used
+     * only when there was nothing to preserve. */
     if (testa) {
         fputs(testa, f);
         free(testa);
@@ -920,17 +910,17 @@ bool mappa_salva(Mappa *m, const char *percorso, char *errore, size_t errore_n)
                     m->tocchi[i].x_pm, m->tocchi[i].y_pm);
         }
     }
-    /* SI CONTROLLA CHE LA SCRITTURA SIA ANDATA A BUON FINE, e non basta che
-     * fopen sia riuscita. fputs e fprintf non dicono niente: l'errore resta
-     * appiccicato al flusso e si legge con ferror. E buona parte dei byte non
-     * ha ancora toccato il disco quando si arriva qui -- e' fclose a svuotare
-     * il buffer, quindi un disco pieno o una chiavetta staccata falliscono
-     * proprio LI', e ignorare il suo esito e' ignorare l'errore piu' probabile.
+    /* VERIFY THAT WRITING SUCCEEDED; fopen succeeding is not enough. fputs
+     * and fprintf stay silent: the error sticks to the stream and is read via
+     * ferror. And much of the data has not even hit disk yet when we reach
+     * here -- fclose is what flushes the buffer, so a full disk or unplugged
+     * drive fails right THERE, and ignoring its return ignores the likeliest
+     * error.
      *
-     * Il "wb" qui sopra ha gia' TRONCATO il file: se si torna true senza
-     * guardare, sul disco resta un file mutilato e il registro dice "mappa
-     * salvata". Costa piu' di prima che il file conservi anche i commenti
-     * dell'utente, che dalla mappa in memoria non si possono ricostruire. */
+     * "wb" above already TRUNCATED the file: returning true without checking
+     * leaves a truncated file on disk while the log claims "map saved". That
+     * costs even more now that the file also holds user comments, which cannot
+     * be reconstructed from the in-memory map. */
     bene = (ferror(f) == 0);
     if (fclose(f) != 0) {
         bene = false;

@@ -2,36 +2,34 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
-/* winq-loop.c -- il lato CICLO PRINCIPALE del backend -display winq.
+/* winq-loop.c -- the MAIN-LOOP side of the -display winq backend.
  *
- * La divisione fra questo file e winq-window.c e' il confine fra i due thread,
- * ed e' scritta nei FILE invece che in un commento perche' un commento non si
- * puo' violare per sbaglio:
+ * The split between this file and winq-window.c is the boundary between the
+ * two threads, encoded in FILES rather than a comment because a comment cannot
+ * be violated by accident:
  *
- *     winq-window.c   il thread della finestra. Win32, wndproc, traduzione dei
- *                     messaggi in record. Non chiama niente di QEMU.
- *     winq-loop.c    questo file. QEMU: il DisplayChangeListener, il
- *                     drenaggio della coda, il battito, la presentazione a
- *                     cadenza, il tubo dei comandi del guscio, l'annuncio
- *                     della frequenza, la risoluzione. Gira SEMPRE sul ciclo
- *                     principale, quindi puo' prendere il BQL e chiamare dpy_*.
+ *     winq-window.c   the window thread. Win32, wndproc, translating messages
+ *                     into records. Calls nothing in QEMU.
+ *     winq-loop.c     this file. QEMU: DisplayChangeListener, queue draining,
+ *                     heartbeat, paced presentation, shell command pipe,
+ *                     refresh-rate announcement, resolution. ALWAYS runs on
+ *                     the main loop, so it may hold the BQL and call dpy_*.
  *
- * PERCHE' LA DIVISIONE. Un ciclo modale di Windows fermava la macchina
- * virtuale -- 23.848 ms MISURATI il 04/08/2026 tenendo il bordo, contro zero
- * buchi a riposo -- perche' la pompa dei messaggi viveva dentro un timer del
- * ciclo principale. Vedi
+ * WHY THE SPLIT. A Windows modal loop stalled the virtual machine -- 23,848 ms
+ * MEASURED on 04/08/2026 while holding the border, versus zero stalls at rest
+ * -- because the message pump lived inside a main-loop timer. See
  * docs/superpowers/specs/2026-08-04-finestra-thread-proprio-design.md.
  *
- * QUESTO COMMIT NON CAMBIA NIENTE, SPOSTA SOLTANTO: il thread arriva nel commit
- * successivo. Separarli serve a poter leggere il diff dello scorporo senza che
- * sia sepolto sotto novecento righe che hanno solo cambiato file.
+ * THIS COMMIT CHANGES NOTHING, IT ONLY MOVES: the thread lands in the next
+ * commit. Separating them lets you read the split diff without burying it
+ * under nine hundred lines that only changed files.
  */
 #include "qemu/osdep.h"
-#include "qemu/main-loop.h"   /* qemu_bh_new, per la sveglia dal thread */
+#include "qemu/main-loop.h"   /* qemu_bh_new, for wakeup from the thread */
 #include "qemu/module.h"
 #include "qemu/timer.h"
 #include "qapi/error.h"
@@ -46,7 +44,7 @@
 #include "winq-queue.h"
 #include "winq-idle.h"
 
-/* Tutto questo stato appartiene al ciclo principale, mai al wndproc. */
+/* All this state belongs to the main loop, never to the wndproc. */
 static QEMUTimer *winq_battito;
 static int winq_periodo_ms;
 static bool winq_adattivo;
@@ -63,14 +61,14 @@ void winq_segnala_attivita(void)
     }
 }
 
-/* I TRE NUMERI DEL TOCCO DEVONO COMBACIARE.
+/* THE THREE TOUCH NUMBERS MUST MATCH.
  *
- * winq-queue.h ricopia i valori di InputMultiTouchType invece di includere QEMU,
- * perche' includerlo ucciderebbe la proprieta' per cui quel modulo si prova da
- * solo, senza l'albero di QEMU. Il rischio che qualcuno rinumeri quell'enum e
- * nessuno se ne accorga si chiude qui: se divergono, la compilazione si ferma.
- * Un tocco tradotto col numero sbagliato darebbe un BEGIN al posto di un END,
- * cioe' un dito che resta appoggiato per sempre. */
+ * winq-queue.h copies InputMultiTouchType values instead of including QEMU,
+ * because including it would destroy that module's ability to be tested
+ * standalone without the QEMU tree. The risk that someone renumbers that enum
+ * unnoticed is closed here: if they diverge, compilation stops. A touch
+ * translated with the wrong number would send BEGIN instead of END, leaving a
+ * finger down forever. */
 QEMU_BUILD_BUG_ON(WINQ_TOCCO_BEGIN  != INPUT_MULTI_TOUCH_TYPE_BEGIN);
 QEMU_BUILD_BUG_ON(WINQ_TOCCO_UPDATE != INPUT_MULTI_TOUCH_TYPE_UPDATE);
 QEMU_BUILD_BUG_ON(WINQ_TOCCO_END    != INPUT_MULTI_TOUCH_TYPE_END);
@@ -79,11 +77,11 @@ static QEMUTimer *winq_scadenza;
 
 static void winq_scadenza_scattata(void *opaque)
 {
-    /* IL GUSCIO NON HA RISPOSTO. Puo' essere morto fra il segnale e lo
-     * spegnimento, o adb puo' non aver raggiunto il guest. In entrambi i casi
-     * restare vivi senza finestra e' il guasto peggiore, quindi si esce come si
-     * usciva prima -- dichiarandolo, perche' una chiusura forzata silenziosa
-     * sarebbe indistinguibile da quella di ieri. */
+    /* THE SHELL DID NOT ANSWER. It may have died between the signal and
+     * shutdown, or adb may have failed to reach the guest. Either way, staying
+     * alive without a window is the worst failure, so exit as before --
+     * announcing it, because a silent forced exit would be indistinguishable
+     * from yesterday's. */
     error_report("winq: the shell did not shut Android down within 30 s: exiting "
                  "anyway. The data partition may not have been closed "
                  "cleanly.");
@@ -99,21 +97,21 @@ void winq_arma_scadenza_chiusura(void)
                                  NULL);
     timer_mod(winq_scadenza, qemu_clock_get_ms(QEMU_CLOCK_REALTIME) + 30000);
 }
-/* IL TUBO DEI COMANDI DAL GUSCIO.
+/* THE SHELL COMMAND PIPE.
  *
- * Un solo comando, testuale, terminato da newline:
- *     risoluzione <larghezza> <altezza>
+ * A single text command, newline-terminated:
+ *     risoluzione <width> <height>
  *
- * PERCHE' LETTO DALLA POMPA E NON DA UN THREAD: la texture del guest vive nel
- * contesto GL del thread principale, e dpy_set_ui_info va chiamata da li'.
- * Condividere il contesto fra thread e' il primo rischio che la spec di
- * host-window vieta.
+ * WHY READ FROM THE PUMP AND NOT A THREAD: the guest texture lives in the
+ * main thread's GL context, and dpy_set_ui_info must be called from there.
+ * Sharing the context across threads is the first risk the host-window spec
+ * forbids.
  *
- * PERCHE' PeekNamedPipe PRIMA DI ReadFile: una lettura bloccante fermerebbe la
- * pompa ogni volta che nessuno scrive -- cioe' quasi sempre -- e la finestra di
- * Android si inchioderebbe. E' anche la ragione per cui il comando e' testuale
- * con newline: un formato a lunghezza fissa costringerebbe a ricomporre letture
- * parziali, che e' il codice che si scrive male leggendo senza bloccare. */
+ * WHY PeekNamedPipe BEFORE ReadFile: a blocking read would stop the pump
+ * whenever nobody writes -- i.e. almost always -- freezing the Android window.
+ * That is also why the command is newline-delimited text: a fixed-length
+ * format would require reassembling partial reads, which is the code people
+ * get wrong in non-blocking reads. */
 static HANDLE winq_tubo = INVALID_HANDLE_VALUE;
 
 /* Off unless the isolated profile explicitly opts in. Main-loop/BQL only. */
@@ -193,19 +191,18 @@ static void winq_tubo_esegui(const char *comando)
         return;
     }
 
-    /* "mappa carica <percorso>" e "mappa impara <...>": il resto della riga,
-     * comando+13, e' passato PARI PARI -- winq_tubo_passo (sopra) ha gia'
-     * tolto sia il \n di terminazione (mai copiato in accumulo) sia ogni \r,
-     * esattamente come fa gia' per "risoluzione" qui sotto, quindi non c'e'
-     * niente da togliere una seconda volta.
+    /* "mappa carica <path>" and "mappa impara <...>": the rest of the line,
+     * comando+13, is passed verbatim -- winq_tubo_passo (above) already
+     * stripped both the terminating \n (never copied into accumulo) and every
+     * \r, just as it already does for "risoluzione" below, so nothing needs
+     * stripping twice.
      *
-     * g_strdup qui, g_free nel wndproc (winq-window.c): la proprieta' della
-     * stringa passa col messaggio postato, e va rispettata anche se il
-     * wndproc la rifiuta -- vedi il commento su WINQ_MSG_MAPPA_CARICA in
-     * winq.h. SI POSTA E NON SI MANDA, per la stessa ragione di
-     * WINQ_MSG_DIMENSIONA: un SendMessage da questo thread (il ciclo
-     * principale) al thread della finestra riapre esattamente il blocco che
-     * lo scorporo in due thread e' stato fatto per chiudere. */
+     * g_strdup here, g_free in wndproc (winq-window.c): ownership of the
+     * string transfers with the posted message and must be honored even if
+     * wndproc rejects it -- see the comment on WINQ_MSG_MAPPA_CARICA in
+     * winq.h. POST, NEVER SEND, for the same reason as WINQ_MSG_DIMENSIONA: a
+     * SendMessage from this thread (the main loop) to the window thread
+     * reopens the exact deadlock the two-thread split was built to close. */
     if (!strncmp(comando, "mappa carica ", 13)) {
         PostMessageA(winq.hwnd, WINQ_MSG_MAPPA_CARICA, 0,
                      (LPARAM)g_strdup(comando + 13));
@@ -222,10 +219,10 @@ static void winq_tubo_esegui(const char *comando)
     }
 
     if (sscanf(comando, "risoluzione %d %d %d", &w, &h, &rotazione) >= 2) {
-        /* Si valida invece di girare al device qualunque cosa: con larghezza o
-         * altezza a ZERO virtio-gpu DISABILITA l'uscita
-         * (hw/display/virtio-gpu-base.c:116-120), cioe' lo schermo si spegne e
-         * il comando sembra "having done nothing". */
+        /* Validate instead of forwarding anything to the device: with width or
+         * height ZERO, virtio-gpu DISABLES the output
+         * (hw/display/virtio-gpu-base.c:116-120), turning the screen off so
+         * the command looks like it did nothing. */
         if (w < 320 || h < 320 || w > 8192 || h > 8192) {
             info_report("winq: resolution %dx%d refused, outside 320..8192",
                         w, h);
@@ -239,27 +236,26 @@ static void winq_tubo_esegui(const char *comando)
     info_report("winq: unrecognised command on the pipe: %s", comando);
 }
 
-/* Chiude la connessione lato server con questo client e rimette subito
- * l'unica istanza in ascolto per il prossimo. QUESTA CHIAMATA MANCAVA, ed
- * era il difetto critico trovato dalla revisione: shell/pipe.c apre, scrive
- * e chiude un handle client a ogni comando (scelta motivata li'), ma quando
- * il client chiude, l'istanza SERVER resta CONNESSA a un client che non c'e'
- * piu' finche' qualcuno non chiama DisconnectNamedPipe. Con nMaxInstances = 1
- * la prossima CreateFileA lato guscio trova quindi tutte le istanze occupate
- * e fallisce con ERROR_PIPE_BUSY (231): dalla seconda pressione di "ruota" in
- * poi il tubo e' morto. Richiamare ConnectNamedPipe da sola (come faceva
- * prima questa funzione, a ogni giro della pompa) NON basta: senza
- * DisconnectNamedPipe prima, l'istanza resta appesa al client sparito e
- * ConnectNamedPipe non la libera.
+/* Closes the server-side connection to this client and immediately re-arms
+ * the single instance to listen for the next one. THIS CALL WAS MISSING, the
+ * critical bug found in review: shell/pipe.c opens, writes, and closes a
+ * client handle on every command (a choice justified there), but when the
+ * client closes, the SERVER instance stays CONNECTED to a gone client until
+ * someone calls DisconnectNamedPipe. With nMaxInstances = 1, the next shell
+ * CreateFileA finds all instances busy and fails with ERROR_PIPE_BUSY (231):
+ * from the second press of "rotate" onward the pipe is dead. Calling
+ * ConnectNamedPipe alone (as this function previously did on every pump tick)
+ * is NOT enough: without DisconnectNamedPipe first, the instance stays stuck
+ * on the vanished client and ConnectNamedPipe does not release it.
  *
- * Il difetto restava INVISIBILE perche' il ripiego adb (settings put system
- * user_rotation) fa ruotare lo schermo per conto suo comunque: la rotazione
- * si vedeva, il tubo era morto, e nessuno se ne accorgeva senza guardare il
- * pannello del guscio o il log di QEMU. */
+ * The bug stayed INVISIBLE because the adb fallback (settings put system
+ * user_rotation) rotates the screen on its own anyway: rotation worked, the
+ * pipe was dead, and nobody noticed without checking the shell panel or QEMU's
+ * log. */
 static void winq_tubo_riarma(void)
 {
     DisconnectNamedPipe(winq_tubo);
-    ConnectNamedPipe(winq_tubo, NULL);   /* con PIPE_NOWAIT non blocca */
+    ConnectNamedPipe(winq_tubo, NULL);   /* non-blocking with PIPE_NOWAIT */
 }
 
 static void winq_tubo_passo(void)
@@ -274,12 +270,11 @@ static void winq_tubo_passo(void)
     if (winq_tubo == INVALID_HANDLE_VALUE) {
         return;
     }
-    ConnectNamedPipe(winq_tubo, NULL);   /* con PIPE_NOWAIT non blocca */
+    ConnectNamedPipe(winq_tubo, NULL);   /* non-blocking with PIPE_NOWAIT */
     if (!PeekNamedPipe(winq_tubo, NULL, 0, NULL, &disponibili, NULL)) {
-        /* ERROR_BROKEN_PIPE: il client ha chiuso senza che restasse altro da
-         * leggere. Senza riarmare anche qui, l'istanza resta appesa esattamente
-         * come nel caso normale gestito piu' sotto, e si resterebbe bloccati
-         * al prossimo comando. */
+        /* ERROR_BROKEN_PIPE: the client closed with nothing left to read.
+         * Without re-arming here too, the instance stays stuck just like the
+         * normal case handled below, blocking the next command. */
         if (GetLastError() == ERROR_BROKEN_PIPE) {
             winq_tubo_riarma();
         }
@@ -302,28 +297,25 @@ static void winq_tubo_passo(void)
                 winq_tubo_esegui(accumulo);
             }
             quanti = 0;
-            /* Il comando e' completo: shell/pipe.c apre, scrive e chiude a
-             * ogni comando, quindi a questo punto il client e' gia' sparito o
-             * sta sparendo. Si disconnette e si riarma SUBITO, prima che il
-             * prossimo giro della pompa possa accettare un nuovo client: vedi
-             * il commento su winq_tubo_riarma per il perche' della chiamata a
-             * DisconnectNamedPipe. */
+            /* Command complete: shell/pipe.c opens, writes, and closes on
+             * every command, so by now the client is gone or closing.
+             * Disconnect and re-arm IMMEDIATELY, before the next pump tick can
+             * accept a new client: see the comment on winq_tubo_riarma for why
+             * DisconnectNamedPipe is needed. */
             winq_tubo_riarma();
         } else if (pezzo[i] != '\r') {
             accumulo[quanti++] = pezzo[i];
         }
     }
 }
-/* IL DRENAGGIO: l'unico posto in cui i record della finestra diventano chiamate
- * a QEMU.
+/* DRAINING: the only place window records become QEMU calls.
  *
- * Gira SEMPRE sul ciclo principale -- sia quando lo chiama la mezza sveglia
- * (la bottom half qui sotto), sia quando lo chiama il battito, sia dal
- * .dpy_refresh -- quindi il BQL c'e' gia' e non si prende niente.
+ * ALWAYS runs on the main loop -- whether called from the bottom half below,
+ * from the heartbeat, or from .dpy_refresh -- so the BQL is already held and
+ * nothing extra is acquired.
  *
- * Lo stato degli slot del tocco vive qui e non attraversa mai il confine: e'
- * questa funzione a chiamare winq_slot_per_pointer, con l'identificativo che il
- * record porta cosi' com'e' arrivato da Windows. */
+ * Touch slot state lives here and never crosses the boundary: this function
+ * calls winq_slot_per_pointer with the ID verbatim as it arrived from Windows. */
 static void winq_coda_drena(void)
 {
     static unsigned long scartati_detti;
@@ -334,13 +326,13 @@ static void winq_coda_drena(void)
         winq_segnala_attivita();
         switch (r.tipo) {
         case WINQ_REC_PUNTATORE:
-            /* pos_valida falsa: le coordinate sono ignorate da
-             * winq_handle_pointer_event, che riusa l'ultima posizione nota
-             * dello slot -- e' il ramo con GetPointerInfo fallita e quello di
-             * WM_(POINTER)CAPTURECHANGED, dove per un rilascio la posizione non
-             * serve. Si passa zero invece di lasciar passare quello che c'e'
-             * nel record, perche' un giorno qualcuno guardera' questi numeri in
-             * un log e devono dire "was not there" e non un valore plausibile. */
+            /* pos_valida false: coordinates are ignored by
+             * winq_handle_pointer_event, which reuses the slot's last known
+             * position -- the failed GetPointerInfo and
+             * WM_(POINTER)CAPTURECHANGED branch, where a release needs no
+             * position. Pass zero instead of whatever sits in the record, so
+             * if someone inspects these numbers in a log they read as "absent"
+             * rather than a plausible value. */
             winq_handle_pointer_event(
                 winq_slot_per_pointer(r.id, (InputMultiTouchType)r.tocco),
                 r.pos_valida ? r.x : 0, r.pos_valida ? r.y : 0,
@@ -356,9 +348,8 @@ static void winq_coda_drena(void)
             winq.geom.win_w = r.w;
             winq.geom.win_h = r.h;
 #ifdef CONFIG_OPENGL
-            /* Comincia una convergenza NUOVA della catena di scambio: senza
-             * questo il limite di tentativi si esaurisce una volta per processo
-             * invece che una per ridimensionamento. */
+            /* Starts a NEW swap-chain convergence: without this the retry
+             * limit runs out once per process instead of once per resize. */
             winq_present_nuova_dimensione();
 #endif
             break;
@@ -390,17 +381,16 @@ static void winq_coda_drena(void)
             }
             break;
         default:
-            /* Non si tace: un tipo sconosciuto vuol dire che il produttore e il
-             * consumatore non sono piu' d'accordo, cioe' un difetto di
-             * compilazione travestito da dato. */
+            /* Do not stay silent: an unknown type means producer and consumer
+             * disagree, a build bug disguised as data. */
             warn_report_once("winq: unknown record type %d in the queue",
                              (int)r.tipo);
             break;
         }
     }
 
-    /* Gli scarti si riportano quando CAMBIANO, non a ogni giro: a ogni giro
-     * sarebbero centinaia di righe identiche al secondo. */
+    /* Report drops when the count CHANGES, not every tick: every tick would be
+     * hundreds of identical lines per second. */
     scartati = winq_coda_scartati();
     if (scartati != scartati_detti) {
         warn_report("winq: %lu window events dropped in total, the "
@@ -409,13 +399,13 @@ static void winq_coda_drena(void)
     }
 }
 
-/* La sveglia dal thread della finestra.
+/* Wakeup from the window thread.
  *
- * PERCHE' UNA BOTTOM HALF E NON ASPETTARE IL BATTITO: il battito gira ogni
- * cinque millisecondi, e un evento che aspetta fino a cinque millisecondi e' un
- * evento in ritardo per niente. qemu_bh_schedule e' il modo con cui in QEMU un
- * thread qualunque chiede al ciclo principale di fare qualcosa appena puo'
- * (include/qemu/aio.h): il precedente si copia, non si inventa. */
+ * WHY A BOTTOM HALF INSTEAD OF WAITING FOR THE HEARTBEAT: the heartbeat runs
+ * every five milliseconds, and an event waiting up to five milliseconds is
+ * delayed for nothing. qemu_bh_schedule is how any thread in QEMU asks the
+ * main loop to run something ASAP (include/qemu/aio.h): copy the precedent,
+ * do not invent one. */
 static QEMUBH *winq_bh;
 
 static void winq_bh_corpo(void *opaque)
@@ -425,90 +415,82 @@ static void winq_bh_corpo(void *opaque)
 
 void winq_sveglia(void)
 {
-    /* Puo' arrivare prima che winq_init abbia creato la bottom half: il
-     * wndproc accoda gia' dentro CreateWindowEx. Il record non si perde --
-     * resta in coda e lo prende il primo drenaggio. */
+    /* May arrive before winq_init created the bottom half: wndproc already
+     * enqueues inside CreateWindowEx. The record is not lost -- it stays in
+     * the queue and the first drain picks it up. */
     if (winq_bh) {
         qemu_bh_schedule(winq_bh);
     }
 }
 
-/* .dpy_refresh. La coda Win32 si svuota PER PRIMA, e questo e' l'unico punto in
- * cui ci si scosta dall'ordine di sdl2_gl_refresh (ui/sdl2-gl.c:112-124), che
- * la svuota per ultima.
+/* .dpy_refresh. The Win32 queue is drained FIRST, the one place we diverge
+ * from sdl2_gl_refresh (ui/sdl2-gl.c:112-124), which drains it last.
  *
- * Il ragionamento ovvio -- "draining it last avoids one frame of delay" -- e'
- * l'opposto del vero, e vale scriverlo perche' e' stato scritto sbagliato una
- * volta. WM_SIZE e WM_PAINT alzano winq.expose, e quel flag viene consumato da
- * winq_present_frame: se la coda si svuota DOPO la presentazione, il flag alzato
- * adesso viene visto solo al giro successivo, cioe' un
- * GUI_REFRESH_INTERVAL_DEFAULT dopo (~30 ms).
+ * The obvious reasoning -- "draining it last avoids one frame of delay" -- is
+ * the opposite of true, worth recording because it was written wrong once.
+ * WM_SIZE and WM_PAINT set winq.expose, consumed by winq_present_frame: if the
+ * queue drains AFTER presentation, a flag set now is only seen next turn, one
+ * GUI_REFRESH_INTERVAL_DEFAULT (~30 ms) later.
  *
- * Per SDL l'ordine inverso non produce ritardo, ma non per merito dell'ordine:
- * SDL_WINDOWEVENT_RESIZED/EXPOSED chiamano sdl2_redraw() IMMEDIATAMENTE dentro
- * sdl2_poll_events (ui/sdl2.c:603-614), senza flag differito. Copiare l'ordine
- * di SDL senza copiarne il meccanismo lasciava quindi i 30 ms.
+ * For SDL the reverse order adds no delay, not because of ordering:
+ * SDL_WINDOWEVENT_RESIZED/EXPOSED call sdl2_redraw() IMMEDIATELY inside
+ * sdl2_poll_events (ui/sdl2.c:603-614), with no deferred flag. Copying SDL's
+ * order without its mechanism left the 30 ms delay in place.
  *
- * Svuotare per prima serve anche al tocco, e questa e' la ragione per cui il
- * riordino e' avvenuto nel task del tocco: i WM_POINTERUPDATE accodati vengono
- * tradotti e messi in coda a virtio PRIMA che graphic_hw_update chieda al guest
- * il frame nuovo, quindi il frame che il guest produce in questo giro puo' gia'
- * tenere conto del dito. Con l'ordine precedente il dito veniva sempre letto un
- * frame dopo l'immagine che lo mostra.
+ * Draining first also helps touch, which is why the reordering happened in the
+ * touch task: queued WM_POINTERUPDATE events are translated and pushed into
+ * virtio BEFORE graphic_hw_update asks the guest for the new frame, so the
+ * frame produced in this turn can already reflect the finger. With the old
+ * order the finger was always read one frame behind the image showing it.
  *
- * Nessun effetto negativo misurato (vedi il rapporto del Task 5): l'ordine non
- * introduce ricorsione, perche' winq_pump_messages non chiama ne'
- * graphic_hw_update ne' winq_present_frame -- WM_SIZE e WM_PAINT alzano solo un
- * flag. */
-/* IL BATTITO RAPIDO DELL'INPUT.
+ * No measured downside (see Task 5 report): the order introduces no recursion,
+ * because winq_pump_messages calls neither graphic_hw_update nor
+ * winq_present_frame -- WM_SIZE and WM_PAINT only set a flag. */
+/* THE FAST INPUT HEARTBEAT.
  *
- * PERCHE' ESISTE. QEMU chiama .dpy_refresh dal proprio timer generico, ogni
- * GUI_REFRESH_INTERVAL_DEFAULT = 30 ms (ui/console.c:47, 874-883). Trenta
- * millisecondi vanno benissimo per ridisegnare uno schermo, e sono troppi per
- * l'input: il digitalizzatore del Surface produce a 120 Hz o piu', quindi si
- * campiona un evento su quattro.
+ * WHY IT EXISTS. QEMU calls .dpy_refresh from its generic timer, every
+ * GUI_REFRESH_INTERVAL_DEFAULT = 30 ms (ui/console.c:47, 874-883). Thirty ms
+ * is fine for redrawing a screen and too slow for input: the Surface digitizer
+ * produces at 120 Hz or more, so you sample one event in four.
  *
- * Peggio del campionamento e' il RAGGRUPPAMENTO. Svuotando la coda Win32 una
- * volta ogni 30 ms, tutti i WM_POINTERUPDATE accumulati vengono tradotti e
- * consegnati a virtio nello stesso istante. MISURATO con getevent nel guest, sui
- * SYN_REPORT consecutivi di un dito reale:
+ * Worse than sampling is BATCHING. Draining the Win32 queue once every 30 ms
+ * translates and delivers every accumulated WM_POINTERUPDATE to virtio at the
+ * exact same instant. MEASURED with getevent inside the guest on consecutive
+ * SYN_REPORTs of a real finger:
  *
- *     +35.3  +38.4  +28.4  +22.4  +27.8 ms     <-- il ciclo di refresh
- *     +0.1   +0.0   +0.0   +0.0   +0.0  ms     <-- raffiche nello stesso istante
+ *     +35.3  +38.4  +28.4  +22.4  +27.8 ms     <-- the refresh cycle
+ *     +0.1   +0.0   +0.0   +0.0   +0.0  ms     <-- bursts at the same instant
  *
- * Android calcola la velocita' del dito dai tempi fra i campioni: con campioni a
- * distanza zero la velocita' e' indeterminata, e senza velocita' non c'e' inerzia.
+ * Android computes finger velocity from sample timestamps: with zero spacing
+ * velocity is undefined, and without velocity there is no inertia.
  *
- * PERCHE' UN TIMER E NON UN THREAD. La texture del guest vive nel contesto GL del
- * thread principale, e presentarla da un altro thread vorrebbe dire condividerlo
- * -- il primo rischio che la spec vieta. timer_new_ms(QEMU_CLOCK_REALTIME, ...)
- * gira sul ciclo principale, ed e' lo stesso meccanismo con cui QEMU arma
- * gui_update in gui_setup_refresh (ui/console.c:108-124): il precedente si copia,
- * non si inventa.
+ * WHY A TIMER AND NOT A THREAD. The guest texture lives in the main thread's
+ * GL context, and presenting from another thread would mean sharing it -- the
+ * first risk the spec forbids. timer_new_ms(QEMU_CLOCK_REALTIME, ...) runs on
+ * the main loop, the same mechanism QEMU uses for gui_update in
+ * gui_setup_refresh (ui/console.c:108-124): copy precedent, do not invent.
  *
- * PERCHE' IL BATTITO PRESENTA ANCORA, MA PASSANDO DA UNA STROZZATURA. Un frame
- * prodotto dal guest deve vedersi entro il periodo del battito (5 ms) invece
- * che entro i 30 ms del refresh di QEMU, o un ridimensionamento
- * convergerebbe troppo lento. Ma chiamare winq_present_frame() a ogni giro
- * del battito NON e' innocuo come sembrava all'inizio: sono fino a 200
- * presentazioni al secondo su un compositore che ne mostra al massimo 120,
- * sullo stesso thread principale che serve virtio -- MISURATO che questo
- * costa latenza vera sul transito virtio, non solo il confronto di guardia
- * che winq_present_frame fa quando non c'e' nulla di nuovo. Il rimedio e'
- * winq_presenta_a_cadenza (piu' sotto in questo file), che tiene la
- * presentazione alla cadenza del pannello senza rallentare questo battito:
- * vedi il commento sopra quella funzione per la misura per esteso.
+ * WHY THE HEARTBEAT STILL PRESENTS, THROUGH A THROTTLE. A frame produced by
+ * the guest must appear within the heartbeat period (5 ms) instead of QEMU's
+ * 30 ms refresh, or resizing converges too slowly. Yet calling
+ * winq_present_frame() on every heartbeat tick is NOT as harmless as it first
+ * looked: up to 200 presentations/s to a compositor showing at most 120, on
+ * the same main thread serving virtio -- MEASURED to cost real latency on
+ * virtio transit, not just the guard check winq_present_frame does when
+ * nothing is new. The fix is winq_presenta_a_cadenza (below), which caps
+ * presentation to panel cadence without slowing this heartbeat: see the
+ * comment above that function for the full measurement.
  *
- * Il periodo si regola con WINQ_PERIODO_MS per poter MISURARE l'effetto invece di
- * sceglierlo a intuito. Il valore preso da 1 a 30 ms; il default 5 sta sotto il
- * periodo del digitalizzatore a 120 Hz (8,3 ms) senza scendere a un valore dove il
- * lavoro del timer stesso diventa il costo dominante.
+ * The period is tunable via WINQ_PERIODO_MS so its effect can be MEASURED
+ * instead of guessed. Clamped to 1..30 ms; default 5 sits below the 120 Hz
+ * digitizer period (8.3 ms) without dropping where timer overhead itself
+ * dominates.
  *
- * A riposo il battito passa a 30 ms dopo 250 ms senza attivita'. La bottom
- * half consegna comunque subito i record e riporta il battito alla cadenza
- * attiva. Anche i frame GL/2D lo riattivano. Il tubo resta in polling: il
- * primo comando dopo una pausa puo' attendere fino a 30 ms, poi riattiva
- * anch'esso il battito. Una WINQ_PERIODO_MS esplicita disabilita l'adattamento. */
+ * When idle, the heartbeat drops to 30 ms after 250 ms without activity. The
+ * bottom half still delivers records immediately and restores the active
+ * cadence. GL/2D frames also wake it. The pipe remains polled: the first
+ * command after an idle pause can wait up to 30 ms, then wakes the heartbeat
+ * too. An explicit WINQ_PERIODO_MS disables adaptation. */
 static int winq_leggi_periodo(void)
 {
     const char *v = getenv("WINQ_PERIODO_MS");
@@ -521,92 +503,85 @@ static int winq_leggi_periodo(void)
     if (ms < 1) {
         ms = 1;
     } else if (ms > 30) {
-        /* Oltre i 30 ms non ha senso: e' il periodo del refresh di QEMU, che
-         * pompa comunque. */
+        /* Above 30 ms makes no sense: that is QEMU's refresh period, which
+         * pumps anyway. */
         ms = 30;
     }
     return ms;
 }
 
-/* LA STROZZATURA DELLA PRESENTAZIONE, e perche' non e' lo stesso timer del
- * battito.
+/* THE PRESENTATION THROTTLE, and why it is not the heartbeat timer.
  *
- * IL PROBLEMA MISURATO. Fino a questo lavoro winq_tick chiamava
- * winq_present_frame() a ogni giro, cioe' fino a 200 presentazioni al secondo
- * su un compositore che ne mostra al massimo 120 (hz=120 spedito, guest a
- * 2560x1600), sullo stesso thread principale che serve virtio. La diagnosi:
- * lavoro dell'app nel guest 0,18 ms per frame (input+animazione+layout+
- * draw+upload sommati), GPU 7 ms, ma "issue draw commands" 9,22 ms di attesa
- * sul transito virtio e 5,60 ms di attesa per un buffer libero, con la CPU
- * del guest sotto carico al 449% idle su 600% (119% sys contro 26% user). Il
- * guest non e' limitato ne' dalla CPU ne' dalla GPU: paga una latenza fissa
- * sul transito virtio a ogni frame, e ogni millisecondo speso a presentare e'
- * un millisecondo in cui il guest non viene servito.
+ * THE MEASURED PROBLEM. Until this work winq_tick called winq_present_frame()
+ * on every tick, i.e. up to 200 presentations/s to a compositor showing at
+ * most 120 (hz=120 shipped, guest at 2560x1600), on the same main thread
+ * serving virtio. Diagnosis: guest app work 0.18 ms/frame
+ * (input+animation+layout+draw+upload combined), GPU 7 ms, yet "issue draw
+ * commands" waited 9.22 ms on virtio transit and 5.60 ms for a free buffer,
+ * with guest CPU under load 449% idle out of 600% (119% sys vs 26% user). The
+ * guest is neither CPU- nor GPU-bound: it pays a fixed virtio transit latency
+ * per frame, and every ms spent presenting is a ms the guest is not served.
  *
- * LA MISURA, fatta INTERLACCIANDO i bracci (5, 8, 16, 5, 8, 16) invece di
- * metterli in fila. L'interlacciamento non e' pignoleria: una prima serie messa
- * in fila era stata invalidata dalla deriva della macchina -- quattro esecuzioni
- * consecutive della STESSA configurazione avevano reso 6,19% e 23,15% di janky,
- * peggiorando nell'ordine di AVVIO invece che con la variabile. Alternando, la
- * deriva colpisce tutti i bracci allo stesso modo.
+ * THE MEASUREMENT, taken by INTERLEAVING arms (5, 8, 16, 5, 8, 16) instead of
+ * running them back to back. Interleaving is not pedantry: an earlier
+ * sequential series was invalidated by machine drift -- four consecutive runs
+ * of the SAME config yielded 6.19% and 23.15% janky frames, worsening by
+ * LAUNCH order rather than by the variable. Alternating spreads drift evenly
+ * across all arms.
  *
- *   intervallo        tornata 1   tornata 2
- *   5 ms (di prima)     11,78%      19,93%
- *   8 ms (da hz=120)    10,37%       6,23%     <- il piu' basso in ENTRAMBE
- *   16 ms               12,98%      17,88%
+ *   interval          round 1   round 2
+ *   5 ms (previous)    11.78%    19.93%
+ *   8 ms (from hz=120) 10.37%     6.23%     <- lowest in BOTH
+ *   16 ms              12.98%    17.88%
  *
- * QUANTO VALE, detto onestamente. Il verso e' coerente -- 8 ms vince due volte
- * su due, e con esso la mediana del frame (17 e 13 ms contro 19-21) -- ma
- * l'ENTITA' no: nella tornata 1 i tre bracci stanno dentro 2,6 punti, cioe' sono
- * indistinguibili, mentre nella 2 si aprono da 6% a 20%. Con tre bracci, vincere
- * due volte di fila ha circa l'11% di probabilita' di essere caso. E' un indizio
- * che regge, non una dimostrazione.
+ * HOW MUCH IT PROVES, honestly. The direction is consistent -- 8 ms wins two
+ * out of two, along with median frame time (17 and 13 ms vs 19-21) -- the
+ * MAGNITUDE is not: in round 1 the three arms sit within 2.6 points, i.e.
+ * indistinguishable, while in round 2 they spread from 6% to 20%. With three
+ * arms, winning twice in a row has about an 11% chance of being luck. A clue
+ * that holds up, not a proof.
  *
- * COSA QUESTA MISURA HA SMENTITO, e vale piu' di cio' che ha confermato: una
- * coppia singola precedente dava 5 ms -> 16 ms come 34,40% -> 14,61%, e quel
- * numero era stato scritto qui. Falso: 16 ms e' peggio di 8 in entrambe le
- * tornate e non batte 5. Era rumore. Se qualcuno rimisura e trova altro, creda
- * alla serie interlacciata e non a una coppia.
+ * WHAT THIS MEASUREMENT REFUTED, worth more than what it confirmed: an earlier
+ * single pair reported 5 ms -> 16 ms as 34.40% -> 14.61%, and that number had
+ * been written here. False: 16 ms is worse than 8 in both rounds and does not
+ * beat 5. It was noise. If anyone re-measures and finds differently, trust the
+ * interleaved series rather than a single pair.
  *
- * Cio' che regge indipendentemente dai numeri e' il ragionamento: 200
- * presentazioni al secondo verso un compositore che ne mostra 120, sul thread
- * che serve virtio, sono lavoro buttato a prescindere da quanto renda toglierlo.
- * E il valore migliore risulta essere proprio quello che il codice ricava da
- * se' dall'hz annunciato, che e' la ragione per cui lo ricava invece di fissarlo.
+ * What stands independently of the numbers is the reasoning: 200
+ * presentations/s to a compositor showing 120, on the thread serving virtio,
+ * is wasted work regardless of how much removing it saves. And the best value
+ * turns out to be what the code derives from the announced hz, which is why it
+ * derives it instead of hardcoding it.
  *
- * NON e' la correzione giusta: WINQ_PERIODO_MS governa un solo timer che fa
- * due cose, e i 5 ms di quel timer sono stati scelti apposta per il
- * digitalizzatore a 120 Hz (vedi il commento sopra winq_leggi_periodo) --
- * rallentarli peggiorerebbe i 2015 eventi di input in ritardo su 1691 frame
- * gia' misurati. Servono due cadenze indipendenti: l'input pompato a ogni
- * battito come oggi, la presentazione limitata alla cadenza del pannello.
+ * NOT the right fix: WINQ_PERIODO_MS governs one timer doing two jobs, and its
+ * 5 ms period was chosen for the 120 Hz digitizer (see comment above
+ * winq_leggi_periodo) -- slowing it would worsen the 2015 delayed input events
+ * over 1691 frames already measured. Two independent cadences are needed:
+ * input pumped on every heartbeat as today, presentation capped to panel
+ * cadence.
  *
- * PERCHE' NON SALTA NULLA. winq_present_frame() esce subito se non c'e'
- * niente di nuovo (winq_updates, winq.expose): questa strozzatura non
- * sceglie COSA presentare, sceglie solo QUANDO provarci. Un aggiornamento non
- * consumato resta pendente e viene preso al primo tentativo utile, al
- * massimo winq_presenta_intervallo_ms dopo -- non piu' tardi, perche'
- * winq_tick continua a provare a ogni winq_periodo_ms (5 ms di default),
- * molto piu' spesso dell'intervallo che si vuole imporre. Un expose o un
- * ridimensionamento restano quindi appesi al massimo un intervallo, mai di
- * piu'.
+ * WHY IT SKIPS NOTHING. winq_present_frame() returns immediately if nothing is
+ * new (winq_updates, winq.expose): this throttle does not choose WHAT to
+ * present, only WHEN to try. An unconsumed update stays pending and is picked
+ * up on the first eligible attempt, at most winq_presenta_intervallo_ms later
+ * -- no later, because winq_tick keeps trying every winq_periodo_ms (5 ms
+ * default), much faster than the interval being enforced. An expose or resize
+ * therefore stays pending at most one interval, never more.
  *
- * DUE CHIAMANTI, UN SOLO CANCELLO. winq_present_frame() era chiamata sia da
- * winq_tick sia da winq_display_refresh: bastava lasciarne una senza il
- * cancello per vanificarlo. Entrambe ora chiamano solo
- * winq_presenta_a_cadenza(), mai winq_present_frame() direttamente (nessun
- * altro chiamante nel file). */
-static int64_t winq_presenta_ultima_ms = -1;   /* -1: nessuna presentazione ancora fatta */
-static int winq_presenta_intervallo_ms = 16;   /* ripiego finche' l'hz non e' noto */
-static int winq_presenta_ms_forzato;           /* da WINQ_PRESENTA_MS, 0 = non forzato */
+ * TWO CALLERS, ONE GATE. winq_present_frame() was called by both winq_tick and
+ * winq_display_refresh: leaving either un-gated would defeat it. Both now call
+ * only winq_presenta_a_cadenza(), never winq_present_frame() directly (no
+ * other caller in this file). */
+static int64_t winq_presenta_ultima_ms = -1;   /* -1: nothing presented yet */
+static int winq_presenta_intervallo_ms = 16;   /* fallback until hz is known */
+static int winq_presenta_ms_forzato;           /* from WINQ_PRESENTA_MS, 0 = unforced */
 
-/* WINQ_PRESENTA_MS, nello spirito di WINQ_PERIODO_MS e WINQ_HZ: forza
- * l'intervallo minimo fra due presentazioni per poter confrontare 8 ms
- * contro 16 SENZA ricompilare, invece di scegliere a intuito. Letta una
- * sola volta in winq_init, come winq_leggi_periodo: il valore non deve
- * cambiare a meta' misura. Limite 1..100 ms: sotto 1 ms non e' piu' una
- * strozzatura, sopra 100 ms (10 Hz) non misura piu' niente di realistico
- * per un compositore. */
+/* WINQ_PRESENTA_MS, in the spirit of WINQ_PERIODO_MS and WINQ_HZ: forces the
+ * minimum interval between two presentations so 8 ms vs 16 ms can be compared
+ * WITHOUT rebuilding, instead of guessing. Read once in winq_init, like
+ * winq_leggi_periodo: the value must not change mid-measurement. Clamped to
+ * 1..100 ms: below 1 ms is no longer a throttle, above 100 ms (10 Hz) measures
+ * nothing realistic for a compositor. */
 static int winq_presenta_leggi_forzato_ms(void)
 {
     const char *v = getenv("WINQ_PRESENTA_MS");
@@ -624,21 +599,18 @@ static int winq_presenta_leggi_forzato_ms(void)
     return ms;
 }
 
-/* Da hz annunciato al guest a intervallo minimo fra due presentazioni. hz <= 1
- * copre sia -1 (GetDC sulla finestra fallita) sia 0/1 (il pannello non
- * dichiara una frequenza utile, vedi winq_hz_da_annunciare): in entrambi i
- * casi non si conosce la cadenza del compositore, e 16 ms (60 Hz) e' il
- * ripiego sicuro. Altrimenti 1000/hz: 120 Hz -> 8 ms, 60 Hz -> 16 ms,
- * coerente con la tabella qui sopra.
+/* Converts guest-announced hz to minimum interval between two presentations.
+ * hz <= 1 covers both -1 (GetDC failed on the window) and 0/1 (panel declares
+ * no usable rate, see winq_hz_da_annunciare): in both cases compositor cadence
+ * is unknown, and 16 ms (60 Hz) is the safe fallback. Otherwise 1000/hz:
+ * 120 Hz -> 8 ms, 60 Hz -> 16 ms, matching the table above.
  *
- * IL MINIMO A 1 ms NON E' PARANOIA. WINQ_HZ e' letta con atoi() e non ha un
- * tetto (vedi winq_hz_da_annunciare), quindi un refuso di una cifra --
- * WINQ_HZ=1200 invece di 120, che sulla tastiera e' un tasto -- darebbe
- * 1000/1200 = 0 per troncamento intero. Un intervallo di zero DISATTIVA la
- * strozzatura in silenzio: si torna a presentare a ogni battito, cioe' al
- * comportamento che questo codice esiste per togliere, senza una riga di log
- * che lo dica. E' lo stesso limite minimo che winq_presenta_leggi_forzato_ms
- * impone al valore forzato, per la stessa ragione. */
+ * THE 1 ms FLOOR IS NOT PARANOIA. WINQ_HZ is parsed with atoi() with no cap
+ * (see winq_hz_da_annunciare), so a one-digit typo -- WINQ_HZ=1200 instead of
+ * 120 -- would yield 1000/1200 = 0 by integer truncation. An interval of zero
+ * silently DISABLES the throttle: presentation reverts to every heartbeat, the
+ * behavior this code exists to remove, with no log line saying so. Same floor
+ * winq_presenta_leggi_forzato_ms enforces, for the same reason. */
 static int winq_presenta_da_hz(int hz)
 {
     int ms;
@@ -650,18 +622,18 @@ static int winq_presenta_da_hz(int hz)
     return ms > 0 ? ms : 1;
 }
 
-/* Ricalcola winq_presenta_intervallo_ms SOLO quando ha senso: quando la
- * frequenza annunciata al guest cambia, non a ogni battito. Chiamata dai due
- * soli punti che gia' invocano winq_hz_da_annunciare() (winq_annuncia_frequenza
- * al cambio di scanout, winq_imposta_risoluzione alla rotazione), con l'hz che
- * hanno gia' ottenuto loro: questa funzione non chiama MAI GetDC/GetDeviceCaps
- * da sola, o sarebbero 200 chiamate al secondo dal battito invece delle poche
- * volte in cui la frequenza puo' davvero cambiare. Non e' una terza fonte di
- * verita' sulla frequenza: winq_hz_da_annunciare resta l'unica decisione,
- * questa funzione la traduce solo in un intervallo.
+/* Recomputes winq_presenta_intervallo_ms ONLY when it makes sense: when the
+ * refresh rate announced to the guest changes, not on every tick. Called from
+ * the only two places already invoking winq_hz_da_annunciare()
+ * (winq_annuncia_frequenza on scanout change, winq_imposta_risoluzione on
+ * rotation), passing the hz they already obtained: this function NEVER calls
+ * GetDC/GetDeviceCaps itself, which would be 200 calls/s from the heartbeat
+ * instead of the few times the rate can actually change. Not a third source of
+ * truth for refresh rate: winq_hz_da_annunciare stays the single decision;
+ * this function only turns it into an interval.
  *
- * WINQ_PRESENTA_MS, se impostata, vince sempre: la misura in corso non deve
- * essere disturbata da un ricalcolo automatico. */
+ * WINQ_PRESENTA_MS, if set, always wins: an active measurement must not be
+ * disturbed by automatic recomputation. */
 static void winq_presenta_ricalcola_intervallo(int hz)
 {
     static uint32_t hz_visto;
@@ -672,7 +644,7 @@ static void winq_presenta_ricalcola_intervallo(int hz)
         return;
     }
     if (hz_visto_mai && hz_visto == (uint32_t)hz) {
-        return;   /* stesso hz di prima, l'intervallo non cambia */
+        return;   /* same hz as before, interval unchanged */
     }
     hz_visto_mai = true;
     hz_visto = (uint32_t)hz;
@@ -685,12 +657,11 @@ static void winq_presenta_ricalcola_intervallo(int hz)
     }
 }
 
-/* IL CANCELLO UNICO: chiamata da winq_tick e da winq_display_refresh al posto
- * di winq_present_frame() diretta, cosi' nessuna delle due presenta piu'
- * spesso di winq_presenta_intervallo_ms. Non salta un aggiornamento: si
- * limita a non riprovare prima che l'intervallo sia passato, e
- * winq_present_frame() stessa esce subito se non c'e' niente di nuovo (vedi
- * il commento sopra questo blocco). */
+/* THE SINGLE GATE: called by winq_tick and winq_display_refresh instead of
+ * winq_present_frame() directly, so neither presents more often than
+ * winq_presenta_intervallo_ms. Does not drop an update: simply avoids retrying
+ * before the interval elapses, and winq_present_frame() itself returns
+ * immediately if nothing is new (see comment above this block). */
 static void winq_presenta_a_cadenza(void)
 {
     int64_t adesso = qemu_clock_get_ms(QEMU_CLOCK_REALTIME);
@@ -705,19 +676,19 @@ static void winq_presenta_a_cadenza(void)
 #endif
 }
 
-/* WINQ_TRACCIA_AVVIO=1: briciole sui primi giri del battito.
+/* WINQ_TRACCIA_AVVIO=1: breadcrumbs on the first heartbeat iterations.
  *
- * PERCHE' ESISTE. Con una opengl32.dll costruita in casa (Mesa 26.2.0-rc3 da
- * research/mesa-src) QEMU esce con codice 87 subito DOPO winq_init, senza
- * scrivere nulla -- e succede anche con virtio-gpu-pci, cioe' senza virgl.
- * L'ultimo messaggio del registro e' l'ultima riga di winq_init, quindi non si
- * sa nemmeno se il battito parta una volta. Queste righe lo dicono.
+ * WHY IT EXISTS. With a locally built opengl32.dll (Mesa 26.2.0-rc3 from
+ * research/mesa-src) QEMU exits with code 87 right AFTER winq_init without
+ * printing anything -- even with virtio-gpu-pci, i.e. without virgl. The last
+ * log line is the last line of winq_init, so we cannot even tell whether the
+ * heartbeat fires once. These lines say so.
  *
- * SOLO I PRIMI QUATTRO GIRI. A duecento battiti al secondo un info_report per
- * giro renderebbe il registro illeggibile e falserebbe la cosa misurata --
- * misurato oggi: una error_report su pipe lenta costa 356 us, piu' di un
- * intero giro. E' lo stesso motivo per cui le altre diagnostiche riepilogano
- * al secondo invece di stampare per evento. */
+ * ONLY THE FIRST ITERATIONS (cap 16 in code below; originally four). At 200
+ * ticks/s one info_report per tick would flood the log and distort what is
+ * measured -- measured today: an error_report on a slow pipe costs 356 us,
+ * more than an entire tick. Same reason other diagnostics summarize per second
+ * instead of printing per event. */
 static void winq_traccia_avvio(const char *dove)
 {
     static int acceso = -1;
@@ -742,15 +713,14 @@ static void winq_tick(void *opaque)
     static int64_t diag_inizio;
     static unsigned diag_rapidi, diag_lenti;
 
-    /* Il drenaggio c'e' anche qui, oltre alla bottom half: e' la rete di
-     * sicurezza se una sveglia si perdesse, e costa un confronto quando la coda
-     * e' vuota.
+    /* Draining also runs here in addition to the bottom half: safety net if a
+     * wakeup were lost, costing one comparison when the queue is empty.
      *
-     * Il tubo del guscio invece PUO' stare solo qui. Prima viveva dentro la
-     * pompa dei messaggi, ma non per una ragione sua: stava li' perche' la pompa
-     * era l'unica cosa che girasse spesso. Non ha mai avuto bisogno della
-     * finestra, e dal thread della finestra non potrebbe girare -- il comando
-     * che porta finisce in dpy_set_ui_info, che vuole il BQL. */
+     * The shell pipe, by contrast, can ONLY live here. It used to live inside
+     * the message pump, not for its own reason: the pump was simply the only
+     * thing running often. It never needed the window, and it could not run on
+     * the window thread -- its command ends up in dpy_set_ui_info, which wants
+     * the BQL. */
     winq_traccia_avvio("tick: entered");
     winq_coda_drena();
     winq_traccia_avvio("tick: queue drained");
@@ -779,87 +749,84 @@ static void winq_tick(void *opaque)
     }
     timer_mod(winq_battito, ora + periodo);
 }
-/* DIRE AL GUEST A CHE FREQUENZA VA IL PANNELLO DELL'HOST.
+/* TELLING THE GUEST WHAT REFRESH RATE THE HOST PANEL RUNS AT.
  *
- * IL DIFETTO, riferito dall'utente come "il refresh rate mi sembra un po' cosi' cosi',
- * non proprio fluidissimo, comunque perfettamente usabile". Non era un problema di
- * velocita': i tempi di disegno misurati sono 5 ms di mediana con 0,69% di frame
- * scattosi, cioe' ottimi. Era la CADENZA.
+ * THE BUG, reported by the user as "the refresh rate feels a bit so-so, not
+ * quite butter-smooth, though totally usable". It was not speed: measured draw
+ * times are 5 ms median with 0.69% janky frames, i.e. great. It was CADENCE.
  *
- * MISURATO:
- *     pannello dell'host    60 Hz
- *     display del guest     74,99 Hz
+ * MEASURED:
+ *     host panel       60 Hz
+ *     guest display    74.99 Hz
  *
- * Il guest produce 75 frame al secondo su un pannello che ne mostra 60: quindici al
- * secondo vengono scartati, e in modo irregolare -- quattro mostrati, uno perso, e
- * ancora. Uno scatto visibile ogni ~80 ms, che nessuna ottimizzazione del disegno
- * tocca, perche' i frame vengono disegnati bene e poi buttati.
+ * The guest produces 75 frames/s on a panel showing 60: fifteen per second are
+ * dropped, unevenly -- four shown, one dropped, repeat. A visible stutter
+ * every ~80 ms that no drawing optimization touches, because frames are drawn
+ * well and then thrown away.
  *
- * DA DOVE VIENE IL 75. Da QEMU, hw/display/edid-generate.c:390:
+ * WHERE 75 COMES FROM. QEMU, hw/display/edid-generate.c:390:
  *     uint32_t refresh_rate = info->refresh_rate ? info->refresh_rate : 75000;
- * cioe' 75 Hz quando nessuno dice altro. Quel campo arriva dal backend di display
- * attraverso dpy_set_ui_info -> virtio_gpu_base_ui_info
- * (hw/display/virtio-gpu-base.c:110), e nessun backend di QEMU lo imposta: ui/sdl2.c
- * chiama dpy_set_ui_info al ridimensionamento passando solo larghezza e altezza, con
- * refresh_rate lasciato a zero. Da qui il fatto che anche -display sdl misuri 74,99 Hz.
+ * i.e. 75 Hz when nobody says otherwise. That field arrives from the display
+ * backend via dpy_set_ui_info -> virtio_gpu_base_ui_info
+ * (hw/display/virtio-gpu-base.c:110), and no QEMU backend sets it: ui/sdl2.c
+ * calls dpy_set_ui_info on resize passing only width and height, leaving
+ * refresh_rate at zero. That is why -display sdl also measures 74.99 Hz.
  *
- * Con 60 contro 60 il rapporto e' 1:1 esatto: ogni frame del guest corrisponde a una
- * scansione del pannello. Su un pannello a 120 Hz il guest andra' a 120, perche' il
- * valore si LEGGE invece di scriverlo come costante -- una costante 60 sarebbe giusta
- * su questa macchina e sbagliata sulla prossima.
+ * At 60 vs 60 the ratio is an exact 1:1: every guest frame matches one panel
+ * scanout. On a 120 Hz panel the guest will run at 120, because the value is
+ * READ rather than hardcoded -- a constant 60 would be right on this machine
+ * and wrong on the next.
  *
- * SI PASSA LA RISOLUZIONE ATTUALE E NON QUELLA DELLA FINESTRA, deliberatamente.
- * QemuUIInfo porta insieme geometria e frequenza, e passare la dimensione della
- * finestra farebbe RIDIMENSIONARE il guest -- che e' cio' che fa sdl, ed e' un
- * cambiamento di comportamento a se' (via le bande nere, ma anche relayout di Android e
- * mappatura del tocco da rifare). Qui si cambia una cosa sola.
+ * PASS THE CURRENT RESOLUTION, NOT THE WINDOW'S, deliberately. QemuUIInfo
+ * carries geometry and refresh rate together, and passing the window size
+ * would RESIZE the guest -- what sdl does, a separate behavior change (no
+ * black bars, but also Android relayout and touch remapping). Here we change
+ * one thing only.
  *
- * SI RIMANDA A OGNI CAMBIO DI RISOLUZIONE, e non una volta sola. Il primo tentativo
- * agganciava il primo frame con una risoluzione nota, e quella era 640x480: il
- * framebuffer di avvio, prima che Android imposti il modo vero. Il risultato e' che al
- * guest veniva detto "sei 640x480 a 60 Hz", la frequenza usciva giusta e la
- * RISOLUZIONE crollava -- misurato con "wm size" -> "Physical size: 640x480".
+ * RE-SEND ON EVERY RESOLUTION CHANGE, not just once. The first attempt hooked
+ * the first frame with a known resolution, which was 640x480: the boot
+ * framebuffer, before Android sets the real mode. The guest got told "you are
+ * 640x480 at 60 Hz": the rate came out right and RESOLUTION collapsed --
+ * measured with "wm size" -> "Physical size: 640x480".
  *
- * Il rimedio non e' indovinare il momento giusto, che e' la stessa scommessa con un
- * numero diverso: si ricorda cosa si e' detto e si corregge appena diventa falso. Non
- * c'e' anello di ritorno, perche' si passa la risoluzione ATTUALE del guest: e'
- * un'istruzione che non chiede di cambiare nulla, e porta con se' la frequenza. */
-/* UNICA DECISIONE su quale frequenza annunciare al guest: WINQ_HZ se presente,
- * altrimenti quella dichiarata dal pannello via GetDeviceCaps(VREFRESH).
+ * The fix is not guessing the right moment (the same gamble with a different
+ * number): remember what we said and correct it as soon as it becomes false.
+ * There is no feedback loop because we pass the guest's CURRENT resolution: an
+ * instruction asking to change nothing, carrying the rate along. */
+/* SINGLE DECISION for what refresh rate to announce to the guest: WINQ_HZ if
+ * set, otherwise what the panel reports via GetDeviceCaps(VREFRESH).
  *
- * DUE CHIAMANTI, ed e' la ragione per cui questa funzione esiste: winq_annuncia_
- * frequenza (al cambio di scanout) e winq_imposta_risoluzione (alla rotazione).
- * Prima ciascuno decideva per conto proprio, e winq_imposta_risoluzione rileggeva
- * sempre GetDeviceCaps ignorando WINQ_HZ. Con hz=120 come default nel guscio il
- * sintomo era silenzioso: si avviava a 120, si premeva "ruota", e la frequenza
- * tornava a quella del pannello senza che una sola riga di registro lo dicesse --
- * la fluidita' cambiava dopo la rotazione e non tornava, e il sintomo non nominava
- * la causa. E' la stessa classe di correzione gia' fatta in questo file per il
- * calcolo del bordo, vedi winq_dimensiona_cliente qui sopra.
+ * TWO CALLERS, the reason this function exists: winq_annuncia_frequenza (on
+ * scanout change) and winq_imposta_risoluzione (on rotation). Previously each
+ * decided on its own, and winq_imposta_risoluzione always re-read
+ * GetDeviceCaps ignoring WINQ_HZ. With hz=120 as shell default the symptom was
+ * silent: boot at 120, press "rotate", and the rate reverted to the panel's
+ * without a single log line -- smoothness changed after rotation and never
+ * came back, and the symptom did not name the cause. Same class of fix already
+ * made for border calculation; see winq_dimensiona_cliente.
  *
- * WINQ_HZ forza il valore, e serve a MISURARE invece di scegliere a intuito.
+ * WINQ_HZ forces the value, to MEASURE rather than guess.
  *
- * Perche' esiste: questo pannello ha refresh variabile. Dichiara 24, 30, 48, 60,
- * 75, 100 e 120 Hz, con MaxRefreshRate 120, e Windows lo commuta da se' col
- * Dynamic Refresh Rate. GetDeviceCaps(VREFRESH) restituisce quindi un'ISTANTANEA
- * di un valore che cambia, e sceglierne uno "giusto" e' una decisione, non una
- * lettura.
+ * Why it exists: this panel has variable refresh. It reports 24, 30, 48, 60,
+ * 75, 100, and 120 Hz with MaxRefreshRate 120, and Windows switches it via
+ * Dynamic Refresh Rate. GetDeviceCaps(VREFRESH) therefore returns a SNAPSHOT
+ * of a changing value, and picking a "right" one is a decision, not a read.
  *
- * Il 60 che si ottiene di fatto e' difendibile per una ragione precisa: divide
- * esattamente sia 60 sia 120, quindi resta senza scatti in ENTRAMBI gli stati del
- * DRR -- a 120 ogni frame del guest dura due scansioni, a 60 una. Chiedere 120
- * darebbe piu' fluidita' quando il pannello e' a 120 e lavoro buttato quando
- * scende a 60. Quale dei due convenga e' una misura, non un'opinione, e questa
- * variabile e' il modo di farla:
+ * The 60 obtained in practice is defensible for a specific reason: it divides
+ * both 60 and 120 evenly, so it stays stutter-free in BOTH DRR states -- at
+ * 120 each guest frame lasts two scans, at 60 one. Asking for 120 gives
+ * smoother motion when the panel is at 120 and wasted work when it drops to
+ * 60. Which wins is a measurement, not an opinion, and this env var is how to
+ * take it:
  *     WINQ_HZ=120 -> qemu/scripts/misura-prestazioni.sh
- * Il confronto sta in qemu/PRESTAZIONI.md.
+ * Comparison is in qemu/PRESTAZIONI.md.
  *
- * Ritorna -1 se GetDC sulla finestra fallisce (causa: la finestra, non il
- * pannello), 0 o 1 se GetDeviceCaps(VREFRESH) risponde cosi' (causa: il
- * pannello non dichiara una frequenza utile). Sono due guasti diversi con due
- * cause diverse, e il chiamante (winq_annuncia_frequenza) li distingue: prima
- * GetDC fallita ritornava 0 e finiva confusa con un VREFRESH davvero 0,
- * incolpando il pannello di un problema che non era suo. */
+ * Returns -1 if GetDC on the window failed (cause: window, not panel), 0 or 1
+ * if GetDeviceCaps(VREFRESH) answered that (cause: panel reports no usable
+ * rate). Two distinct faults with two distinct causes, and the caller
+ * (winq_annuncia_frequenza) tells them apart: previously failed GetDC returned
+ * 0 and got conflated with a real VREFRESH of 0, blaming the panel for a
+ * problem that was not its fault. */
 static int winq_hz_da_annunciare(void)
 {
     const char *forzato = getenv("WINQ_HZ");
@@ -884,32 +851,31 @@ static void winq_annuncia_frequenza(void)
     QemuUIInfo info;
     int hz;
 
-    /* SOLO DAL PERCORSO DI SCANOUT. Il primo tentativo annunciava alla prima
-     * risoluzione nota qualunque, e quella era il framebuffer di avvio: al guest
-     * veniva detto "sei 640x480 a 60 Hz", la frequenza usciva giusta e la risoluzione
-     * crollava, in modo AUTO-CONSISTENTE -- una volta scesi a 640x480 nulla cambiava
-     * piu', quindi nemmeno il rimando a ogni cambio poteva accorgersene. */
+    /* ONLY FROM THE SCANOUT PATH. The first attempt announced on the first
+     * known resolution of any kind, which was the boot framebuffer: the guest
+     * was told "you are 640x480 at 60 Hz", rate came out right and resolution
+     * collapsed SELF-CONSISTENTLY -- once down at 640x480 nothing changed any
+     * more, so re-sending on changes could not catch it either. */
     if (!winq_present_in_scanout() ||
         winq.geom.guest_w <= 0 || winq.geom.guest_h <= 0) {
         return;
     }
     if (detto_w == (uint32_t)winq.geom.guest_w &&
         detto_h == (uint32_t)winq.geom.guest_h && detto_hz) {
-        return;   /* gia' detto, e ancora vero */
+        return;   /* already announced, and still true */
     }
 
     hz = winq_hz_da_annunciare();
 
-    /* Stesso hz, riusato per l'intervallo minimo di presentazione: vedi
-     * winq_presenta_ricalcola_intervallo per il perche' non si chiama
-     * winq_hz_da_annunciare() una seconda volta. */
+    /* Same hz, reused for the minimum presentation interval: see
+     * winq_presenta_ricalcola_intervallo for why winq_hz_da_annunciare() is
+     * not called a second time. */
     winq_presenta_ricalcola_intervallo(hz);
 
-    /* -1 e' GetDC fallita sulla finestra: colpa della finestra, non del
-     * pannello, e probabilmente transitoria (un HWND valido quasi non fa
-     * fallire GetDC). Non si fissa il memo: al prossimo scanout si riprova,
-     * invece di restare bloccati sul default di QEMU per il resto della
-     * sessione come faceva il ramo qui sotto prima di questa correzione. */
+    /* -1 is failed GetDC on the window: window's fault, not the panel's, and
+     * likely transient (a valid HWND rarely fails GetDC). Do not cache it:
+     * retry on the next scanout instead of staying stuck on QEMU's default for
+     * the rest of the session as the branch below used to do. */
     if (hz == -1) {
         info_report("winq: GetDC on the window failed, cannot "
                     "read the panel refresh rate: keeping the default of "
@@ -917,24 +883,24 @@ static void winq_annuncia_frequenza(void)
         return;
     }
 
-    /* GetDeviceCaps restituisce 0 o 1 per "hardware default", e sono valori
-     * da non girare al guest: un EDID a 1 Hz e' peggio di uno a 75. In quel caso si
-     * lascia decidere il default di QEMU. */
+    /* GetDeviceCaps returns 0 or 1 for "hardware default", values we must not
+     * forward to the guest: a 1 Hz EDID is worse than 75 Hz. Leave it to
+     * QEMU's default in that case. */
     if (hz <= 1) {
         info_report("winq: the panel declares no refresh rate (VREFRESH=%d), "
                     "keeping QEMU's default of 75 Hz", hz);
         detto_w = winq.geom.guest_w;
         detto_h = winq.geom.guest_h;
-        detto_hz = 1;   /* non zero, per non riprovare a ogni frame */
+        detto_hz = 1;   /* non-zero, so we do not retry on every frame */
         return;
     }
 
     memset(&info, 0, sizeof(info));
     info.width = winq.geom.guest_w;
     info.height = winq.geom.guest_h;
-    info.refresh_rate = (uint32_t)hz * 1000;   /* QEMU la vuole in milliHz */
+    info.refresh_rate = (uint32_t)hz * 1000;   /* QEMU expects milliHz */
 
-    /* delay = false: non e' la raffica di un ridimensionamento, e' un annuncio unico. */
+    /* delay = false: not a resize burst, a single announcement. */
     if (dpy_set_ui_info(winq.dcl.con, &info, false) == 0) {
         info_report("winq: announced the panel refresh rate to the guest, %d Hz "
                     "(%dx%d). Without it QEMU would declare 75, and on a panel at "
@@ -949,34 +915,34 @@ static void winq_annuncia_frequenza(void)
     detto_hz = info.refresh_rate;
 }
 
-/* Cambia la risoluzione del guest e adegua la finestra.
+/* Changes guest resolution and fits the window.
  *
- * Riusa lo stesso dpy_set_ui_info con cui si annuncia la frequenza: QemuUIInfo
- * porta geometria E frequenza insieme, quindi la frequenza va ripassata o si
- * tornerebbe ai 75 Hz di default di QEMU (hw/display/edid-generate.c:390) e si
- * riavrebbero gli scatti di 75 su 60. */
+ * Reuses the same dpy_set_ui_info used to announce refresh rate: QemuUIInfo
+ * carries geometry AND refresh rate together, so the rate must be passed again
+ * or it reverts to QEMU's default 75 Hz (hw/display/edid-generate.c:390) and
+ * brings back 75-on-60 judder. */
 void winq_imposta_risoluzione(int w, int h)
 {
     QemuUIInfo info;
-    /* Stessa decisione di winq_annuncia_frequenza, tramite winq_hz_da_annunciare:
-     * prima questa funzione rileggeva GetDeviceCaps per conto proprio e ignorava
-     * WINQ_HZ, quindi una rotazione riportava in silenzio il guest alla frequenza
-     * del pannello anche con hz forzato all'avvio. Vedi il commento sopra
-     * winq_hz_da_annunciare per il sintomo misurato e la ragione del pannello. */
+    /* Same decision as winq_annuncia_frequenza, via winq_hz_da_annunciare:
+     * previously this function re-read GetDeviceCaps on its own ignoring
+     * WINQ_HZ, so rotation silently reverted the guest to the panel rate even
+     * with hz forced at launch. See comment above winq_hz_da_annunciare for
+     * the measured symptom and panel reason. */
     int hz = winq_hz_da_annunciare();
 
-    /* Stesso hz, riusato per l'intervallo minimo di presentazione: vedi
-     * winq_presenta_ricalcola_intervallo per il perche' non si chiama
-     * winq_hz_da_annunciare() una seconda volta. */
+    /* Same hz, reused for the minimum presentation interval: see
+     * winq_presenta_ricalcola_intervallo for why winq_hz_da_annunciare() is
+     * not called a second time. */
     winq_presenta_ricalcola_intervallo(hz);
 
     memset(&info, 0, sizeof(info));
     info.width = (uint32_t)w;
     info.height = (uint32_t)h;
-    /* hz<=1 (sconosciuto, o pannello che non dichiara una frequenza: vedi
-     * winq_hz_da_annunciare e il confronto gemello in winq_annuncia_frequenza)
-     * non va girato al guest: si passa 0, che QemuUIInfo legge come "non
-     * specificato" e lascia decidere il default di QEMU. */
+    /* hz<=1 (unknown, or panel declares no rate: see winq_hz_da_annunciare and
+     * the twin check in winq_annuncia_frequenza) must not be forwarded to the
+     * guest: pass 0, which QemuUIInfo reads as "unspecified", deferring to
+     * QEMU's default. */
     info.refresh_rate = (hz > 1) ? (uint32_t)hz * 1000 : 0;
 
     if (dpy_set_ui_info(winq.dcl.con, &info, false) != 0) {
@@ -986,64 +952,61 @@ void winq_imposta_risoluzione(int w, int h)
     }
     info_report("winq: guest resolution -> %dx%d at %d Hz", w, h, hz);
 
-    /* La finestra segue: una risoluzione verticale in una finestra orizzontale
-     * darebbe bande nere enormi, che e' quasi peggio di non ruotare. Si tiene la
-     * posizione e si cambiano solo le dimensioni, tramite winq_dimensiona_cliente
-     * (sopra winq_create_window).
+    /* The window follows: a portrait resolution in a landscape window would
+     * create huge black bars, almost worse than not rotating. Keep position
+     * and change only size, via winq_dimensiona_cliente (above
+     * winq_create_window).
      *
-     * PERCHE' QUELL'AIUTO E NON AdjustWindowRect QUI, ed e' la prima delle due
-     * trappole della consapevolezza del DPI. AdjustWindowRect calcola lo
-     * spessore del bordo col DPI di SISTEMA rilevato all'AVVIO DEL PROCESSO:
-     * dentro un processo per-monitor-v2 quel numero e' fermo, mentre il bordo
-     * vero segue il monitor su cui la finestra sta. winq_dimensiona_cliente
-     * chiede invece il DPI alla finestra stessa (winq_fn_dpi), che e' quello
-     * vero del monitor su cui sta davvero.
+     * WHY THAT HELPER AND NOT AdjustWindowRect HERE -- the first of two DPI
+     * awareness traps. AdjustWindowRect computes border thickness from the
+     * SYSTEM DPI captured at PROCESS STARTUP: in a per-monitor-v2 process that
+     * number is frozen while the real border follows the monitor the window
+     * sits on. winq_dimensiona_cliente queries the window's own DPI
+     * (winq_fn_dpi), the real DPI of the monitor it actually sits on.
      *
-     * SINTOMO SE SI USASSE AdjustWindowRect: dopo una rotazione l'area cliente
-     * NON corrisponderebbe alla risoluzione chiesta al guest, e ricomparirebbero
-     * bande nere o un ritaglio. Si vedrebbe SOLO dopo aver premuto "ruota", non
-     * all'avvio -- cioe' nel modo piu' difficile da attribuire a questa
-     * modifica. */
-    /* SI POSTA, NON SI MANDA. SetWindowPos consegna WM_SIZE in modo SINCRONO al
-     * thread proprietario della finestra: chiamarla da qui bloccherebbe il ciclo
-     * principale ogni volta che l'utente sta tenendo il bordo, cioe' rifarebbe
-     * il guasto da 23.848 ms su un percorso -- la rotazione -- che nessuno
-     * sospetterebbe. Vedi il commento su WINQ_MSG_DIMENSIONA in winq.h. */
+     * SYMPTOM IF AdjustWindowRect WERE USED: after rotation the client area
+     * would NOT match the resolution requested from the guest, reintroducing
+     * black bars or cropping. Only visible AFTER pressing "rotate", not at
+     * launch -- the hardest way to blame this change. */
+    /* POST, DO NOT SEND. SetWindowPos delivers WM_SIZE SYNCHRONOUSLY to the
+     * window-owning thread: calling it from here would block the main loop
+     * whenever the user holds the border, recreating the 23,848 ms stall on a
+     * path -- rotation -- nobody would suspect. See the comment on
+     * WINQ_MSG_DIMENSIONA in winq.h. */
     PostMessageA(winq.hwnd, WINQ_MSG_DIMENSIONA, (WPARAM)w, (LPARAM)h);
 }
 
 static void winq_display_refresh(DisplayChangeListener *dcl)
 {
-    /* LA POMPA VA PER PRIMA, ED E' IL TOCCO A PRETENDERLO. MISURATO.
+    /* THE PUMP GOES FIRST, AND TOUCH REQUIRES IT. MEASURED.
      *
-     * Svuotare la coda Win32 all'inizio significa che i WM_POINTER* di questo
-     * giro vengono tradotti e messi in coda a virtio PRIMA che
-     * graphic_hw_update chieda al guest di produrre il frame: il guest vede
-     * l'input e disegna la sua reazione nello stesso giro.
+     * Draining the Win32 queue at the start means this turn's WM_POINTER*
+     * events are translated and pushed to virtio BEFORE graphic_hw_update asks
+     * the guest for a frame: the guest sees the input and draws its reaction
+     * in the same turn.
      *
-     * Con la pompa per ULTIMA -- l'ordine di sdl2_gl_refresh, che ho ripristinato
-     * per errore -- al guest non arriva NULLA: registrazione di due minuti con
-     * getevent, zero BTN_TOUCH e zero posizioni, contro 37 pressioni e 37
-     * rilasci misurati con l'ordine corretto. Non e' un ritardo di un giro: e'
-     * il tocco che non passa.
+     * With the pump LAST -- sdl2_gl_refresh's order, which I restored by
+     * mistake -- NOTHING reaches the guest: a two-minute getevent capture
+     * showed zero BTN_TOUCH and zero positions, versus 37 presses and 37
+     * releases measured with the right order. Not a one-turn delay: touch
+     * stops passing altogether.
      *
-     * Non introduce ricorsione: winq_pump_messages non chiama ne'
-     * graphic_hw_update ne' winq_present_frame -- WM_SIZE e WM_PAINT alzano solo
-     * un flag, che winq_present_frame consuma piu' sotto.
+     * Introduces no recursion: winq_pump_messages calls neither
+     * graphic_hw_update nor winq_present_frame -- WM_SIZE and WM_PAINT only
+     * set a flag consumed by winq_present_frame below.
      *
-     * Il prezzo, misurato e accettato: un flag alzato adesso viene visto al giro
-     * successivo, cioe' ~30 ms di ritardo su un ridimensionamento. Invisibile, e
-     * comunque preferibile a un tocco che non arriva.
+     * The price, measured and accepted: a flag raised now is seen next turn,
+     * i.e. ~30 ms delay on resize. Invisible, and preferable to touch never
+     * arriving.
      */
-    /* CHI SI MANGIA IL CICLO PRINCIPALE, dietro WINQ_SND_DIAG.
+    /* WHO EATS THE MAIN LOOP, behind WINQ_SND_DIAG.
      *
-     * Il timer audio di QEMU e questa funzione girano sullo STESSO thread. Con
-     * Spotify che lavora il timer scende da 285 a 89-119 giri al secondo, e
-     * l'audio gracchia perche' il buffer dell'host resta a secco. La domanda e'
-     * quanto di quel tempo se lo prende il disegno: qui si misurano le tre
-     * parti separate, cosi' si sa se strozzare la presentazione servirebbe
-     * oppure se il costo sta nel guest che produce il frame (graphic_hw_update)
-     * e allora la presentazione non c'entra.
+     * QEMU's audio timer and this function run on the SAME thread. With
+     * Spotify active the timer drops from 285 to 89-119 ticks/s and audio
+     * crackles as the host buffer runs dry. The question is how much of that
+     * time drawing takes: measure the three parts separately to tell whether
+     * throttling presentation helps or whether cost sits in the guest
+     * producing frames (graphic_hw_update), where presentation plays no role.
      */
     if (getenv("WINQ_SND_DIAG")) {
         static int64_t winq_inizio;
@@ -1083,11 +1046,11 @@ static void winq_display_refresh(DisplayChangeListener *dcl)
     winq_presenta_a_cadenza();
 }
 
-/* Un solo insieme di ops, con i callback GL sempre presenti: winq non ha un
- * percorso 2D alternativo come ui/sdl2.c (dcl_2d_ops), perche' senza GL non ha
- * proprio modo di disegnare -- e' EGL che porta i pixel sulla finestra. Per
- * questo winq_early_init rifiuta gl=off invece di registrare ops mutilate.
- * I nomi dei campi e le firme vengono da qemu/API-QEMU.md sezione 2. */
+/* Single ops table with GL callbacks always present: winq has no 2D fallback
+ * table like ui/sdl2.c (dcl_2d_ops), because without GL it has no way to draw
+ * at all -- EGL brings pixels to the window. That is why winq_early_init
+ * rejects gl=off instead of registering crippled ops. Field names and
+ * signatures come from qemu/API-QEMU.md section 2. */
 const DisplayChangeListenerOps winq_dcl_ops = {
     .dpy_name             = "winq",
     .dpy_refresh          = winq_display_refresh,
@@ -1102,36 +1065,35 @@ const DisplayChangeListenerOps winq_dcl_ops = {
 #endif
 };
 
-/* Perche' serve un .early_init, misurato non previsto: "-device
- * virtio-gpu-gl-pci" (che la riga di comando usa a prescindere dal backend
- * -display, per restare confrontabile con sdl) si rifiuta di fare realize se il
- * flag globale display_opengl non e' alzato, e QEMU esce con "The display
- * backend does not have OpenGL support enabled" -- prima ancora di arrivare a
- * winq_init. Il flag lo legge hw/display/virtio-gpu-gl.c:127, e non gli importa
- * quale backend lo abbia alzato. Punto di aggancio e pattern copiati da
- * ui/sdl2.c:845-853 (sdl2_display_early_init).
+/* Why .early_init is needed, measured unexpectedly: "-device virtio-gpu-gl-pci"
+ * (used regardless of -display backend, to stay comparable with sdl) refuses
+ * to realize if global display_opengl is not set, and QEMU exits with "The
+ * display backend does not have OpenGL support enabled" -- before reaching
+ * winq_init. hw/display/virtio-gpu-gl.c:127 reads the flag and does not care
+ * which backend raised it. Hook and pattern copied from ui/sdl2.c:845-853
+ * (sdl2_display_early_init).
  *
- * Qui NON si alza il flag a mano: lo fa egl_init dentro
- * winq_present_early_init (ui/egl-helpers.c:733), dopo aver davvero
- * inizializzato EGL. La differenza non e' di stile: alzare il flag senza avere
- * un contesto GL vero e' esattamente cio' che il Task 3 ha misurato, e porta a
- * "assertion failed: (con->gl)" in ui/console.c:985 a poche righe di avvio del
- * guest, perche' virglrenderer chiede subito un contesto con dpy_gl_ctx_create
- * (hw/display/virtio-gpu-virgl.c:1315-1327). Il flag e le quattro
- * DisplayGLCtxOps vanno insieme o non vanno.
+ * We do NOT raise the flag by hand here: egl_init inside
+ * winq_present_early_init does it (ui/egl-helpers.c:733), after truly
+ * initializing EGL. The difference is not style: raising the flag without a
+ * real GL context is exactly what Task 3 measured, causing "assertion failed:
+ * (con->gl)" at ui/console.c:985 a few lines into guest boot because
+ * virglrenderer immediately asks for a context via dpy_gl_ctx_create
+ * (hw/display/virtio-gpu-virgl.c:1315-1327). The flag and the four
+ * DisplayGLCtxOps go together or not at all.
  *
- * L'inizializzazione di EGL sta qui e non in winq_init perche' virglrenderer
- * guarda qemu_egl_display quando sceglie con quali callback partire
- * (hw/display/virtio-gpu-virgl.c:1445-1458), e .early_init e' il solo punto
- * garantito prima della realize dei device. */
+ * EGL initialization lives here instead of winq_init because virglrenderer
+ * inspects qemu_egl_display when deciding which callbacks to start with
+ * (hw/display/virtio-gpu-virgl.c:1445-1458), and .early_init is the only
+ * point guaranteed before device realize. */
 static void winq_early_init(DisplayOptions *o)
 {
     DisplayGLMode mode = DISPLAY_GL_MODE_ON;
 
-    /* PRIMA DI QUALUNQUE ALTRA COSA, e non "presto": la consapevolezza del DPI
-     * non ha effetto retroattivo su una finestra gia' creata, e .early_init e' il
-     * primo punto garantito prima della realize dei device -- quindi molto prima
-     * di winq_create_window, che gira dentro winq_init. */
+    /* BEFORE ANYTHING ELSE, not merely "soon": DPI awareness is not
+     * retroactive for an already-created window, and .early_init is the first
+     * point guaranteed before device realize -- well before
+     * winq_create_window inside winq_init. */
     winq_dpi_dichiara();
 
     if (o->has_gl) {
@@ -1139,9 +1101,9 @@ static void winq_early_init(DisplayOptions *o)
     }
 
     if (mode == DISPLAY_GL_MODE_OFF) {
-        /* Si dice la causa e si esce, invece di aprire una finestra nera muta:
-         * questa versione di winq presenta solo tramite EGL, quindi senza GL
-         * non ha nessun percorso di disegno -- non una versione degradata. */
+        /* Report the cause and exit instead of opening a silent black window:
+         * this version of winq presents only via EGL, so without GL it has no
+         * drawing path -- not even a degraded one. */
         error_report("winq: needs \"-display winq,gl=on\": without GL this "
                      "backend has no way to draw on the window. "
                      "Alternatively use -display sdl.");
@@ -1150,7 +1112,7 @@ static void winq_early_init(DisplayOptions *o)
 
 #ifdef CONFIG_OPENGL
     if (!winq_present_early_init(mode)) {
-        exit(1);   /* la causa e' gia' stata riportata, con il rimedio */
+        exit(1);   /* cause already reported, along with the remedy */
     }
 #else
     error_report("winq: this QEMU was built without OpenGL. "
@@ -1164,9 +1126,9 @@ static void winq_init(DisplayState *ds, DisplayOptions *o)
     QemuConsole *con = NULL;
     int i;
 
-    /* Il console grafico, non il primo console qualunque: con -serial e
-     * -monitor in gioco l'indice 0 non e' garantito essere quello del
-     * virtio-gpu. Stessa scansione di ui/egl-headless.c:223-229. */
+    /* The graphic console, not just any first console: with -serial and
+     * -monitor in play, index 0 is not guaranteed to be virtio-gpu's. Same
+     * scan as ui/egl-headless.c:223-229. */
     for (i = 0;; i++) {
         QemuConsole *c = qemu_console_lookup_by_index(i);
         if (!c) {
@@ -1183,61 +1145,58 @@ static void winq_init(DisplayState *ds, DisplayOptions *o)
         exit(1);
     }
 
-    /* Le dimensioni iniziali sono provvisorie: il primo dpy_gfx_switch o
-     * dpy_gl_scanout_texture del guest le correggera'. 1280x800 e' quanto
-     * virtio-gpu annuncia oggi con questa riga di comando. */
+    /* Initial dimensions are provisional: the guest's first dpy_gfx_switch or
+     * dpy_gl_scanout_texture will correct them. 1280x800 is what virtio-gpu
+     * announces today with this command line. */
     if (!winq_avvia_thread(1280, 800)) {
         error_report("winq: cannot create the window. Fall back to -display sdl.");
         exit(1);
     }
 
-    /* La bottom half subito dopo: da qui in poi il thread della finestra puo'
-     * svegliare il ciclo principale invece di far aspettare i suoi record fino
-     * al battito. Prima di questa riga i record non si perdono comunque -- il
-     * primo drenaggio li trova in coda. */
+    /* Bottom half right after: from here on the window thread can wake the
+     * main loop instead of making records wait for the heartbeat. Before this
+     * line records are not lost anyway -- the first drain finds them queued. */
     winq_bh = qemu_bh_new(winq_bh_corpo, NULL);
 
-    /* Prima di qualunque messaggio: la pompa gira solo dentro
-     * winq_display_refresh, che parte con register_displaychangelistener piu'
-     * in basso, ma la finestra esiste gia' e un dito appoggiato adesso
-     * accoderebbe WM_POINTERDOWN. Per struct touch_slot lo zero non e' lo stato
-     * di riposo, vedi winq_input_init. */
+    /* Before any message: the pump runs only inside winq_display_refresh,
+     * which starts with register_displaychangelistener below, yet the window
+     * already exists and a finger placed now would enqueue WM_POINTERDOWN. For
+     * struct touch_slot zero is not idle; see winq_input_init. */
     winq_input_init();
 
     winq.con = con;
-    winq.dcl.con = con;    /* senza questo dpy_gl_scanout_texture non ci
-                            * arriverebbe mai: ui/console.c:1037 consegna solo
-                            * ai listener con dcl->con == con */
+    winq.dcl.con = con;    /* without this dpy_gl_scanout_texture would never
+                            * reach us: ui/console.c:1037 delivers only to
+                            * listeners with dcl->con == con */
     winq.dcl.ops = &winq_dcl_ops;
 
 #ifdef CONFIG_OPENGL
-    /* Ordine obbligato: prima le operazioni di contesto sul console, poi la
-     * superficie di presentazione, poi la registrazione del listener.
-     * qemu_console_set_display_gl_ctx deve precedere
-     * register_displaychangelistener perche' quest'ultima chiama
-     * console_compatible_with (ui/console.c:570-598), che con un device
-     * GRAPHIC_FLAGS_GL pretende che il console abbia gia' un contesto e
-     * altrimenti fallisce con &error_fatal. */
+    /* Mandatory order: context ops on the console first, then presentation
+     * surface, then listener registration. qemu_console_set_display_gl_ctx
+     * must precede register_displaychangelistener because the latter calls
+     * console_compatible_with (ui/console.c:570-598), which for a
+     * GRAPHIC_FLAGS_GL device demands the console already have a context or
+     * fails with &error_fatal. */
     winq.dgc.ops = &winq_gl_ctx_ops;
     qemu_console_set_display_gl_ctx(con, &winq.dgc);
 
     if (!winq_present_init()) {
-        exit(1);   /* causa e rimedio gia' riportati da winq_present_init */
+        exit(1);   /* cause and remedy already reported by winq_present_init */
     }
 #endif
 
     register_displaychangelistener(&winq.dcl);
 
-    /* Il tubo dei comandi dal guscio: una rotazione arriva da li'. Aperto qui e
-     * non prima perche' non ha senso ricevere comandi finche' il console non
-     * esiste ancora. */
+    /* Shell command pipe: rotation requests arrive from there. Opened here
+     * rather than earlier because receiving commands makes no sense before the
+     * console exists. */
     winq_tubo_apri();
 
-    /* Il battito rapido dell'input, armato per ultimo: prima di questa riga non
-     * esistono ne' la console ne' il contesto, e presentare non avrebbe senso. */
+    /* Fast input heartbeat, armed last: before this line neither console nor
+     * context exists, and presenting would make no sense. */
     winq_periodo_ms = winq_leggi_periodo();
-    /* Una cadenza forzata resta fissa per conservare le vecchie prove A/B.
-     * WINQ_IDLE_ADAPTIVE=0 permette il confronto a parita' di ogni altra leva. */
+    /* A forced cadence stays fixed to preserve old A/B tests.
+     * WINQ_IDLE_ADAPTIVE=0 allows comparing with all other knobs equal. */
     {
         const char *forzato = getenv("WINQ_PERIODO_MS");
         const char *adattivo = getenv("WINQ_IDLE_ADAPTIVE");
@@ -1258,11 +1217,10 @@ static void winq_init(DisplayState *ds, DisplayOptions *o)
         info_report("winq: idle safety heartbeat fixed at %d ms", winq_periodo_ms);
     }
 
-    /* Letta una volta sola, come winq_periodo_ms qui sopra: vedi il commento
-     * su winq_presenta_leggi_forzato_ms per il perche'. Se non forzata,
-     * winq_presenta_intervallo_ms resta al ripiego di 16 ms finche' il primo
-     * scanout non fa conoscere l'hz vero tramite
-     * winq_presenta_ricalcola_intervallo. */
+    /* Read once, like winq_periodo_ms above: see comment on
+     * winq_presenta_leggi_forzato_ms for why. If unforced,
+     * winq_presenta_intervallo_ms stays at the 16 ms fallback until the first
+     * scanout reveals the real hz via winq_presenta_ricalcola_intervallo. */
     winq_presenta_ms_forzato = winq_presenta_leggi_forzato_ms();
     if (winq_presenta_ms_forzato) {
         winq_presenta_intervallo_ms = winq_presenta_ms_forzato;

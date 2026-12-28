@@ -2,31 +2,31 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
-/* test-variants.c -- le prove del modulo puro delle varianti: il testo delle
- * due varianti, i loro percorsi fissi, lo stato letto e scritto da
- * runtime/variants.txt, e la decisione su cosa manca per avviare.
+/* test-variants.c -- tests for the pure variants module: the text of the two
+ * variants, their fixed paths, the state read and written in
+ * runtime/variants.txt, and the decision on what is missing to boot.
  *
- * Come test-clipboard-frame.c: una macro CHECK con contatore invece di
- * assert(). assert si ferma al primo fallimento; qui conviene vedere tutti i
- * casi rotti in un colpo, perche' un lettore di file che si sbaglia di solito
- * si sbaglia su piu' di un caso alla volta.
+ * Like test-clipboard-frame.c: a CHECK macro with a counter instead of
+ * assert(). assert stops at the first failure; here it pays to see all broken
+ * cases in one run, because a file parser that goes wrong usually goes wrong
+ * on more than one case at a time.
  *
- * Nessun include del guscio e nessun include di Windows: questo file compila
- * e prova variants.c da solo, senza VM e senza emulatore, come garantisce la
- * riga vuota in test-shell.sh (vedi il commento in cima a variants.h).
+ * No shell includes and no Windows includes: this file compiles and tests
+ * variants.c standalone, with no VM and no emulator, as guaranteed by the
+ * empty line in test-shell.sh (see the comment at the top of variants.h).
  *
- * I FILE TEMPORANEI si scrivono nella cartella corrente e si rimuovono, come
- * in test-config.c: qui non c'e' un Config da caricare, ma la stessa forma di
- * lettura riga per riga chiede lo stesso genere di file rotti apposta.
+ * TEMPORARY FILES are written in the current directory and removed, like in
+ * test-config.c: there is no Config to load here, but the same line-by-line
+ * parsing asks for the same kind of deliberately broken files.
  *
- * LE DUE IMPRONTE usate nelle prove sono i fatti verificati di
- * .superpowers/sdd/sv-vincoli.md (sha256 di VANILLA e di GAPPS 20260403), non
- * valori inventati: cosi' una prova che le confonde con un typo si vede
- * subito confrontandola con quel file. */
+ * THE TWO HASHES used in the tests are the verified facts from
+ * .superpowers/sdd/sv-vincoli.md (sha256 of VANILLA and GAPPS 20260403), not
+ * invented values: so a test confusing them with a typo is immediately obvious
+ * when compared against that file. */
 #include <stdio.h>
 #include <string.h>
 #include "variants.h"
@@ -45,16 +45,16 @@ static int passati, falliti;
         }                                                                  \
     } while (0)
 
-/* sha256 di GAPPS 20260403 e di VANILLA 20260403, dai fatti verificati del
- * task: 64 cifre esadecimali ciascuno, contate a mano con wc -c prima di
- * scriverle qui, perche' un'impronta della lunghezza sbagliata nella prova
- * stessa la farebbe fallire per la ragione sbagliata. */
+/* sha256 of GAPPS 20260403 and VANILLA 20260403, from the verified task facts:
+ * 64 hex digits each, counted manually with wc -c before writing them here,
+ * because a hash of the wrong length in the test itself would make it fail for
+ * the wrong reason. */
 #define GAPPS_SHA    "7706b04e815802ac8918c71f1c364b647626f68ba281edf0164db4b5a4166d82"
 #define VANILLA_SHA  "c3cf6ab5ded7496761bae4a49fe1a6f691923c5b84818755790f3ae4e239127b"
 
-/* Lo sha256 della voce MAINLINE 20260403 del manifesto del vendor, dagli
- * stessi fatti verificati (.superpowers/sdd/rl-vincoli.md): non e' un valore
- * inventato, per lo stesso motivo delle due sopra. */
+/* The sha256 of the MAINLINE 20260403 vendor manifest entry, from the same
+ * verified facts (.superpowers/sdd/rl-vincoli.md): not an invented value, for
+ * the same reason as the two above. */
 #define VENDOR_SHA   "bad5e84a2a47b877d8a85f6a212720f5562e3eeb26696bfd0e2de50dab1ec3ba"
 
 static void scrivi(const char *nome, const char *contenuto)
@@ -88,9 +88,9 @@ static void prova_testo_e_da_testo(void)
           "\"gapps\" non e' stato riconosciuto");
     CHECK(v == VAR_GAPPS, "\"gapps\" ha dato %d invece di VAR_GAPPS", (int)v);
 
-    /* Un testo sconosciuto ritorna false, e NON tocca *fuori: chi chiama deve
-     * poter distinguere "non lo so" da "e' vanilla", per poter ripiegare su
-     * vanilla lui stesso e scriverlo, come dice il commento in variants.h. */
+    /* Unknown text returns false and does NOT touch *fuori: the caller must
+     * be able to distinguish "unknown" from "is vanilla", so it can fall back
+     * to vanilla itself and log it, as described in variants.h. */
     v = VAR_GAPPS;
     CHECK(var_da_testo("qualcosa", &v) == false,
           "un testo sconosciuto e' stato accettato come variante");
@@ -115,10 +115,10 @@ static void prova_percorsi(void)
           "dati gapps e' \"%s\"", dati);
 }
 
-/* Un file assente non e' un errore: e' lo stato di chi non ha ancora scelto
- * niente. Si sporca la VarStato apposta prima della chiamata: se
- * var_stato_leggi si limitasse a "non toccare niente" invece di azzerare, la
- * prova lo scoprirebbe subito. */
+/* A missing file is not an error: it is the state of someone who has not
+ * chosen anything yet. VarStato is deliberately dirtied before the call: if
+ * var_stato_leggi merely "left things alone" instead of zeroing, the test
+ * would catch it immediately. */
 static void prova_leggi_file_assente(void)
 {
     VarStato s;
@@ -199,11 +199,11 @@ static void prova_leggi_una_sola_voce(void)
     remove("prova-varianti-una.txt");
 }
 
-/* Una riga malformata fa fallire TUTTO il file, col numero di riga giusto, e
- * lo stato torna vuoto anche per la voce che alla riga precedente era stata
- * letta bene: uno stato letto a meta' farebbe credere di avere un'immagine
- * che non si ha (vedi il commento nel task). Qui la riga 1 e' buona e la
- * riga 2 ha il campo dei byte mancante del tutto. */
+/* A malformed line fails the ENTIRE file, with the right line number, and the
+ * state returns empty even for the entry parsed cleanly on the previous line:
+ * a half-read state would make the app believe it has an image it does not
+ * have (see the task comment). Here line 1 is valid and line 2 is missing the
+ * byte-size field completely. */
 static void prova_leggi_riga_malformata(void)
 {
     VarStato s;
@@ -238,8 +238,8 @@ static void prova_leggi_sha256_lunghezza_sbagliata(void)
     char errore[128];
     int riga = -1;
     bool ok;
-    /* Un'impronta di 63 cifre invece di 64: tagliata dalla vera, cosi' il
-     * solo difetto e' la lunghezza e non anche il contenuto. */
+    /* A 63-digit hash instead of 64: sliced from the real one so the only
+     * defect is length and not content. */
     char sha_corta[VAR_SHA256_CIFRE];
     char riga_prova[256];
     memcpy(sha_corta, VANILLA_SHA, sizeof(sha_corta) - 1);
@@ -260,18 +260,17 @@ static void prova_leggi_sha256_lunghezza_sbagliata(void)
     remove("prova-varianti-sha-corta.txt");
 }
 
-/* Il caso simmetrico a quello sopra: un'impronta di 65 cifre, una di troppo
- * rispetto alle 64 attese, deve essere rifiutata allo stesso modo di una
- * troppo corta -- il controllo strlen(sha_s) != VAR_SHA256_CIFRE non deve
- * badare solo al "troppo poco". */
+/* Symmetric case to the one above: a 65-digit hash, one more than the expected
+ * 64, must be rejected just like one that is too short -- the check
+ * strlen(sha_s) != VAR_SHA256_CIFRE must not only check "too few". */
 static void prova_leggi_sha256_lunghezza_sbagliata_lunga(void)
 {
     VarStato s;
     char errore[128];
     int riga = -1;
     bool ok;
-    /* VANILLA_SHA (64 cifre) con una cifra in piu' incollata in coda: il
-     * difetto resta solo la lunghezza, come per il caso corto sopra. */
+    /* VANILLA_SHA (64 digits) with one extra digit appended: the defect is
+     * strictly length, like the short case above. */
     char sha_lunga[VAR_SHA256_CIFRE + 2];
     char riga_prova[256];
 
@@ -313,12 +312,11 @@ static void prova_leggi_byte_non_numerici(void)
     remove("prova-varianti-byte-lettere.txt");
 }
 
-/* Un campo byte che eccede unsigned long long (24 cifre, tutte decimali)
- * satura dentro strtoull senza che *resto smetta di essere '\0': solo errno
- * segnala l'overflow con ERANGE. Se leggi_byte non controllasse errno,
- * questo valore verrebbe accettato come ULLONG_MAX invece di essere
- * rifiutato come "non numerico", che e' cio' che dice il commento sopra
- * leggi_byte in variants.c. */
+/* A byte field overflowing unsigned long long (24 decimal digits) saturates
+ * inside strtoull while *resto is still '\0': only errno signals overflow via
+ * ERANGE. If leggi_byte did not check errno, this value would be accepted as
+ * ULLONG_MAX instead of rejected as "non-numeric", as the comment above
+ * leggi_byte in variants.c specifies. */
 static void prova_leggi_byte_overflow(void)
 {
     VarStato s;
@@ -341,9 +339,9 @@ static void prova_leggi_byte_overflow(void)
     remove("prova-varianti-byte-overflow.txt");
 }
 
-/* Un quinto campo dopo i quattro attesi (variante nomefile sha256 byte) deve
- * far fallire la riga: e' il ramo resto_vuoto, che altrimenti lascerebbe
- * ignorato in silenzio tutto cio' che segue il quarto campo. */
+/* A fifth field after the expected four (variant filename sha256 bytes) must
+ * fail the line: that is the resto_vuoto branch, which would otherwise
+ * silently ignore everything after the fourth field. */
 static void prova_leggi_campo_extra(void)
 {
     VarStato s;
@@ -365,10 +363,10 @@ static void prova_leggi_campo_extra(void)
     remove("prova-varianti-campo-extra.txt");
 }
 
-/* Il giro completo: quello che si scrive e' quello che si rilegge, campo per
- * campo. Prova sia lo stato con entrambe le voci sia -- perche' e' un caso
- * diverso per var_stato_scrivi, che deve saltare le voci vuote invece di
- * scriverne una riga fatta di stringhe nulle -- lo stato con una sola voce. */
+/* Full round-trip: what is written is what is read back, field for field.
+ * Tests both the state with both entries and -- because it is a different case
+ * for var_stato_scrivi, which must skip empty entries instead of writing a line
+ * of empty strings -- the state with a single entry. */
 static void prova_scrivi_e_rileggi(void)
 {
     VarStato scritta, letta;
@@ -399,8 +397,8 @@ static void prova_scrivi_e_rileggi(void)
 
     remove("prova-varianti-scritta.txt");
 
-    /* Una sola voce: l'altra deve restare vuota sia nello stato scritto sia,
-     * dopo il giro, in quello riletto -- non una riga con campi vuoti. */
+    /* Single entry: the other must stay empty in both the written state and,
+     * after round-trip, the read-back state -- not a line with empty fields. */
     memset(&scritta, 0, sizeof(scritta));
     strcpy(scritta.voci[VAR_GAPPS].file, "solo-gapps.zip");
     strcpy(scritta.voci[VAR_GAPPS].sha256, GAPPS_SHA);
@@ -420,12 +418,11 @@ static void prova_scrivi_e_rileggi(void)
     remove("prova-varianti-scritta-una.txt");
 }
 
-/* La riga "vendor": stessa parola chiave delle due varianti, ma un campo suo
- * in VarStato (vedi il commento su VarStato.vendor in variants.h), non una
- * VarNome in piu'. Due casi: un file senza quella riga -- che non e' un
- * errore, e' lo stato di chi non ha ancora scaricato il vendor -- e il giro
- * completo scrittura/rilettura, che deve tornare identico come per le due
- * varianti. */
+/* The "vendor" line: same keyword style as the two variants, but its own field
+ * in VarStato (see the comment on VarStato.vendor in variants.h), not an extra
+ * VarNome. Two cases: a file without that line -- not an error, just the state
+ * of someone who has not downloaded vendor yet -- and the full write/read
+ * round-trip, which must match identically like the two variants. */
 static void prova_vendor_riga(void)
 {
     VarStato scritta, letta;
@@ -476,10 +473,10 @@ static void prova_vendor_riga(void)
     remove("prova-vendor-scritta.txt");
 }
 
-/* Il controllo sulla build (VENDOR_BUILD_ATTESA, in variants.h): con la build
- * attesa nessun avviso, con una build diversa un avviso che la nomina -- vedi
- * il commento su VENDOR_BUILD_ATTESA per il perche' esiste (l'HAL audio
- * nell'initramfs e' legato a quella build). */
+/* Build check (VENDOR_BUILD_ATTESA, in variants.h): no warning on the
+ * expected build, and a warning naming it on a different build -- see the
+ * comment on VENDOR_BUILD_ATTESA for why (the audio HAL in initramfs is tied
+ * to that build). */
 static void prova_vendor_build_avviso(void)
 {
     char avviso[256];
@@ -500,12 +497,11 @@ static void prova_vendor_build_avviso(void)
           "vuoto");
 }
 
-/* Porta la stringa esadecimale minuscola s nella sua versione tutta
- * maiuscola, dentro dest (che deve avere almeno strlen(s) + 1 byte). Serve
- * alla prova sul confronto insensibile al caso: derivarla da VANILLA_SHA
- * invece di ritrascrivere a mano 64 cifre evita il rischio di un typo, che
- * farebbe fallire la prova per la ragione sbagliata (vedi il commento in
- * cima al file su GAPPS_SHA e VANILLA_SHA). */
+/* Converts lowercase hex string s to all-uppercase into dest (which must have
+ * at least strlen(s) + 1 bytes). Used by the case-insensitive comparison test:
+ * deriving it from VANILLA_SHA instead of retyping 64 digits by hand avoids
+ * risking a typo that would fail the test for the wrong reason (see the comment
+ * at the top of the file on GAPPS_SHA and VANILLA_SHA). */
 static void in_maiuscolo(const char *s, char *dest)
 {
     size_t i;
@@ -517,7 +513,7 @@ static void in_maiuscolo(const char *s, char *dest)
     dest[i] = '\0';
 }
 
-/* I quattro esiti, compreso il caso della voce mai scelta. */
+/* All four outcomes, including the never-selected entry case. */
 static void prova_cosa_manca(void)
 {
     VarStato s;
@@ -543,37 +539,37 @@ static void prova_cosa_manca(void)
           "immagine giusta e dati presenti: esito %d invece di VAR_PRONTA",
           (int)m);
 
-    /* Lo stesso confronto, ma con l'impronta scritta come la produce
-     * certutil su Windows -- tutta in MAIUSCOLO -- mentre lo stato tiene
-     * quella in minuscolo del manifesto di Waydroid: deve dare VAR_PRONTA
-     * lo stesso, non VAR_IMPRONTA_SBAGLIATA. */
+    /* Same comparison, but with the hash formatted as certutil outputs it on
+     * Windows -- all UPPERCASE -- while the state stores the lowercase one
+     * from Waydroid's manifest: must still return VAR_PRONTA, not
+     * VAR_IMPRONTA_SBAGLIATA. */
     in_maiuscolo(VANILLA_SHA, vanilla_sha_maiuscola);
     m = var_cosa_manca(&s, VAR_VANILLA, true, true, vanilla_sha_maiuscola);
     CHECK(m == VAR_PRONTA,
           "impronta scritta in maiuscolo (come da certutil): esito %d "
           "invece di VAR_PRONTA", (int)m);
 
-    /* Lo sha del file sul disco e' quello di GAPPS: sicuramente diverso da
-     * quello atteso per vanilla, qualunque sia il contenuto vero dei due
-     * archivi. */
+    /* The on-disk file hash is GAPPS: guaranteed different from the one
+     * expected for vanilla, regardless of the actual contents of the two
+     * archives. */
     m = var_cosa_manca(&s, VAR_VANILLA, true, true, GAPPS_SHA);
     CHECK(m == VAR_IMPRONTA_SBAGLIATA,
           "impronta sbagliata: esito %d invece di VAR_IMPRONTA_SBAGLIATA",
           (int)m);
 
-    /* La voce mai scelta: nessuna riga in variants.txt per gapps, e infatti
-     * sul disco non c'e' nessun file al suo posto. */
+    /* Never-selected entry: no line in variants.txt for gapps, and indeed no
+     * file sits in its place on disk. */
     memset(&s, 0, sizeof(s));
     m = var_cosa_manca(&s, VAR_GAPPS, false, false, NULL);
     CHECK(m == VAR_MANCA_IMMAGINE,
           "voce mai scelta: esito %d invece di VAR_MANCA_IMMAGINE", (int)m);
 
-    /* Il caso delicato: la voce e' ancora mai scelta (nessuna impronta
-     * attesa, voce->sha256 e' ""), ma sul disco un file c'e' davvero.
-     * VAR_IMPRONTA_SBAGLIATA e' l'esito voluto e corretto -- un file
-     * spuntato senza che nessuno abbia scelto quella variante non e' un
-     * file di cui fidarsi -- ma finora nessun CHECK lo fissava: una
-     * modifica futura poteva romperlo senza che niente se ne accorgesse. */
+    /* The subtle case: the entry is still unselected (no expected hash,
+     * voce->sha256 is ""), yet a file actually exists on disk.
+     * VAR_IMPRONTA_SBAGLIATA is the intended and correct outcome -- a file
+     * appearing without anyone selecting that variant is not trustworthy --
+     * but until now no CHECK pinned it: a future change could break it
+     * unnoticed. */
     m = var_cosa_manca(&s, VAR_GAPPS, true, true, GAPPS_SHA);
     CHECK(m == VAR_IMPRONTA_SBAGLIATA,
           "voce mai scelta con immagine presente sul disco: esito %d "
@@ -594,17 +590,17 @@ static void prova_spazio_necessario(void)
     n = var_spazio_necessario(VAR_PRONTA, 100, 200, 300);
     CHECK(n == 0, "PRONTA: %llu invece di 0", (unsigned long long)n);
 
-    /* Non elencato a parole nel task, ma e' la decisione presa scrivendo
-     * variants.c (vedi il commento su VAR_IMPRONTA_SBAGLIATA li'): un'impronta
-     * sbagliata si ripara come un'immagine mancante, stesso conto. */
+    /* Not spelled out in words in the task, but this is the decision made when
+     * writing variants.c (see the comment on VAR_IMPRONTA_SBAGLIATA there): a
+     * wrong hash is repaired like a missing image, same space calculation. */
     n = var_spazio_necessario(VAR_IMPRONTA_SBAGLIATA, 100, 200, 300);
     CHECK(n == 600, "IMPRONTA_SBAGLIATA: %llu invece di 600",
           (unsigned long long)n);
 }
 
-/* Una voce sola e completa, coi valori reali del manifesto GAPPS del
- * 20260403 (i fatti verificati di .superpowers/sdd/sv-vincoli.md): i tre
- * campi che contano devono uscire esatti. */
+/* A single complete entry, with the real values from the 20260403 GAPPS
+ * manifest (verified facts from .superpowers/sdd/sv-vincoli.md): the fields
+ * that matter must come out exact. */
 static void prova_manifesto_voce_singola(void)
 {
     static const char *json =
@@ -633,10 +629,10 @@ static void prova_manifesto_voce_singola(void)
           "l'url estratto e' \"%s\"", voce.url);
 }
 
-/* Tre voci con datetime in ordine SPARSO nel testo (1700000000, poi
- * 1900000000, poi 1800000000): la vincitrice deve essere quella col datetime
- * piu' alto -- la seconda del testo, ne' la prima ne' l'ultima -- o questa
- * prova non dimostrerebbe niente sul criterio di scelta. */
+/* Three entries with datetime in SCATTERED order in the text (1700000000, then
+ * 1900000000, then 1800000000): the winner must be the one with the highest
+ * datetime -- the second in the text, neither first nor last -- or this test
+ * would prove nothing about the selection criterion. */
 static void prova_manifesto_ordine_sparso(void)
 {
     static const char *json =
@@ -671,9 +667,9 @@ static void prova_manifesto_ordine_sparso(void)
           (unsigned long long)voce.datetime);
 }
 
-/* "response":[] e' un manifesto sintatticamente a posto ma senza nessuna
- * voce da scegliere: deve dare false, con un messaggio, non una VarVoce
- * vuota accettata come se fosse una scelta valida. */
+/* "response":[] is a syntactically valid manifest with no entries to pick: it
+ * must return false with an error message, not an empty VarVoce accepted as if
+ * it were a valid choice. */
 static void prova_manifesto_risposta_vuota(void)
 {
     static const char *json = "{\"response\":[]}";
@@ -689,9 +685,9 @@ static void prova_manifesto_risposta_vuota(void)
     CHECK(errore[0] != '\0', "nessun messaggio d'errore su risposta vuota");
 }
 
-/* I tre campi che si cercano nella voce -- filename, id, size -- devono
- * essere tutti presenti: se manca uno solo la voce (e quindi il manifesto,
- * che qui ha una voce sola) va rifiutata, non letta a meta'. */
+/* The required entry fields -- filename, id, size -- must all be present: if
+ * even one is missing, the entry (and thus the manifest, which has one entry
+ * here) must be rejected, not partially read. */
 static void prova_manifesto_campo_mancante(void)
 {
     static const char *manca_id =
@@ -708,9 +704,9 @@ static void prova_manifesto_campo_mancante(void)
         "{\"response\":[{\"datetime\":1775188491,"
         "\"id\":\"" GAPPS_SHA "\",\"romtype\":\"GAPPS\",\"size\":1171824911,"
         "\"url\":\"https://x\",\"version\":\"20.0\"}]}";
-    /* Il quarto campo che questa correzione aggiunge alla lista di quelli
-     * obbligatori: una voce senza "url" deve fallire come le altre tre,
-     * non essere accettata con un url vuoto (vedi il task). */
+    /* The fourth field this fix adds to the required list: an entry without
+     * "url" must fail like the other three, not be accepted with an empty url
+     * (see the task). */
     static const char *manca_url =
         "{\"response\":[{\"datetime\":1775188491,\"filename\":\"file.zip\","
         "\"id\":\"" GAPPS_SHA "\",\"romtype\":\"GAPPS\",\"size\":1171824911,"
@@ -740,10 +736,10 @@ static void prova_manifesto_campo_mancante(void)
     CHECK(!ok, "una voce senza \"url\" e' stata accettata");
 }
 
-/* Il caso simmetrico di prova_leggi_sha256_lunghezza_sbagliata* in
- * variants.c, ma sul campo "id" del manifesto: 63 cifre e poi 65, entrambe
- * derivate da GAPPS_SHA per non rischiare un typo che farebbe fallire la
- * prova per la ragione sbagliata. */
+/* Symmetric case to prova_leggi_sha256_lunghezza_sbagliata* in variants.c, but
+ * on the manifest "id" field: 63 digits and then 65, both derived from
+ * GAPPS_SHA to avoid risking a typo that would fail the test for the wrong
+ * reason. */
 static void prova_manifesto_id_lunghezza_sbagliata(void)
 {
     char sha_corta[VAR_SHA256_CIFRE];
@@ -779,9 +775,9 @@ static void prova_manifesto_id_lunghezza_sbagliata(void)
     CHECK(!ok, "un id di 65 cifre e' stato accettato");
 }
 
-/* Un campo "size" che non e' cifre decimali -- qui una parola, come nella
- * prova simmetrica su var_stato_leggi -- deve dare false, non un byte a
- * zero o a caso. */
+/* A "size" field that is not decimal digits -- here a word, as in the
+ * symmetric test on var_stato_leggi -- must return false, not zero or garbage
+ * bytes. */
 static void prova_manifesto_size_non_numerico(void)
 {
     static const char *json =
@@ -798,23 +794,21 @@ static void prova_manifesto_size_non_numerico(void)
     CHECK(!ok, "un campo size non numerico e' stato accettato");
 }
 
-/* Le prove della revisione su manifesto_numero: fermarsi alla prima
- * non-cifra non basta, va controllato anche cosa segue.
+/* Review tests on manifesto_numero: stopping at the first non-digit is not
+ * enough; what follows must also be checked.
  *
- * "size":1e10 e "size":123.5 fermano la scansione delle cifre decimali
- * rispettivamente dopo "1" e dopo "123" -- "e" e "." non sono cifre -- ma
- * quel che segue non e' ne' spazio, ne' virgola, ne' la graffa che chiude
- * l'oggetto: prima della correzione questo non veniva controllato, e
- * manifesto_numero restituiva "1" o "123" come se il campo finisse li',
- * fraintendendo un size sbagliato per difetto invece di rifiutarlo (vedi il
- * task: un size cosi' entra nel calcolo dello spazio libero necessario e fa
- * partire uno scaricamento che poi non ci sta).
+ * "size":1e10 and "size":123.5 stop the decimal-digit scan after "1" and "123"
+ * respectively -- "e" and "." are not digits -- but what follows is neither
+ * whitespace, comma, nor the closing brace of the object: before the fix this
+ * was unchecked, and manifesto_numero returned "1" or "123" as if the field
+ * ended there, under-reading a bad size instead of rejecting it (see the task:
+ * such a size feeds the free-space calculation and starts a download that will
+ * not fit).
  *
- * Il terzo caso, un size CON SEGNO, e' gia' rifiutato da prima di questa
- * correzione: il segno "-" non e' una cifra, la scansione da' zero cifre, e
- * il controllo "len == 0" esistente rifiuta senza nemmeno arrivare al
- * controllo nuovo. Resta qui per fissare anche questo esito, non solo
- * quello nuovo. */
+ * The third case, a SIGNED size, was already rejected before this fix: "-" is
+ * not a digit, the scan yields zero digits, and the existing "len == 0" check
+ * rejects before even reaching the new check. It stays here to pin that
+ * outcome as well, not only the new one. */
 static void prova_manifesto_size_numero_malformato(void)
 {
     static const char *notazione_esponenziale =
@@ -852,17 +846,16 @@ static void prova_manifesto_size_numero_malformato(void)
     CHECK(!ok, "\"size\":-5 (con segno) e' stato accettato");
 }
 
-/* Il manifesto arriva dalla rete e puo' fermarsi a meta' di una voce: qui
- * "completo" e' un JSON valido, ma si passa a var_manifesto_piu_recente solo
- * il pezzo fino a subito prima di "romtype" (compresi "datetime", "filename"
- * e "id" per intero) -- prima che quella voce si chiuda con una graffa.
+/* The manifest comes over the network and may stop mid-entry: here "completo"
+ * is valid JSON, yet we pass var_manifesto_piu_recente only the slice up to
+ * just before "romtype" (including complete "datetime", "filename", and "id")
+ * -- before that entry closes with a brace.
  *
- * SUBITO DOPO taglio, nella STESSA memoria, ci sono ancora i byte veri di
- * "romtype":"GAPPS","size":1171824911,...}]} -- se l'implementazione
- * leggesse anche un solo byte oltre n invece di fermarsi rigorosamente a
- * json + n, troverebbe quella graffa di chiusura e una voce che sembra
- * completa, e la prova non lo scoprirebbe. Passando n = taglio si dimostra
- * che non lo fa. */
+ * IMMEDIATELY AFTER taglio, in the SAME memory, the real bytes of
+ * "romtype":"GAPPS","size":1171824911,...}]} still sit -- if the
+ * implementation read even one byte past n instead of stopping strictly at
+ * json + n, it would find that closing brace and a seemingly complete entry,
+ * and the test would not catch it. Passing n = taglio proves it does not. */
 static void prova_manifesto_troncato(void)
 {
     static const char *completo =
@@ -883,11 +876,11 @@ static void prova_manifesto_troncato(void)
     CHECK(errore[0] != '\0', "nessun messaggio d'errore su manifesto troncato");
 }
 
-/* Un filename piu' lungo di quanto VarVoce.file possa contenere deve fare
- * fallire la voce, NON essere tagliato a VAR_NOME_MAX - 1 caratteri: un nome
- * troncato produrrebbe un URL che non esiste (vedi il task). VAR_NOME_MAX
- * caratteri di 'a', senza terminatore, sono gia' uno di troppo per un campo
- * di VAR_NOME_MAX byte compreso il terminatore. */
+/* A filename longer than VarVoce.file can hold must fail the entry, NOT be
+ * truncated to VAR_NOME_MAX - 1 chars: a truncated name would produce a
+ * nonexistent URL (see the task). VAR_NOME_MAX 'a' characters without a
+ * terminator is already one too many for a VAR_NOME_MAX-byte field including
+ * its terminator. */
 static void prova_manifesto_filename_troppo_lungo(void)
 {
     char filename_lungo[VAR_NOME_MAX + 1];
@@ -917,11 +910,11 @@ static void prova_manifesto_filename_troppo_lungo(void)
     CHECK(errore[0] != '\0', "nessun messaggio d'errore su filename troppo lungo");
 }
 
-/* Lo stesso principio della prova sopra, ma sul campo "url": un indirizzo
- * piu' lungo di quanto VarVoce.url possa contenere deve fare fallire la
- * voce, NON essere tagliato a VAR_URL_MAX - 1 caratteri (vedi il task: "un
- * url piu' lungo del buffer fa fallire invece di troncare, perche' un
- * indirizzo troncato scarica un errore HTML e lo chiama immagine"). */
+/* Same principle as the test above, but on the "url" field: an address longer
+ * than VarVoce.url can hold must fail the entry, NOT be truncated to
+ * VAR_URL_MAX - 1 chars (see the task: "an url longer than the buffer fails
+ * instead of truncating, because a truncated address downloads an HTML error
+ * and calls it an image"). */
 static void prova_manifesto_url_troppo_lungo(void)
 {
     char url_lungo[VAR_URL_MAX + 1];
@@ -951,21 +944,21 @@ static void prova_manifesto_url_troppo_lungo(void)
     CHECK(errore[0] != '\0', "nessun messaggio d'errore su url troppo lungo");
 }
 
-/* IL DIFETTO PIU' IMPORTANTE DI QUESTA TORNATA: il manifesto vero arriva con
- * uno spazio dopo i due punti di ogni campo -- "datetime": 1775188491, non
- * "datetime":1775188491 -- ma tutte le prove sul manifesto scritte finora
- * (comprese quelle sopra, prova_manifesto_voce_singola inclusa) usano JSON
- * compatto scritto a mano, senza quello spazio. Una prova costruita sul
- * formato immaginato non prova il formato che arriva davvero: senza questa
- * prova, var_manifesto_piu_recente falliva SEMPRE sul manifesto reale con
- * "voce senza datetime, o datetime non numerico", e il selettore delle
- * varianti non poteva funzionare affatto.
+/* THE MOST IMPORTANT BUG OF THIS ROUND: the real manifest arrives with a space
+ * after the colon of every field -- "datetime": 1775188491, not
+ * "datetime":1775188491 -- yet every manifest test written so far (including
+ * those above, prova_manifesto_voce_singola included) uses hand-written
+ * compact JSON without that space. A test built on an imagined format does not
+ * test the format that actually arrives: without this test,
+ * var_manifesto_piu_recente ALWAYS failed on the real manifest with "voce
+ * senza datetime, o datetime non numerico", and the variant selector could not
+ * work at all.
  *
- * Il testo qui sotto e' copiato PAROLA PER PAROLA, spazi compresi, da un
- * estratto autentico del manifesto di Waydroid (task sv-5): due voci GAPPS,
- * la piu' recente elencata per prima nel testo -- cosi' la prova dimostra
- * sia la tolleranza allo spazio bianco sia, di striscio, che il criterio
- * "datetime piu' alto" non dipende dalla posizione nel testo. */
+ * The text below is copied VERBATIM, spaces included, from an authentic
+ * Waydroid manifest excerpt (task sv-5): two GAPPS entries, the newest listed
+ * first -- so the test demonstrates both whitespace tolerance and, in passing,
+ * that the "highest datetime" criterion does not depend on position in the
+ * text. */
 static void prova_manifesto_spaziatura_vera(void)
 {
     static const char *json =
@@ -1001,11 +994,11 @@ static void prova_manifesto_spaziatura_vera(void)
     CHECK(voce.byte == 1171824911,
           "dal manifesto vero sono usciti %llu byte",
           (unsigned long long)voce.byte);
-    /* IL CAMPO CHE QUESTA CORREZIONE AGGIUNGE: l'url va confrontato
-     * carattere per carattere con quello scritto nell'estratto autentico qui
-     * sopra, non solo verificato "non vuoto" -- e' esattamente il controllo
-     * che ha mancato finche' questo campo non si leggeva affatto (vedi il
-     * task: "verificato carattere per carattere contro il manifesto vero"). */
+    /* THE FIELD THIS FIX ADDS: the url must be compared character-for-character
+     * against the authentic excerpt above, not merely checked "non-empty" --
+     * exactly the check that was missing while this field was not read at all
+     * (see the task: "verified character-for-character against the real
+     * manifest"). */
     CHECK(strcmp(voce.url,
                 "https://sourceforge.net/projects/waydroid/files/images/"
                 "system/lineage/waydroid_arm64_only/lineage-20.0-20260403-"
@@ -1013,10 +1006,10 @@ static void prova_manifesto_spaziatura_vera(void)
           "dal manifesto vero e' uscito l'url \"%s\"", voce.url);
 }
 
-/* Spaziatura ESAGERATA -- ritorni a capo e tabulazioni fra chiave e valore,
- * non solo lo spazio singolo del manifesto vero -- per dimostrare che il
- * salto dello spazio bianco copre ogni forma che il JSON ammette (spazio,
- * tab, CR, LF), non solo il caso piu' comune visto sopra. */
+/* EXAGGERATED whitespace -- newlines and tabs between key and value, not just
+ * the single space from the real manifest -- to demonstrate that whitespace
+ * skipping covers every form JSON allows (space, tab, CR, LF), not just the
+ * most common case seen above. */
 static void prova_manifesto_spaziatura_esagerata(void)
 {
     static const char *json =
@@ -1044,12 +1037,11 @@ static void prova_manifesto_spaziatura_esagerata(void)
           (unsigned long long)voce.byte);
 }
 
-/* Il JSON compatto -- senza nessuno spazio dopo i due punti -- e' la forma
- * usata da tutte le prove scritte prima di questa correzione (per esempio
- * prova_manifesto_voce_singola): deve continuare a funzionare esattamente
- * come prima. Questa prova affianca le due forme -- compatta qui, spaziata
- * nelle due prove sopra -- cosi' che il lettore si dimostri capace di
- * entrambe, non solo di quella nuova che ha scoperto il difetto. */
+/* Compact JSON -- with no space after the colon -- is the form used by every
+ * test written before this fix (for example prova_manifesto_voce_singola): it
+ * must keep working exactly as before. This test puts both forms side by side
+ * -- compact here, spaced in the two tests above -- proving the parser handles
+ * both, not only the new one that uncovered the bug. */
 static void prova_manifesto_json_compatto_continua_a_passare(void)
 {
     static const char *json =

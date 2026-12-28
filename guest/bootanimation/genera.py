@@ -1,57 +1,58 @@
 #!/usr/bin/env python3
-# guest/bootanimation/genera.py -- genera bootanimation.zip per Habumi.
+# guest/bootanimation/genera.py -- generates bootanimation.zip for Habumi.
 #
-# PERCHE' UNO SCRIPT E NON SOLO UN FILE BINARIO NEL REPO. Un'animazione e' una
-# settantina di immagini: committarle renderebbe illeggibile ogni diff e
-# impossibile cambiare un parametro senza rifare tutto a mano. Il video e' la
-# sorgente, lo zip e' l'artefatto -- come per il resto del progetto, dove le
-# immagini si ricostruiscono e non si custodiscono.
+# WHY A SCRIPT INSTEAD OF ONLY A BINARY IN THE REPO. An animation is ~70 images:
+# committing them would make every diff unreadable and changing any parameter
+# would require redoing everything by hand. The video is the source, the zip is
+# the artifact -- like the rest of the project, where images are rebuilt rather
+# than stored.
 #
-# IL FORMATO, e le due trappole che ci stanno dentro:
+# FORMAT, and the two traps inside it:
 #
-#   1. LO ZIP DEVE ESSERE "STORED", non compresso. Android mappa i frame in
-#      memoria e non li decomprime: uno zip DEFLATE produce un avvio con lo
-#      schermo nero e nessun errore da nessuna parte.
-#   2. desc.txt vuole i fine riga UNIX e va per PRIMO nello zip. La prima riga e'
-#      "<larghezza> <altezza> <fps>", poi una riga per parte:
-#         p <quante volte> <pausa in frame> <cartella>
-#      con "quante volte" a 0 che significa "in eterno".
+#   1. THE ZIP MUST BE "STORED", uncompressed. Android mmaps the frames and
+#      does not decompress them: a DEFLATE zip boots to a black screen with no
+#      error anywhere.
+#   2. desc.txt expects UNIX line endings and must come FIRST in the zip. Line
+#      1 is "<width> <height> <fps>", then one line per part:
+#         p <count> <pause in frames> <folder>
+#      where count 0 means "loop forever".
 #
-# LE DUE SCELTE CHE COSTANO, e i numeri per cui sono state fatte:
+# THE TWO COSTLY CHOICES, and the numbers behind them:
 #
-#   3. I FRAME SONO JPEG, NON PNG. Lo zip finisce nell'initramfs, che sta TUTTO
-#      in RAM, e i JPEG non si comprimono: cio' che pesa qui pesa in memoria per
-#      tutta la vita della VM. PNG lossless a 1280x720 fa 684 KB per frame, cioe'
-#      49 MB di zip, e non e' un prezzo pagabile per un'animazione d'avvio.
-#      Il decodificatore e' ImageDecoder di AOSP, che il JPEG lo prende; se un
-#      giorno NON lo prendesse il sintomo e' schermo nero muto, e il ripiego e'
-#      PNG a 640x360 (~12 MB), non PNG a piena risoluzione.
-#      Per lo stesso motivo il JPEG resta BASELINE: il progressivo lo scrive PIL
-#      solo se glielo si chiede, e non si chiede a un decodificatore d'avvio.
-#   3b. QUALITA' 85 IN 4:2:0, e il perche' e' una misura sui 72 frame VERI (non
-#      su un campione: un campione di tre frame sottostima di quasi la meta',
-#      perche' i frame scuri comprimono molto meglio della media). Zip completo:
-#         4:4:4  q95 17,6  q90 12,0  q85 9,6  q80 8,0  q75 7,0  MB
-#         4:2:0  q95 14,4  q90 10,0  q85 8,0  q80 6,8  q75 6,0  MB
-#      q85 in 4:2:0 e' il ginocchio: sotto si risparmia poco e si sporca molto,
-#      e cio' che si sporca sono i gradienti scuri e i bagliori, cioe' esattamente
-#      di cosa e' fatto questo video. Il sottocampionamento e' scritto esplicito
-#      perche' il default di PIL non e' garantito fra le versioni, e cambiarlo
-#      sposta il peso dello zip di due megabyte senza toccare una riga di codice.
-#   4. LA CODA SFUMA SUL PRIMO FRAME. Il video non e' ciclico e bootanimation lo
-#      ripete in eterno: MISURATO, fra ultimo e primo frame la differenza media
-#      di luminanza e' 41,9, contro 7,5 fra due frame consecutivi a meta' video.
-#      Cinque volte e mezzo, cioe' uno stacco ben visibile ogni sei secondi per
-#      i venti-trenta secondi dell'avvio. Gli ultimi CODA frame vengono mescolati
-#      verso il frame 0 con peso crescente, e l'anello si chiude senza aggiungere
-#      un solo frame -- quindi senza aggiungere un byte di RAM.
+#   3. FRAMES ARE JPEG, NOT PNG. The zip ends up in the initramfs, which lives
+#      ENTIRELY in RAM, and JPEGs do not compress further: whatever this weighs
+#      stays in RAM for the whole lifetime of the VM. Lossless PNG at 1280x720
+#      is 684 KB per frame, i.e. a 49 MB zip, which is not a price worth paying
+#      for a boot animation.
+#      The decoder is AOSP ImageDecoder, which accepts JPEG; if it ever stops
+#      accepting it, the symptom is a silent black screen, and the fallback is
+#      PNG at 640x360 (~12 MB), not full-resolution PNG.
+#      For the same reason JPEG stays BASELINE: PIL only writes progressive if
+#      asked, and we do not ask a boot decoder to handle it.
+#   3b. QUALITY 85 AT 4:2:0, chosen from measurements on all 72 REAL frames (not
+#      a sample: a three-frame sample underestimates by nearly half because
+#      dark frames compress much better than the average). Full zip size:
+#         4:4:4  q95 17.6  q90 12.0  q85 9.6  q80 8.0  q75 7.0  MB
+#         4:2:0  q95 14.4  q90 10.0  q85 8.0  q80 6.8  q75 6.0  MB
+#      q85 at 4:2:0 is the knee: below it you save little and degrade a lot,
+#      and what degrades are dark gradients and glows -- exactly what this
+#      video is made of. Subsampling is set explicitly because PIL's default
+#      is not guaranteed across versions, and changing it shifts the zip size
+#      by 2 MB without touching a line of code.
+#   4. THE TAIL FADES INTO THE FIRST FRAME. The video is not cyclic and
+#      bootanimation loops it forever: MEASURED mean luminance difference
+#      between the last and first frame is 41.9, versus 7.5 between two
+#      consecutive frames mid-video. Five and a half times higher, i.e. a
+#      noticeable jump every six seconds across the 20-30 s boot. The last
+#      CODA frames are blended toward frame 0 with increasing weight, closing
+#      the loop without adding a single frame -- hence zero extra RAM.
 #
-# PERCHE' IL MESCOLAMENTO AVVIENE SUI PNG. ffmpeg estrae in PNG lossless in una
-# cartella temporanea e il JPEG si scrive UNA volta sola, alla fine: mescolare
-# JPEG gia' compressi vorrebbe dire ricomprimere quei frame due volte, e la coda
-# sfumata e' proprio la parte con i gradienti piu' delicati.
+# WHY BLENDING HAPPENS ON PNGs. ffmpeg extracts lossless PNGs to a temp
+# directory and JPEG is written ONCE at the end: blending already-compressed
+# JPEGs would recompress those frames twice, and the faded tail has the most
+# delicate gradients.
 #
-# Uso:  python guest/bootanimation/genera.py [percorso-di-uscita] [video]
+# Usage:  python guest/bootanimation/genera.py [output-path] [video]
 import os
 import shutil
 import subprocess
@@ -61,11 +62,11 @@ import zipfile
 
 from PIL import Image
 
-# 12 fps e non i 24 del video: dimezza i frame, quindi dimezza la RAM, e su
-# un'animazione fatta di bagliori la differenza non si vede.
+# 12 fps instead of the video's 24: halves frame count, hence halves RAM, and
+# on a glow-based animation the difference is invisible.
 FPS = 12
 QUALITA = 85
-# 2 = 4:2:0. Esplicito di proposito: vedi la nota 3b in testa al file.
+# 2 = 4:2:0. Explicit on purpose: see note 3b at the top of this file.
 SOTTOCAMPIONAMENTO = 2
 CODA = 10
 
@@ -73,10 +74,10 @@ VIDEO = "Habumi_serpent_glowing_on_circuit_202608171755.mp4"
 
 
 def estrai(video, dove):
-    """Tira fuori i frame in PNG a FPS, alla risoluzione nativa del video.
+    """Extract PNG frames at FPS, at the video's native resolution.
 
-    Nessuna scalatura: il guest gira a 2560x1600 e ogni pixel buttato qui e' un
-    pixel che Android deve inventarsi in upscale."""
+    No scaling: the guest runs at 2560x1600 and every pixel thrown away here is
+    a pixel Android has to invent via upscaling."""
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
         sys.exit("FERMO: manca ffmpeg nel PATH (serve a estrarre i frame dal video)")
@@ -85,8 +86,8 @@ def estrai(video, dove):
          "-vf", "fps=%d" % FPS, "-f", "image2",
          os.path.join(dove, "grezzo%04d.png")],
         check=True)
-    # ffmpeg numera da 1; l'ordine alfabetico e' quello giusto perche' il campo
-    # e' a larghezza fissa.
+    # ffmpeg numbers from 1; alphabetical order is correct because the field is
+    # zero-padded to a fixed width.
     frame = sorted(f for f in os.listdir(dove) if f.startswith("grezzo"))
     if len(frame) < 2 * CODA:
         sys.exit("FERMO: estratti %d frame, troppo pochi per una coda di %d"
@@ -95,11 +96,11 @@ def estrai(video, dove):
 
 
 def chiudi_anello(frame):
-    """Mescola gli ultimi CODA frame verso il primo, con peso crescente.
+    """Blend the last CODA frames toward the first, with increasing weight.
 
-    Il peso arriva a CODA/(CODA+1) e non a 1: l'ultimo frame resta distinto dal
-    primo, altrimenti il ciclo mostrerebbe due volte di fila la stessa
-    immagine."""
+    The weight peaks at CODA/(CODA+1) rather than 1: the last frame stays
+    distinct from the first, otherwise the loop would show the same image twice
+    in a row."""
     primo = Image.open(frame[0]).convert("RGB")
     for j in range(CODA):
         i = len(frame) - CODA + j
@@ -121,7 +122,7 @@ def genera(uscita, video):
         larghezza, altezza = Image.open(frame[0]).size
         desc = "%d %d %d\np 0 0 part0\n" % (larghezza, altezza, FPS)
 
-        # ZIP_STORED e non ZIP_DEFLATED: vedi la trappola 1 in testa al file.
+        # ZIP_STORED instead of ZIP_DEFLATED: see trap 1 at the top of this file.
         with zipfile.ZipFile(uscita, "w", zipfile.ZIP_STORED) as z:
             z.writestr("desc.txt", desc)
             for i, p in enumerate(frame):

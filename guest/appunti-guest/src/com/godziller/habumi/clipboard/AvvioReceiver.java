@@ -5,12 +5,12 @@ import android.content.Context;
 import android.content.Intent;
 
 /**
- * Avvia ServizioAppunti a boot finito.
+ * Starts ServizioAppunti once boot finishes.
  *
- * PERCHE' UN RECEIVER E NON UN'ACTIVITY: l'app non ha interfaccia e nessuno la
- * lancera' mai a mano. BOOT_COMPLETED e' l'unico aggancio che resta, e mette
- * l'app in lista d'attesa temporanea per i limiti sull'esecuzione in secondo
- * piano, quindi startService da qui e' consentito anche su API 33.
+ * WHY A RECEIVER AND NOT AN ACTIVITY: the app has no UI and no one will ever
+ * launch it manually. BOOT_COMPLETED is the only hook left, and it places the
+ * app on the temporary background execution allowlist, so startService from
+ * here is allowed even on API 33.
  */
 public final class AvvioReceiver extends BroadcastReceiver {
 

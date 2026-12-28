@@ -2,36 +2,35 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full text
+ * is in the LICENSE file at the root of this repository.
  */
 
-/* archive.c -- conservare il file del giro precedente invece di distruggerlo.
+/* archive.c -- preserve the previous run's file instead of destroying it.
  *
- * PERCHE' ESISTE, e non e' prudenza generica. Due file del guscio nascono puliti
- * a ogni avvio, per due ragioni buone e documentate:
- *   - la seriale del guest (vm.c): cancellata in vm_apri, altrimenti si legge un
- *     "boot_completed" di due ore prima come se fosse quello appena fatto;
- *   - il registro (log.c): aperto con "w", altrimenti si prende per nuovo un
- *     messaggio del penultimo avvio.
- * Insieme rendono impossibile indagare un guasto RARO.
- * system_server e' morto durante un install, e la riga del kernel che nominava il
- * pid giusto e' esistita: e' andata perduta al riavvio successivo, e di quel
- * crash restano solo le righe che qualcuno aveva copiato a mano. Con un difetto
- * che si presenta una volta ogni qualche ora, ogni occorrenza persa costa una
- * riproduzione intera.
+ * WHY IT EXISTS, and it is not generic caution. Two shell files start clean on
+ * every launch, for two good, documented reasons:
+ *   - guest serial log (vm.c): cleared in vm_apri, otherwise a two-hour-old
+ *     "boot_completed" is read as if it just happened;
+ *   - shell log (log.c): opened with "w", otherwise a message from the
+ *     previous launch is mistaken for a new one.
+ * Together they make a RARE fault impossible to investigate. system_server died
+ * during an install, and the kernel line naming the right pid existed: it was
+ * lost on the next reboot, leaving only the lines someone had copied by hand.
+ * With a bug that happens once every few hours, each lost occurrence costs a
+ * full reproduction.
  *
- * QUESTO MODULO NON CAMBIA QUELLE DUE RAGIONI: il file ATTIVO resta pulito a ogni
- * avvio. Cambia solo che il precedente viene spostato, non cancellato.
+ * THIS MODULE DOES NOT CHANGE THOSE TWO REASONS: the ACTIVE file still starts
+ * clean on every launch. Only the previous one is moved instead of deleted.
  *
- * PERCHE' UN MODULO SUO E NON DUE COPIE: i chiamanti sono due, vm.c e log.c.
- * In questo guscio il percorso di adb.exe era stato costruito in due punti e le
- * due copie erano GIA' divergenti quando la revisione le ha trovate. Una sola
- * implementazione, come guscio_percorso_accanto.
+ * WHY ITS OWN MODULE AND NOT TWO COPIES: there are two callers, vm.c and
+ * log.c. In this shell adb.exe's path was built in two places and the two
+ * copies had ALREADY diverged when review found them. One implementation, like
+ * guscio_percorso_accanto.
  */
 #include <stdio.h>
 #include <string.h>
-#include <io.h>       /* _get_osfhandle, per archivio_non_ereditare */
+#include <io.h>       /* _get_osfhandle, for archivio_non_ereditare */
 #include <windows.h>
 #include "shell.h"
 
@@ -47,31 +46,31 @@ int archivio_nome(char *dest, int max, const char *cartella,
     if (!cartella || !prefisso || !ora) {
         return 0;
     }
-    /* ANNO-MESE-GIORNO poi l'ora, con gli zeri davanti: cosi' l'ordine
-     * ALFABETICO e' l'ordine cronologico, e potare i piu' vecchi diventa
-     * "cancella i primi" invece di richiedere un confronto di date. Senza gli
-     * zeri "9" verrebbe dopo "10" e la potatura butterebbe il file sbagliato. */
+    /* YEAR-MONTH-DAY then time, zero-padded: so ALPHABETICAL order is
+     * chronological order, and pruning the oldest becomes "delete the first"
+     * instead of comparing dates. Without leading zeros "9" would sort after
+     * "10" and pruning would throw away the wrong file. */
     n = snprintf(dest, (size_t)max, "%s\\%s-%04u%02u%02u-%02u%02u%02u.log",
                  cartella, prefisso, (unsigned)ora->wYear,
                  (unsigned)ora->wMonth, (unsigned)ora->wDay,
                  (unsigned)ora->wHour, (unsigned)ora->wMinute,
                  (unsigned)ora->wSecond);
     if (n < 0 || n >= max) {
-        /* Un nome troncato non e' un nome mancante: e' un nome DIVERSO, e
-         * archivierebbe altrove o sopra qualcos'altro. */
+        /* A truncated name is not a missing name: it is a DIFFERENT name, and
+         * would archive elsewhere or overwrite something else. */
         dest[0] = '\0';
         return 0;
     }
     return n;
 }
 
-/* Cancella i piu' vecchi finche' non ne restano al massimo `quanti`.
+/* Deletes the oldest until at most `quanti` remain.
  *
- * Non tiene una lista: scandisce, trova il nome alfabeticamente MINIMO (che per
- * la forma del nome e' il piu' vecchio) e lo cancella, ripetendo. Con tetti da
- * una decina di file costa meno di ordinare un array, e soprattutto non ha un
- * limite implicito sul numero di file che sa gestire -- un array dimensionato a
- * mano ce l'avrebbe, e sarebbe il tipo di limite che nessuno ricorda. */
+ * Keeps no list: scans, finds the alphabetically SMALLEST name (which by
+ * naming format is the oldest) and deletes it, repeating. With caps around ten
+ * files it is cheaper than sorting an array, and above all has no implicit
+ * limit on how many files it can handle -- a hand-sized array would, and it
+ * would be the kind of limit nobody remembers. */
 static void pota(const char *cartella, const char *prefisso, int quanti)
 {
     for (;;) {
@@ -112,8 +111,8 @@ static void pota(const char *cartella, const char *prefisso, int quanti)
                 return;
             }
             if (!DeleteFileA(vittima)) {
-                /* Se non si riesce a cancellare, fermarsi: insistere girerebbe
-                 * per sempre sullo stesso file. */
+                /* If it cannot be deleted, stop: retrying would loop forever
+                 * on the same file. */
                 return;
             }
         }
@@ -130,31 +129,31 @@ bool archivio_ruota(const char *percorso, const char *cartella,
         return false;
     }
     if (GetFileAttributesA(percorso) == INVALID_FILE_ATTRIBUTES) {
-        /* Primo avvio in assoluto: non c'e' niente da conservare. Non e' un
-         * errore, e non si crea una cartella vuota per niente. */
+        /* Very first launch: nothing to keep. Not an error, and do not create
+         * an empty folder for nothing. */
         return false;
     }
     if (quanti <= 0) {
-        /* "Non voglio archivi": si torna al comportamento di prima di questo
-         * modulo -- il file attivo si cancella e non nasce nessuna cartella.
-         * Serve per poter tornare indietro senza togliere il codice. */
+        /* "No archives wanted": revert to pre-module behavior -- delete the
+         * active file and create no folder. Lets us back out without removing
+         * the code. */
         return DeleteFileA(percorso) ? true : false;
     }
 
     if (!CreateDirectoryA(cartella, NULL) &&
         GetLastError() != ERROR_ALREADY_EXISTS) {
-        /* Non si e' potuta creare la cartella: NON si perde l'avvio per questo.
-         * Si cancella come si faceva prima, cioe' si perde la prova ma non la
-         * sessione. Chi chiama puo' accorgersene dal valore ritornato. */
+        /* Could not create the folder: do NOT lose startup over this. Delete
+         * as before -- lose the evidence, not the session. The caller can tell
+         * from the return value. */
         DeleteFileA(percorso);
         return false;
     }
 
-    /* Il nome ha la precisione del secondo e due avvii dentro lo stesso secondo
-     * sono possibili -- il guscio riprova l'avvio fino a tre volte quando il
-     * kernel si inchioda. MoveFileA fallisce se la destinazione esiste, e
-     * MOVEFILE_REPLACE_EXISTING distruggerebbe proprio la prova che stiamo
-     * conservando: quindi si aggiunge un suffisso. */
+    /* The name has one-second resolution and two starts in the same second are
+     * possible -- the shell retries startup up to three times when the kernel
+     * hangs. MoveFileA fails if the destination exists, and
+     * MOVEFILE_REPLACE_EXISTING would destroy the very evidence we are keeping:
+     * so append a suffix. */
     if (archivio_nome(nome, sizeof(nome), cartella, prefisso, ora) == 0) {
         DeleteFileA(percorso);
         return false;
@@ -177,18 +176,17 @@ bool archivio_ruota(const char *percorso, const char *cartella,
             break;
         }
     }
-    /* Non si e' potuto spostare: si cancella, perche' un file attivo che
-     * sopravvive all'avvio e' la trappola del "boot_completed di due ore prima"
-     * che questi due file evitano per costruzione. Perdere la prova e' meno
-     * grave che leggere dati vecchi credendoli nuovi. */
+    /* Could not move: delete it, because an active file surviving launch is
+     * the "two-hour-old boot_completed" trap that these two files avoid by
+     * construction. Losing evidence is less bad than reading stale data as
+     * fresh. */
     DeleteFileA(percorso);
     return false;
 }
 
-/* Vedi shell.h per il perche'. Sta QUI e non in file.c perche' e' esattamente
- * il difetto che impedisce ad archivio_ruota di fare il proprio lavoro: un
- * handle ereditato da un figlio che sopravvive rende quel file impossibile sia
- * da spostare sia da cancellare. */
+/* See shell.h for why. Lives HERE and not in file.c because it is the exact
+ * bug that stops archivio_ruota from doing its job: a handle inherited by a
+ * surviving child makes that file impossible to move or delete. */
 void archivio_non_ereditare(FILE *f)
 {
     HANDLE h;
@@ -200,9 +198,9 @@ void archivio_non_ereditare(FILE *f)
     if (h == INVALID_HANDLE_VALUE || h == NULL) {
         return;
     }
-    /* Il valore di ritorno non si guarda: se fallisce non c'e' niente di utile
-     * da fare qui, e fermare l'avvio per questo sarebbe peggio del difetto che
-     * evita. Chi vuole la certezza la verifica, e test-archive.c lo fa con
+    /* Return value is ignored: if it fails there is nothing useful to do here,
+     * and stopping startup over it would be worse than the bug it avoids.
+     * Anyone wanting certainty verifies it, and test-archive.c does so with
      * GetHandleInformation. */
     SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0);
 }

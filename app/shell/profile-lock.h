@@ -4,9 +4,9 @@
 #include <stdbool.h>
 #include <windows.h>
 
-/* Stesso file esclusivo usato dalla manutenzione PowerShell. La presenza
- * del file non significa occupato: conta il suo handle, rilasciato da Windows
- * anche se il processo termina. Il marcatore segnala invece un recupero. */
+/* Same exclusive file used by PowerShell maintenance. The file's presence
+ * does not mean busy: its handle is what counts, released by Windows even if
+ * the process terminates. The marker instead signals a recovery. */
 static inline HANDLE profilo_lock_apri(void)
 {
     return CreateFileA(".habumi-profile.lock", GENERIC_READ | GENERIC_WRITE,

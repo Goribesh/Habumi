@@ -2,17 +2,16 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
-/* test-data.c -- la parte provabile della creazione del /data.
+/* test-data.c -- the testable part of /data creation.
  *
- * Estrarre davvero vuole tar.exe, un archivio vero e il disco: quello si
- * verifica a mano (vedi il rapporto del task). Qui si prova cio' che si
- * sbaglia in silenzio senza toccare niente: che comando si costruisce, dove
- * nasce la cartella temporanea, e quali errori di uno spostamento fallito
- * vale la pena riprovare. */
+ * Actually extracting requires tar.exe, a real archive, and disk: that is
+ * verified manually (see the task report). Here we test what fails silently
+ * without touching anything: which command is built, where the temporary
+ * directory is created, and which failed-move errors are worth retrying. */
 #include <stdio.h>
 #include <string.h>
 #include "shell.h"
@@ -42,10 +41,10 @@ static void le_virgolette_proteggono_gli_spazi(void)
 {
     char cmd[512];
 
-    /* Sia l'archivio sia la cartella temporanea (dentro AppData) possono
-     * avere spazi nel percorso: senza virgolette lo spazio spezzerebbe la
-     * riga in argomenti diversi e tar.exe cercherebbe un file che non
-     * esiste. */
+    /* Both the archive and the temporary directory (inside AppData) can
+     * contain spaces in their paths: without quotes the space would split the
+     * line into separate arguments and tar.exe would look for a nonexistent
+     * file. */
     CHECK(dati_comando_estrai(cmd, sizeof(cmd), "C:\\con spazi\\dati.zip",
                               "C:\\Users\\nome cognome\\Temp") > 0);
     CHECK(strstr(cmd, "\"C:\\con spazi\\dati.zip\"") != NULL);
@@ -56,8 +55,8 @@ static void un_comando_troncato_non_si_costruisce(void)
 {
     char corto[16];
 
-    /* Un comando troncato non e' un comando mancante: e' un comando DIVERSO,
-     * ed estrarrebbe altrove o niente. */
+    /* A truncated command is not a missing command: it is a DIFFERENT command,
+     * and it would extract elsewhere or nowhere. */
     CHECK(dati_comando_estrai(corto, sizeof(corto), "runtime\\empty-data.zip",
                               "C:\\Temp\\HabumiDati") == 0);
     CHECK(corto[0] == '\0');
@@ -69,14 +68,14 @@ static void un_comando_troncato_non_si_costruisce(void)
     CHECK(dati_comando_estrai(corto, sizeof(corto), "a.zip", "") == 0);
 }
 
-/* La cartella temporanea nasce SULLO STESSO VOLUME della destinazione: se
- * MoveFileA dovesse attraversare due volumi diversi tornerebbe una copia di
- * 4 GiB invece di una rinomina, e un crash a meta' lascerebbe un data.img
- * troncato creduto buono per sempre (vedi il commento su dati_cartella_temp
- * in shell.h). Qui si verifica che il prefisso di cartella coincida con
- * quello di percorso_dati per costruzione, sia con '\' sia con '/', e che il
- * nome scelto non collida con nessuno dei file che vivono davvero in quella
- * cartella (la tabella delle varianti, vedi variants.c). */
+/* The temporary directory is created ON THE SAME VOLUME as the destination: if
+ * MoveFileA had to cross two different volumes it would fall back to a 4 GiB
+ * copy instead of a rename, and a mid-way crash would leave a truncated
+ * data.img believed good forever (see the comment on dati_cartella_temp in
+ * shell.h). Here we verify that the directory prefix matches percorso_dati by
+ * construction, both with '\' and '/', and that the chosen name does not
+ * collide with any of the files that actually live in that directory (the
+ * variant table, see variants.c). */
 static void la_cartella_temp_sta_sullo_stesso_volume(void)
 {
     char cmd[MAX_PATH];
@@ -87,24 +86,24 @@ static void la_cartella_temp_sta_sullo_stesso_volume(void)
     CHECK(strcmp(cmd, "C:\\Prodotto\\guest\\images\\android\\"
                       "HabumiDatiTmp") == 0);
 
-    /* var_percorsi (variants.c) scrive i suoi percorsi con '/', non '\': la
-     * stessa cartella deve uscirne anche da questo stile. */
+    /* var_percorsi (variants.c) writes its paths with '/', not '\': the same
+     * directory must come out with that style as well. */
     CHECK(dati_cartella_temp(cmd, sizeof(cmd),
                              "guest/images/android/data.img") > 0);
     CHECK(strcmp(cmd, "guest/images/android/HabumiDatiTmp") == 0);
-    /* Non collide con nessuno dei quattro file della tabella di variants.c,
-     * ne' con la destinazione stessa. */
+    /* Must not collide with any of the four files in the variants.c table, or
+     * with the destination itself. */
     CHECK(strcmp(cmd, "guest/images/android/data.img") != 0);
     CHECK(strcmp(cmd, "guest/images/android/data-gapps.img") != 0);
     CHECK(strcmp(cmd, "guest/images/android/system.img") != 0);
     CHECK(strcmp(cmd, "guest/images/android/system-gapps.img") != 0);
 
-    /* Nessun separatore: percorso_dati e' gia' nella cartella corrente. */
+    /* No separator: percorso_dati is already in the current directory. */
     CHECK(dati_cartella_temp(cmd, sizeof(cmd), "data.img") > 0);
     CHECK(strcmp(cmd, "HabumiDatiTmp") == 0);
 
-    /* Un percorso troncato e' un percorso DIVERSO, non un percorso mancante:
-     * stesso principio di dati_comando_estrai. */
+    /* A truncated path is a DIFFERENT path, not a missing path: same principle
+     * as dati_comando_estrai. */
     {
         char corto[8];
 
@@ -118,12 +117,12 @@ static void la_cartella_temp_sta_sullo_stesso_volume(void)
     CHECK(dati_cartella_temp(cmd, sizeof(cmd), "") == 0);
 }
 
-/* Solo i due errori misurati come TRANSITORI (vedi il commento sul prodotto
- * vivo in shell.h, sopra dati_sposta_con_riprova) fanno riprovare uno
- * spostamento: ogni altro errore Win32 non migliora aspettando, e riprovarlo
- * sprecherebbe fino a sei secondi su un guasto permanente. E' la sola
- * decisione dello schema di riprova che si possa sbagliare in silenzio senza
- * un test: il resto (MoveFileExA vera, Sleep vero) si verifica a mano. */
+/* Only the two errors measured as TRANSIENT (see the live-product comment in
+ * shell.h above dati_sposta_con_riprova) trigger a move retry: every other
+ * Win32 error does not improve by waiting, and retrying it would waste up to
+ * six seconds on a permanent failure. This is the only decision in the retry
+ * scheme that can go wrong silently without a test: the rest (real
+ * MoveFileExA, real Sleep) is verified manually. */
 static void solo_i_due_errori_transitori_fanno_riprovare(void)
 {
     CHECK(dati_sposta_errore_e_transitorio(ERROR_ACCESS_DENIED));

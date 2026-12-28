@@ -1,31 +1,30 @@
 #!/bin/bash
-# Costruisce il disco del guest: un'immagine ext4 avviabile con la userspace
-# che serve a far girare Android.
+# Builds the guest disk: a bootable ext4 image with the userspace needed to
+# run Android.
 #
-# Va eseguito dentro la distro WSL, come root, perche' copia il suo stesso
-# rootfs. Quella distro ha gia' tutto: systemd, waydroid 1.6.2, lxc 6.0.6,
-# weston e le immagini Android in /var/lib/waydroid/images. Ricostruirla da
-# zero in una VM significherebbe rifare un lavoro che nella sessione
-# precedente e' stato fatto e verificato.
+# Run inside the WSL distro, as root, because it copies its own rootfs. That
+# distro already has everything: systemd, waydroid 1.6.2, lxc 6.0.6, weston,
+# and the Android images in /var/lib/waydroid/images. Rebuilding it from
+# scratch inside a VM would redo work already done and verified in the
+# previous session.
 #
-# L'immagine si costruisce **dentro** il filesystem della WSL e si copia su
-# Windows solo alla fine. Costruirla direttamente su /mnt/c sarebbe molto piu'
-# lento: la copia del rootfs sono centinaia di migliaia di file piccoli, e
-# ognuno paga l'attraversamento di 9p. Una singola copia sequenziale alla fine
-# costa una frazione.
+# The image is built **inside** the WSL filesystem and copied to Windows only
+# at the end. Building directly on /mnt/c would be much slower: copying the
+# rootfs involves hundreds of thousands of small files, each paying the 9p
+# crossing. A single sequential copy at the end costs a fraction of that.
 
 set -euo pipefail
 
 SIZE="${SIZE:-24G}"
-# Eseguito come root, $HOME e' /root, ma i sorgenti del kernel e l'immagine
-# stanno nella home dell'utente reale: la si risolve esplicitamente, cosi' lo
-# script funziona sia via `wsl -u root` sia via sudo.
+# When run as root, $HOME is /root, yet kernel sources and the image live in
+# the real user's home: resolve it explicitly so this script works under both
+# `wsl -u root` and sudo.
 #
-# Scritto in forma piatta di proposito. La versione compatta
+# Written flat on purpose. The compact form
 #   SRCHOME="${SRCHOME:-$(getent passwd "${SUDO_USER:-x}" | cut -d: -f6)}"
-# annida ${...} dentro $(...) dentro ${...}, e bash 5.3 la parsa male: chiude
-# l'espansione sulla prima graffa che trova piu' avanti nel file, e l'errore
-# risultante indica una riga che non ha nulla a che vedere col problema.
+# nests ${...} inside $(...) inside ${...}, and bash 5.3 misparses it: it
+# closes the expansion at the first brace found later in the file, producing
+# an error pointing to an unrelated line.
 REALUSER="${SUDO_USER:-$(id -un)}"
 if [ -z "${SRCHOME:-}" ]; then
     SRCHOME=$(getent passwd "$REALUSER" | cut -d: -f6)
@@ -49,8 +48,8 @@ mount -o loop "$IMG" "$MNT"
 trap 'umount "$MNT" 2>/dev/null || true' EXIT
 
 echo "=== copia del rootfs (esclusi i filesystem virtuali)"
-# --numeric-ids: non si passa per il database utenti dell'host.
-# -H -A -X: hard link, ACL, xattr — Android e lxc ne fanno uso.
+# --numeric-ids: do not go through the host user database.
+# -H -A -X: hard links, ACLs, xattrs -- Android and lxc use them.
 rsync -aHAX --numeric-ids --info=progress2 \
     --exclude='/dev/*' --exclude='/proc/*' --exclude='/sys/*' \
     --exclude='/run/*' --exclude='/tmp/*' --exclude='/mnt/*' \
@@ -62,15 +61,15 @@ rsync -aHAX --numeric-ids --info=progress2 \
 echo
 echo "=== adattamenti per il boot in QEMU"
 
-# La WSL non usa fstab: il guest sì.
+# WSL does not use fstab; the guest does.
 cat > "$MNT/etc/fstab" <<EOF
 LABEL=$LABEL  /      ext4  defaults,noatime  0 1
 tmpfs         /tmp   tmpfs defaults,nosuid   0 0
 EOF
 
-# Login automatico sulla console seriale. Serve perche' il guest viene
-# pilotato da guest_console.py, che legge e scrive su quella console: una
-# richiesta di password la bloccherebbe al primo passo.
+# Autologin on the serial console. Needed because the guest is driven by
+# guest_console.py, which reads and writes that console: a password prompt
+# would stall it on step one.
 mkdir -p "$MNT/etc/systemd/system/serial-getty@ttyAMA0.service.d"
 cat > "$MNT/etc/systemd/system/serial-getty@ttyAMA0.service.d/autologin.conf" <<'EOF'
 [Service]
@@ -78,8 +77,8 @@ ExecStart=
 ExecStart=-/sbin/agetty --autologin root --noclear %I 115200 linux
 EOF
 
-# Rete: DHCP su qualunque interfaccia virtio. Senza questo il guest parte ma
-# non raggiunge la rete, e apk/apt non funzionano.
+# Networking: DHCP on any virtio interface. Without this the guest boots
+# without network access, and apk/apt do not work.
 mkdir -p "$MNT/etc/systemd/network"
 cat > "$MNT/etc/systemd/network/20-virtio.network" <<'EOF'
 [Match]
@@ -93,15 +92,15 @@ ln -sf /lib/systemd/system/systemd-networkd.service \
 ln -sf /lib/systemd/system/systemd-resolved.service \
     "$MNT/etc/systemd/system/multi-user.target.wants/systemd-resolved.service" 2>/dev/null || true
 
-# Roba specifica della WSL che nel guest non ha senso. /etc/resolv.conf nella
-# WSL e' un file generato con il DNS dell'host Windows: lasciarlo puntare la'
-# renderebbe la risoluzione dei nomi muta.
+# WSL-specific files meaningless in the guest. /etc/resolv.conf in WSL is
+# generated with the Windows host DNS: leaving it pointing there breaks name
+# resolution.
 rm -f "$MNT/etc/wsl.conf" "$MNT/init"
 rm -f "$MNT/etc/resolv.conf"
 ln -sf ../run/systemd/resolve/stub-resolv.conf "$MNT/etc/resolv.conf"
 
-# Il guest non ha /dev popolato da WSL: devtmpfs lo fa, ma le directory di
-# mount devono esistere.
+# The guest does not have /dev populated by WSL: devtmpfs handles it, but the
+# mount directories must exist.
 mkdir -p "$MNT/dev" "$MNT/proc" "$MNT/sys" "$MNT/run" "$MNT/tmp" "$MNT/mnt"
 chmod 1777 "$MNT/tmp"
 
@@ -112,7 +111,7 @@ trap - EXIT
 
 echo "=== copia su Windows: $DEST"
 mkdir -p "$(dirname "$DEST")"
-# La copia e' sequenziale e grande: si mostra il progresso perche' dura minuti.
+# Large sequential copy: show progress because it takes minutes.
 dd if="$IMG" of="$DEST" bs=16M status=progress conv=fsync
 
 ls -la "$DEST"

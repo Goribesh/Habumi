@@ -2,50 +2,48 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
 /* winq-present.c
- * Le quattro operazioni di contesto GL e la presentazione della texture del
- * guest sulla nostra finestra Win32.
+ * The four GL context operations and presentation of the guest texture onto
+ * our Win32 window.
  *
- * DUE responsabilita', non una, e la prima non era prevista:
+ * TWO responsibilities, not one, and the first was unexpected:
  *
- *  1. le DisplayGLCtxOps (include/ui/console.h:279-288). virtio-gpu-gl-pci non
- *     si accontenta del flag globale display_opengl: quando virglrenderer parte
- *     chiede a QEMU un contesto GL vero con dpy_gl_ctx_create
- *     (hw/display/virtio-gpu-virgl.c:1315-1327 -> ui/console.c:981-985), che fa
- *     assert(con->gl). Senza queste quattro funzioni QEMU muore con
- *     "assertion failed: (con->gl)" a poche righe di avvio del guest, misurato
- *     tre volte su tre nel Task 3. con->gl si popola solo con
- *     qemu_console_set_display_gl_ctx(), che winq_init chiama passando
- *     winq.dgc con questo ops.
+ *  1. DisplayGLCtxOps (include/ui/console.h:279-288). virtio-gpu-gl-pci is not
+ *     satisfied by the global display_opengl flag: when virglrenderer starts
+ *     it asks QEMU for a real GL context via dpy_gl_ctx_create
+ *     (hw/display/virtio-gpu-virgl.c:1315-1327 -> ui/console.c:981-985),
+ *     which runs assert(con->gl). Without these four functions QEMU dies with
+ *     "assertion failed: (con->gl)" a few lines into guest boot, measured
+ *     three out of three times in Task 3. con->gl is populated only via
+ *     qemu_console_set_display_gl_ctx(), which winq_init calls passing
+ *     winq.dgc with these ops.
  *
- *  2. il disegno della texture di scanout sulla finestra.
+ *  2. drawing the scanout texture onto the window.
  *
- * Il contesto e' condiviso, e non per fortuna: ogni contesto che virglrenderer
- * chiede passa da qui e viene creato con qemu_egl_create_context(...,
- * qemu_egl_rn_ctx) (ui/egl-context.c:5-26), cioe' nello share group di
- * qemu_egl_rn_ctx; il contesto con cui presentiamo e' creato allo stesso modo,
- * nello stesso share group. Gli share group di EGL/GL sono insiemi: due
- * contesti creati entrambi condividendo con un terzo condividono anche fra
- * loro, quindi l'id di texture che arriva in dpy_gl_scanout_texture e' valido
- * nel nostro contesto e non serve nessuna copia. E' lo stesso schema di
- * ui/egl-headless.c:42-46 e ui/dbus.c:50. La prova a runtime, non solo sulla
- * carta, e' stampata una volta alla prima texture: vedi winq_prova_texture().
+ * The context is shared, and not by luck: every context virglrenderer asks
+ * for passes through here and is created with qemu_egl_create_context(...,
+ * qemu_egl_rn_ctx) (ui/egl-context.c:5-26), i.e. in qemu_egl_rn_ctx's share
+ * group; the context we present with is created the same way, in the same
+ * share group. EGL/GL share groups are sets: two contexts each created sharing
+ * with a third also share with each other, so the texture ID arriving in
+ * dpy_gl_scanout_texture is valid in our context and no copy is needed. Same
+ * scheme as ui/egl-headless.c:42-46 and ui/dbus.c:50. Runtime proof, not just
+ * on paper, is printed once on the first texture: see winq_prova_texture().
  *
- * Non si scrive EGL a mano dove QEMU ha gia' l'involucro: egl_init,
+ * Do not hand-roll EGL where QEMU already has a wrapper: egl_init,
  * qemu_egl_init_surface_x11, qemu_egl_create_context/destroy/make_current,
- * egl_fb_*, qemu_gl_init_shader, surface_gl_*. L'elenco con file:riga sta nei
- * commenti alle singole chiamate.
+ * egl_fb_*, qemu_gl_init_shader, surface_gl_*. File:line references are in the
+ * comments at each call site.
  *
- * Niente thread: si disegna sul thread principale, dentro le callback che QEMU
- * chiama, come fa ui/sdl2-gl.c. Un thread di presentazione dovrebbe rendere
- * corrente lo stesso contesto altrove, ed e' proprio il rischio che la spec
- * chiedeva di evitare.
+ * No threads: we draw on the main thread, inside QEMU callbacks, like
+ * ui/sdl2-gl.c. A presentation thread would have to make the same context
+ * current elsewhere, the very risk the spec asked us to avoid.
  *
- * Niente input qui: questo file non sa nulla di WM_*. Sa solo di GL.
+ * No input here: this file knows nothing about WM_*. It only knows GL.
  */
 #include "qemu/osdep.h"
 #include "qemu/error-report.h"
@@ -56,24 +54,24 @@
 #include "ui/shader.h"
 #include "winq.h"
 
-/* Stato della presentazione: vive qui, non in WinqState, perche' nessun altro
- * modulo deve poterlo toccare. winq-window.c non conosce EGL. */
+/* Presentation state: lives here, not in WinqState, so no other module can
+ * touch it. winq-window.c knows nothing about EGL. */
 static EGLSurface winq_esurface;
 static EGLContext winq_ectx;
 static QemuGLShader *winq_gls;
-static egl_fb winq_guest_fb = EGL_FB_INIT;   /* la texture del guest, come FBO */
-static egl_fb winq_win_fb = EGL_FB_INIT;     /* il framebuffer della finestra */
-static DisplaySurface *winq_ds;              /* percorso 2D, quando non c'e' scanout */
+static egl_fb winq_guest_fb = EGL_FB_INIT;   /* guest texture, as an FBO */
+static egl_fb winq_win_fb = EGL_FB_INIT;     /* window framebuffer */
+static DisplaySurface *winq_ds;              /* 2D path, when not in scanout */
 static bool winq_scanout_mode;
 static bool winq_y0_top;
-static int winq_updates;                     /* aggiornamenti 2D non ancora mostrati */
-static uint64_t winq_frames;                 /* frame presentati, per la diagnosi */
+static int winq_updates;                     /* 2D updates not yet shown */
+static uint64_t winq_frames;                 /* presented frames, for diagnostics */
 
 /* ------------------------------------------------------------------ */
 
-/* La modalita' chiesta sulla riga di comando, ricordata perche' il ripiego su ANGLE
- * puo' avvenire in winq_present_init -- dopo che early_init e' tornata -- e a quel
- * punto egl_init la pretende ancora. */
+/* Mode requested on the command line, remembered because fallback to ANGLE may
+ * happen in winq_present_init -- after early_init returned -- and egl_init
+ * still needs it then. */
 static DisplayGLMode winq_mode;
 
 #include "winq-rotate-gl.h"
@@ -84,21 +82,21 @@ bool winq_present_early_init(DisplayGLMode mode)
 
     winq_mode = mode;
 
-    /* egl_init (ui/egl-helpers.c:702-735) su WIN32 fa esattamente cio' che
-     * serve, e lo fa gia': qemu_egl_init_dpy_win32(EGL_DEFAULT_DISPLAY, mode)
-     * -- che forza la modalita' ES perche' e' quella che ANGLE sa fare
-     * (ui/egl-helpers.c:625-629) -- poi qemu_egl_init_ctx() per il contesto
-     * radice qemu_egl_rn_ctx, e alza display_opengl da se'. Stesso ingresso di
-     * ui/egl-headless.c:214 e ui/dbus.c:515: non si ricopia a mano.
-     * Il primo argomento (rendernode) e' ignorato su Windows. */
-    /* IL BIVIO. Sul percorso desktop non si inizializza EGL affatto: le due strade non
-     * convivono sullo stesso HDC, perche' il formato pixel si imposta una volta e per
-     * sempre.
+    /* egl_init (ui/egl-helpers.c:702-735) on WIN32 already does exactly what
+     * is needed: qemu_egl_init_dpy_win32(EGL_DEFAULT_DISPLAY, mode) -- which
+     * forces ES mode because that is what ANGLE supports
+     * (ui/egl-helpers.c:625-629) -- then qemu_egl_init_ctx() for the root
+     * context qemu_egl_rn_ctx, and sets display_opengl on its own. Same entry
+     * point as ui/egl-headless.c:214 and ui/dbus.c:515: do not duplicate it
+     * by hand. The first argument (rendernode) is ignored on Windows. */
+    /* THE FORK. On the desktop path EGL is not initialized at all: the two
+     * cannot coexist on the same HDC, because the pixel format is set once and
+     * for all.
      *
-     * Qui si fa solo il caricamento di opengl32 e display_opengl: la finestra non
-     * esiste ancora, e creare il contesto adesso e' esattamente il difetto
-     * dell'immagine tutta bianca. Se anche solo il caricamento fallisce si rinuncia
-     * subito e si cade su EGL, senza aspettare present_init. */
+     * Here we only load opengl32 and set display_opengl: the window does not
+     * exist yet, and creating the context now is the exact cause of the
+     * all-white-image bug. If even loading fails we give up immediately and
+     * fall back to EGL without waiting for present_init. */
     if (winq_wgl_attivo()) {
         if (winq_wgl_early_init()) {
             return true;
@@ -120,43 +118,45 @@ bool winq_present_early_init(DisplayGLMode mode)
 
 bool winq_present_init(void)
 {
-    /* Con WGL non c'e' nulla da fare qui, e la ragione dice come sono divise le due
-     * funzioni. winq_present_early_init crea il contesto host; questa crea il
-     * contesto con cui PRESENTIAMO piu' la superficie EGL su cui presentare. Nel
-     * percorso WGL quei due oggetti non esistono come cose separate: il contesto core
-     * creato da winq_wgl_init e' gia' quello di presentazione, ed e' gia' corrente, e
-     * la superficie e' l'area cliente della finestra -- WGL non ha un oggetto
-     * superficie da creare.
+    /* With WGL there is nothing EGL-related to do here, and the reason explains
+     * how the two functions split. winq_present_early_init creates the host
+     * context; this creates the context we PRESENT with plus the EGL surface
+     * to present onto. On the WGL path those two objects do not exist
+     * separately: the core context created by winq_wgl_init IS the
+     * presentation context, already current, and the surface is the window's
+     * client area -- WGL has no surface object to create.
      *
-     * Trovato eseguendo, non leggendo: il primo tentativo aveva messo il bivio nella
-     * sola early_init, e il contesto WGL nasceva correttamente (4.6 core, D3D12) per
-     * poi vedere questa funzione chiedere ad ANGLE un contesto GLES 3.0 e fallire con
-     * EGL_BAD_DISPLAY, perche' nessun display EGL era stato inizializzato. Il
-     * messaggio d'errore nominava ANGLE in un percorso che ANGLE non usa.
+     * Found by running, not reading: the first attempt put the fork only in
+     * early_init, so the WGL context came up cleanly (4.6 core, D3D12), only
+     * for this function to ask ANGLE for a GLES 3.0 context and fail with
+     * EGL_BAD_DISPLAY because no EGL display had been initialized. The error
+     * message named ANGLE on a path that does not use ANGLE.
      *
-     * Ma NON tutto qui e' EGL, e il primo tentativo ha sbagliato proprio questo:
-     * uscendo subito si saltava anche qemu_gl_init_shader, e winq_gls restava nullo.
-     * Il guasto arrivava tre chiamate piu' tardi, come
+     * Yet NOT everything here is EGL, and the first attempt got that wrong:
+     * returning early also skipped qemu_gl_init_shader, leaving winq_gls NULL.
+     * The failure hit three calls later as
      *     ERROR:../ui/console-gl.c:73:surface_gl_create_texture: assertion failed: (gls)
-     * cioe' un'asserzione dentro QEMU che non nomina ne' WGL ne' gli shader. Lo
-     * shader serve a QUALUNQUE contesto: e' il programma con cui si disegna la
-     * texture, non un dettaglio di EGL.
+     * an assertion inside QEMU naming neither WGL nor shaders. The shader is
+     * needed by ANY context: it is the program that draws the texture, not an
+     * EGL detail.
      *
-     * Gli shader di ui/shader/ dichiarano "#version 300 es", che e' GLSL ES 3.00, e
-     * un contesto desktop CORE li accetta perche' ARB_ES3_compatibility e' core da
-     * OpenGL 4.3 -- e il nostro e' 4.6. Non e' una deduzione: e' anche cio' che rende
-     * possibile -display sdl, che usa gli stessi shader su un contesto desktop. */
+     * The shaders in ui/shader/ declare "#version 300 es", which is GLSL ES
+     * 3.00, and a desktop CORE context accepts them because
+     * ARB_ES3_compatibility has been core since OpenGL 4.3 -- and ours is 4.6.
+     * Not a deduction: it is also what makes -display sdl possible, using the
+     * same shaders on a desktop context. */
     if (winq_wgl_attivo()) {
-        /* QUI la finestra esiste -- lo prova la riga sotto nel percorso EGL, che passa
-         * winq.hwnd a eglCreateWindowSurface -- quindi qui si crea il contesto. */
+        /* HERE the window exists -- proven by the line below on the EGL path
+         * passing winq.hwnd to eglCreateWindowSurface -- so create the context
+         * here. */
         if (winq_wgl_init(winq.hwnd)) {
             goto shader;
         }
 
-        /* IL RIPIEGO TARDIVO, e non e' una comodita'. Da quando WGL e' il default, un
-         * driver che non concede un profilo core non deve impedire l'avvio. EGL si puo'
-         * ancora inizializzare qui: egl_init non ha bisogno della finestra -- solo la
-         * superficie ne ha -- ed e' per questo che winq_mode viene ricordato. */
+        /* LATE FALLBACK, not a convenience. Since WGL became the default, a
+         * driver that refuses a core profile must not block startup. EGL can
+         * still be initialized here: egl_init does not need the window -- only
+         * the surface does -- which is why winq_mode is remembered. */
         {
             Error *err2 = NULL;
 
@@ -172,17 +172,17 @@ bool winq_present_init(void)
         }
     }
 
-    /* GLES 3.0 e non 2.0, deliberatamente. qemu_egl_init_ctx()
-     * (ui/egl-helpers.c:672-700) crea il contesto radice con
-     * EGL_CONTEXT_CLIENT_VERSION 2, e con un contesto ES 2.0 due cose che
-     * servono qui non esistono: glBlitFramebuffer, usata da egl_fb_blit
-     * (ui/egl-helpers.c:141-172), e gli shader di ui/shader/ (i .vert e i
-     * .frag), che dichiarano "#version 300 es". Sbagliare qui darebbe una
-     * finestra nera senza errori, quindi il contesto lo si chiede esplicito e,
-     * se ANGLE non lo da', si dice perche' invece di disegnare nulla.
-     * Si passa da qemu_egl_create_context (ui/egl-context.c:5-26), la stessa
-     * funzione che serve virglrenderer qui sotto, cosi' il contesto di
-     * presentazione e quelli del ponte finiscono nello stesso share group. */
+    /* GLES 3.0 rather than 2.0, deliberately. qemu_egl_init_ctx()
+     * (ui/egl-helpers.c:672-700) creates the root context with
+     * EGL_CONTEXT_CLIENT_VERSION 2, and under ES 2.0 two things we need do not
+     * exist: glBlitFramebuffer, used by egl_fb_blit
+     * (ui/egl-helpers.c:141-172), and the ui/shader/ shaders (.vert/.frag),
+     * which declare "#version 300 es". Getting this wrong would give a black
+     * window with no errors, so request the context explicitly and, if ANGLE
+     * refuses, report why instead of drawing nothing. Go through
+     * qemu_egl_create_context (ui/egl-context.c:5-26), the same function
+     * serving virglrenderer below, so presentation and bridge contexts land in
+     * the same share group. */
     static QEMUGLParams params = { .major_ver = 3, .minor_ver = 0 };
 
     winq_ectx = qemu_egl_create_context(&winq.dgc, &params, qemu_egl_rn_ctx);
@@ -194,13 +194,13 @@ bool winq_present_init(void)
         return false;
     }
 
-    /* Il nome dice x11 ma la funzione non ha nulla di X11: e' un
-     * eglCreateWindowSurface + eglMakeCurrent su EGLNativeWindowType, senza
-     * alcun #ifdef, ed e' compilata sempre (ui/egl-helpers.c:469-489, dichiarata
-     * senza guardie in include/ui/egl-helpers.h:62). Su Windows
-     * EGLNativeWindowType e' HWND. Si usa questa invece di scrivere le tre
-     * righe di EGL a mano: qemu_egl_init_surface_win32, che il brief citava,
-     * non esiste in 11.0.3 -- verificato con grep su tutto l'albero. */
+    /* The name says x11 but the function has nothing X11-specific: it is
+     * eglCreateWindowSurface + eglMakeCurrent on EGLNativeWindowType, with no
+     * #ifdef, always compiled (ui/egl-helpers.c:469-489, declared unguarded in
+     * include/ui/egl-helpers.h:62). On Windows EGLNativeWindowType is HWND. Use
+     * it instead of hand-writing three lines of EGL:
+     * qemu_egl_init_surface_win32, cited by the brief, does not exist in
+     * 11.0.3 -- verified by grepping the whole tree. */
     winq_esurface = qemu_egl_init_surface_x11(winq_ectx,
                                               (EGLNativeWindowType)winq.hwnd);
     if (!winq_esurface) {
@@ -210,10 +210,10 @@ bool winq_present_init(void)
         return false;
     }
 
-    /* Lo shader serve solo al percorso 2D (surface_gl_render_texture): il
-     * percorso di scanout usa glBlitFramebuffer e non ne ha bisogno. Si crea
-     * comunque qui, una volta, perche' crearlo dentro il primo gfx_switch
-     * vorrebbe dire compilare shader in mezzo a un aggiornamento del guest. */
+    /* The shader is only used by the 2D path (surface_gl_render_texture): the
+     * scanout path uses glBlitFramebuffer and does not need it. Still create
+     * it here, once, because creating it inside the first gfx_switch would
+     * compile shaders in the middle of a guest update. */
 shader:
     winq_gls = qemu_gl_init_shader();
     if (!winq_gls) {
@@ -229,11 +229,11 @@ shader:
     return true;
 }
 
-/* Rende corrente il nostro contesto sulla nostra superficie. Va rifatto a ogni
- * ingresso: fra due nostre callback virglrenderer rende corrente uno dei propri
- * contesti (dpy_gl_ctx_make_current), quindi non si puo' assumere quale sia
- * corrente adesso. E' lo stesso motivo per cui ui/sdl2-gl.c rifa
- * SDL_GL_MakeCurrent in cima a ogni funzione. */
+/* Makes our context current on our surface. Must be redone on every entry:
+ * between two of our callbacks virglrenderer makes one of its own contexts
+ * current (dpy_gl_ctx_make_current), so we cannot assume which one is current
+ * now. Same reason ui/sdl2-gl.c calls SDL_GL_MakeCurrent at the top of every
+ * function. */
 static bool winq_corrente(void)
 {
     if (winq_wgl_attivo()) {
@@ -253,23 +253,22 @@ static bool winq_corrente(void)
 }
 
 /* ------------------------------------------------------------------ */
-/* Le quattro operazioni di contesto                                  */
+/* The four context operations                                        */
 
 static bool winq_gl_is_compatible_dcl(DisplayGLCtx *dgc,
                                       DisplayChangeListener *dcl)
 {
-    /* Solo il nostro listener sa disegnare cio' che questo contesto produce.
-     * Copia di sdl2_gl_is_compatible_dcl (ui/sdl2.c:831-836). */
+    /* Only our listener knows how to draw what this context produces.
+     * Copy of sdl2_gl_is_compatible_dcl (ui/sdl2.c:831-836). */
     return dcl->ops == &winq_dcl_ops;
 }
 
 static QEMUGLContext winq_gl_ctx_create(DisplayGLCtx *dgc,
                                         QEMUGLParams *params)
 {
-    /* qemu_egl_rn_ctx come share context: e' questa riga che mette la texture
-     * di scanout nello stesso share group della nostra superficie, e quindi
-     * decide che non serve nessuna copia. Identica a
-     * ui/egl-headless.c:42-46 e ui/spice-display.c:1043. */
+    /* qemu_egl_rn_ctx as share context: this line puts the scanout texture in
+     * the same share group as our surface, deciding that no copy is needed.
+     * Identical to ui/egl-headless.c:42-46 and ui/spice-display.c:1043. */
     QEMUGLContext ctx;
 
     if (winq_wgl_attivo()) {
@@ -279,22 +278,20 @@ static QEMUGLContext winq_gl_ctx_create(DisplayGLCtx *dgc,
     ctx = qemu_egl_create_context(dgc, params, qemu_egl_rn_ctx);
 
     if (!ctx) {
-        /* MISURATO su questa macchina, e non e' un guasto: virglrenderer
-         * chiede in sequenza contesti OpenGL desktop 4.6, 4.5, ... 3.2, e
-         * ANGLE sa fare solo GL ES, quindi qemu_egl_create_context li traduce
-         * in versioni ES che non esistono (ES 4.x) o che ANGLE su D3D11 non
-         * offre (ES 3.2, il massimo e' 3.1): tutte EGL_BAD_MATCH. Fallire e'
-         * la risposta giusta -- restituire un contesto ES facendolo passare
-         * per un desktop 3.2 farebbe usare a vrend funzioni che non ci sono.
-         * virglrenderer se ne accorge e ripiega sul proprio percorso EGL,
-         * usando qemu_egl_display che gli passa
-         * hw/display/virtio-gpu-virgl.c:1445-1447; da lui poi arrivano le
-         * texture di scanout che presentiamo. Il prezzo di quel ripiego --
-         * GLES del guest da 3.1 a 2.0 -- e' misurato e riferito nel rapporto
-         * del Task 4: non e' aggirabile da questo file.
-         * Si stampa una volta sola: virglrenderer ritenta l'intera scala a
-         * ogni inizializzazione, e venti righe identiche coprirebbero
-         * qualunque messaggio utile. */
+        /* MEASURED on this machine, and not a bug: virglrenderer requests
+         * desktop OpenGL contexts 4.6, 4.5, ... 3.2 in sequence, and ANGLE
+         * only implements GL ES, so qemu_egl_create_context maps them to ES
+         * versions that do not exist (ES 4.x) or that ANGLE on D3D11 does not
+         * offer (ES 3.2, max is 3.1): all EGL_BAD_MATCH. Failing is the right
+         * response -- returning an ES context disguised as desktop 3.2 would
+         * make vrend call functions that do not exist. virglrenderer notices
+         * and falls back to its own EGL path using qemu_egl_display passed by
+         * hw/display/virtio-gpu-virgl.c:1445-1447; scanout textures then
+         * arrive from it. The price of that fallback -- guest GLES dropping
+         * from 3.1 to 2.0 -- is measured and reported in Task 4's report: it
+         * cannot be worked around from this file.
+         * Print once: virglrenderer retries the whole ladder on every init,
+         * and twenty identical lines would bury any useful message. */
         static bool detto;
 
         if (!detto) {
@@ -312,9 +309,10 @@ static QEMUGLContext winq_gl_ctx_create(DisplayGLCtx *dgc,
     return ctx;
 }
 
-/* Involucri che scelgono la strada. Non si duplicano le tabelle delle ops perche'
- * winq_dcl_ops e winq_gl_ctx_ops sono const e riferite altrove: un bivio dentro
- * quattro funzioni di tre righe costa meno di due tabelle da tenere in pari. */
+/* Wrappers that select the path. We do not duplicate the ops tables because
+ * winq_dcl_ops and winq_gl_ctx_ops are const and referenced elsewhere: a
+ * branch inside four three-line functions costs less than two tables to keep
+ * in sync. */
 static void winq_ctx_destroy(DisplayGLCtx *dgc, QEMUGLContext ctx)
 {
     if (winq_wgl_attivo()) {
@@ -335,58 +333,54 @@ static int winq_ctx_make_current(DisplayGLCtx *dgc, QEMUGLContext ctx)
 const DisplayGLCtxOps winq_gl_ctx_ops = {
     .dpy_gl_ctx_is_compatible_dcl = winq_gl_is_compatible_dcl,
     .dpy_gl_ctx_create            = winq_gl_ctx_create,
-    /* Le altre due sono gia' scritte in QEMU e vanno bene cosi' come sono:
-     * ui/egl-context.c:28-31 e :33-43. Riscriverle sarebbe copiare due righe. */
+    /* The other two are already written in QEMU and fine as-is:
+     * ui/egl-context.c:28-31 and :33-43. Rewriting them would copy two lines. */
     .dpy_gl_ctx_destroy           = winq_ctx_destroy,
     .dpy_gl_ctx_make_current      = winq_ctx_make_current,
 };
 
 /* ------------------------------------------------------------------ */
-/* Presentazione                                                      */
+/* Presentation                                                       */
 
-/* Il rettangolo in cui disegnare, con le bande nere dove le proporzioni non
- * coincidono. Lo stesso rettangolo che winq_win_to_guest usa per scartare i
- * tocchi nelle bande, perche' viene dalla stessa funzione (winq-coord.c):
- * immagine e tocco concordano per costruzione, non per revisione.
+/* The rectangle to draw into, with black bars where aspect ratios differ. The
+ * same rectangle winq_win_to_guest uses to drop touches in the bars, because
+ * it comes from the same function (winq-coord.c): image and touch agree by
+ * construction, not by review.
  *
- * L'origine y di glViewport e' in basso, quella della finestra in alto: qui non
- * cambia nulla perche' la banda sopra e quella sotto sono uguali per
- * costruzione (il rettangolo e' centrato). Se un giorno il centraggio diventasse
- * asimmetrico, questa e' la riga da correggere. */
-/* MISURATO, e non era previsto: dopo un ridimensionamento il primo frame
- * presentato e' sbagliato di scala. ANGLE ricrea la catena di scambio della
- * superficie EGL quando si accorge che la finestra e' cambiata, e se ne accorge
- * dentro eglSwapBuffers, cioe' DOPO che noi abbiamo gia' disegnato: il primo
- * disegno finisce nel backbuffer vecchio, che poi viene mostrato scalato nella
- * finestra nuova. Sintomo osservato: due ridisegni consecutivi, senza che il
- * guest abbia prodotto un solo frame in mezzo, danno due immagini di scala
- * diversa.
+ * glViewport's y origin is at the bottom, the window's is at the top: that
+ * makes no difference here because top and bottom bars are equal by
+ * construction (the rectangle is centered). If centering ever becomes
+ * asymmetric, this is the line to fix. */
+/* MEASURED, unexpected: after a resize the first presented frame has the wrong
+ * scale. ANGLE recreates the EGL surface swap chain when it notices the window
+ * changed, and it notices inside eglSwapBuffers, i.e. AFTER we already drew:
+ * the first draw lands in the old backbuffer, which is then shown scaled in
+ * the new window. Observed symptom: two consecutive redraws, with no guest
+ * frame in between, show two images at different scales.
  *
- * Il rimedio e' chiedere a EGL quanto e' grande la superficie DAVVERO, e se non
- * coincide ancora con la finestra rimettere in coda un ridisegno. Converge al
- * giro dopo, perche' e' proprio lo swap appena fatto ad aver adeguato la
- * superficie. Il limite di tentativi c'e' perche' se per qualche motivo le due
- * misure non coincidessero mai (per esempio uno scarto di scalatura DPI), senza
- * limite si ridisegnerebbe a 30 Hz per sempre a guest fermo: meglio
- * un'immagine imperfetta che una GPU occupata per niente. */
-/* Il contatore vive qui, non in WinqState, perche' e' un dettaglio di questo
- * modulo: chi ridimensiona non deve sapere che esiste un limite di tentativi, solo
- * che comincia un ridimensionamento nuovo. Da qui la funzione qui sotto. */
+ * The fix is to ask EGL how big the surface ACTUALLY is, and if it still does
+ * not match the window, queue another redraw. It converges on the next tick,
+ * because the swap we just did is what resized the surface. The retry limit
+ * exists so that if for some reason the two sizes never match (e.g. a DPI
+ * rounding mismatch), we do not redraw at 30 Hz forever with an idle guest:
+ * better an imperfect image than a busy GPU for nothing. */
+/* Counter lives here, not in WinqState, because it is an internal detail of
+ * this module: resizers do not need to know a retry limit exists, only that a
+ * new resize began. Hence the function below. */
 static int winq_riarmi;
 
-/* Azzera il limite di tentativi: da chiamare quando la finestra cambia dimensione,
- * cioe' quando comincia una convergenza NUOVA.
+/* Resets the retry limit: call when the window changes size, i.e. when a NEW
+ * convergence starts.
  *
- * MISURATO dalla review finale del branch, e non da noi: senza questo, `winq_riarmi`
- * era un chiavistello di PROCESSO invece che di ridimensionamento. Si azzerava solo
- * quando le due misure coincidevano, quindi tre ridimensionamenti sfortunati in
- * TUTTA la vita del processo spegnevano il riarmo per sempre, e da quel momento il
- * frame finale di ogni trascinamento poteva restare di scala sbagliata fino al
- * messaggio successivo.
+ * MEASURED by the final branch review, not by us: without this, `winq_riarmi`
+ * was a PROCESS-wide latch instead of a per-resize one. It only reset when the
+ * two sizes matched, so three unlucky resizes across the entire process
+ * lifetime turned re-arming off forever, after which the final frame of any
+ * drag could stay mis-scaled until the next message.
  *
- * Sintomo riferito dall'utente prima che se ne trovasse la causa: "il
- * ridimensionamento e' non molto funzionante". Era stato attribuito ai soli ~30 Hz
- * del ciclo di refresh -- vero, ma non tutta la verita'. */
+ * Symptom reported by the user before the cause was found: "resizing does not
+ * work very well". It had been blamed solely on the ~30 Hz refresh cycle --
+ * true, but not the whole story. */
 void winq_present_nuova_dimensione(void)
 {
     winq_riarmi = 0;
@@ -417,29 +411,28 @@ static void winq_ricontrolla_dimensione(void)
     }
 }
 
-/* IL VIEWPORT SI CALCOLA SULLA SUPERFICIE EGL, NON SULLA FINESTRA. La differenza
- * conta solo durante un ridimensionamento, ed e' esattamente il momento in cui si
- * vedeva il difetto.
+/* THE VIEWPORT IS COMPUTED ON THE EGL SURFACE, NOT THE WINDOW. The difference
+ * matters only during a resize, which is the exact moment the bug showed up.
  *
- * MISURATO, riferito dall'utente: "il ridimensionamento ha sempre il primo frame
- * sbagliato". Causa: ANGLE ricrea la catena di scambio dentro eglSwapBuffers, cioe'
- * DOPO che abbiamo disegnato. Calcolando il viewport su winq.geom -- la dimensione
- * della finestra, che WM_SIZE ha gia' aggiornato -- si disegnava per una superficie
- * piu' grande o piu' piccola di quella che c'era davvero, e il risultato appariva
- * scalato male. winq_ricontrolla_dimensione se ne accorgeva e rimetteva in coda un
- * ridisegno, ma DOPO: un frame fuori scala si vedeva sempre.
+ * MEASURED, reported by the user: "resizing always has the first frame wrong".
+ * Cause: ANGLE recreates the swap chain inside eglSwapBuffers, i.e. AFTER we
+ * drew. Computing the viewport from winq.geom -- the window size WM_SIZE
+ * already updated -- drew for a surface larger or smaller than what actually
+ * existed, so the result looked badly scaled. winq_ricontrolla_dimensione
+ * noticed and queued a redraw, but AFTER: one mis-scaled frame was always
+ * visible.
  *
- * Chiedendo la dimensione PRIMA di disegnare non si sbaglia mai la scala. Al massimo
- * per un giro si vede il contenuto alla dimensione vecchia, che e' corretto e non
- * deformato -- e il riarmo fa convergere la geometria al giro dopo.
+ * Querying the size BEFORE drawing never gets the scale wrong. At most for one
+ * tick you see content at the old size, which is correct and undistorted --
+ * and re-arming converges the geometry on the next tick.
  *
- * Il TOCCO continua a usare winq.geom, e deve: le coordinate di WM_POINTER sono in
- * spazio client della finestra. Durante un ridimensionamento i due possono
- * discordare per un giro, e un tocco in quell'istante cade di pochi pixel -- prezzo
- * accettabile contro un'immagine deformata a ogni trascinamento.
+ * TOUCH continues using winq.geom, and must: WM_POINTER coordinates are in
+ * window client space. During a resize the two can disagree for one tick and a
+ * touch in that instant lands a few pixels off -- an acceptable price versus a
+ * distorted image on every drag.
  *
- * Se eglQuerySurface fallisce si ricade su winq.geom: e' la stima migliore che
- * abbiamo, ed e' anche cio' che si faceva prima. */
+ * If eglQuerySurface fails, fall back to winq.geom: our best estimate, and
+ * what we did before. */
 static void winq_viewport(int *x, int *y, int *w, int *h)
 {
     WinqGeom g = winq.geom;
@@ -448,9 +441,9 @@ static void winq_viewport(int *x, int *y, int *w, int *h)
 
     if (winq_wgl_attivo()) {
         int ww, wh;
-        /* Con WGL il framebuffer di default E' l'area cliente, e GetClientRect la da'
-         * senza intermediari: non c'e' la catena di scambio di ANGLE che si ricrea
-         * dentro lo swap, cioe' dopo che abbiamo disegnato. */
+        /* With WGL the default framebuffer IS the client area, and
+         * GetClientRect returns it directly: there is no ANGLE swap chain
+         * recreated inside swap, i.e. after we drew. */
         if (winq_wgl_dimensione(&ww, &wh)) {
             g.win_w = ww;
             g.win_h = wh;
@@ -492,10 +485,10 @@ static void winq_viewport(int *x, int *y, int *w, int *h)
     *h = (int)(dh + 0.5);
 }
 
-/* Conta i frame e ne stampa uno ogni potenza di dieci: 1, 10, 100, 1000...
- * Al massimo una manciata di righe per sessione, e sono l'unica prova
- * misurabile che i frame arrivano davvero -- dallo schermo non si distingue
- * "image still because the guest is still" da "presentation dead". */
+/* Counts frames and logs one on each power of ten: 1, 10, 100, 1000...
+ * At most a handful of lines per session, and the only measurable proof that
+ * frames are really arriving -- from the screen you cannot distinguish
+ * "image still because the guest is still" from "presentation dead". */
 static void winq_conta_frame(const char *percorso)
 {
     uint64_t n = ++winq_frames;
@@ -509,15 +502,15 @@ static void winq_conta_frame(const char *percorso)
     }
 }
 
-/* La prova, a runtime, che la texture del guest e' usabile dal nostro contesto.
- * Stampata una volta sola, alla prima texture di scanout.
+/* Runtime proof that the guest texture is usable from our context. Printed
+ * once, on the first scanout texture.
  *
- * Come si legge: egl_fb_setup_for_tex ha appena attaccato backing_id come
- * COLOR_ATTACHMENT0 di un FBO creato NEL NOSTRO contesto. Se l'id non
- * appartenesse al nostro share group, glIsTexture darebbe 0 e lo stato dell'FBO
- * non sarebbe COMPLETE (0x8CD5): sarebbe INCOMPLETE_ATTACHMENT (0x8CD6). E'
- * questo il caso in cui, dice la spec, winq-present.c va ripensato -- e il
- * sintomo altrimenti sarebbe una finestra nera senza un solo errore. */
+ * How to read it: egl_fb_setup_for_tex just attached backing_id as
+ * COLOR_ATTACHMENT0 of an FBO created IN OUR context. If the ID did not
+ * belong to our share group, glIsTexture would return 0 and the FBO status
+ * would not be COMPLETE (0x8CD5): it would be INCOMPLETE_ATTACHMENT (0x8CD6).
+ * That is the case where, per the spec, winq-present.c needs rethinking --
+ * otherwise the symptom is a black window with not a single error. */
 static void winq_prova_texture(uint32_t backing_id, void *d3d_tex2d)
 {
     GLenum stato = glCheckFramebufferStatus(GL_FRAMEBUFFER);
@@ -545,9 +538,9 @@ static void winq_modo_scanout(bool acceso)
     }
     winq_scanout_mode = acceso;
     if (!acceso) {
-        /* Uscendo dallo scanout la texture del guest non e' piu' nostra da
-         * guardare, e la superficie 2D va ricreata: copia di
-         * sdl2_set_scanout_mode (ui/sdl2-gl.c:35-49). */
+        /* Leaving scanout, the guest texture is no longer ours to look at, and
+         * the 2D surface must be recreated: copy of sdl2_set_scanout_mode
+         * (ui/sdl2-gl.c:35-49). */
         egl_fb_destroy(&winq_guest_fb);
         if (winq_ds) {
             surface_gl_destroy_texture(winq_gls, winq_ds);
@@ -573,31 +566,30 @@ void winq_present_scanout_texture(DisplayChangeListener *dcl,
     }
 
     winq_y0_top = backing_y_0_top;
-    /* w/h e non backing_w/h: e' il pezzo di texture che si vede, ed e' lo
-     * spazio in cui il guest aspetta le coordinate del tocco. */
+    /* w/h and not backing_w/h: this is the visible piece of texture, and the
+     * space in which the guest expects touch coordinates. */
     winq.geom.guest_w = w;
     winq.geom.guest_h = h;
 
-    /* L'INVARIANTE CHE QUESTE DUE RIGHE ASSUMONO, ora dichiarato.
+    /* THE INVARIANT THESE TWO LINES ASSUME, now stated explicitly.
      *
-     * guest_w/h prendono lo scanout VISIBILE (w/h), mentre egl_fb_blit qui sotto
-     * usa il backing INTERO come rettangolo sorgente (backing_width/height) --
-     * e' cosi' anche in ui/sdl2-gl.c, da cui questo percorso e' copiato. Le due
-     * cose coincidono solo se il device annuncia uno scanout che copre tutto il
-     * suo backing, con origine in (0,0).
+     * guest_w/h take the VISIBLE scanout (w/h), whereas egl_fb_blit below
+     * uses the ENTIRE backing as source rectangle (backing_width/height) --
+     * same as ui/sdl2-gl.c, where this path was copied from. The two match
+     * only if the device advertises a scanout covering its whole backing,
+     * starting at (0,0).
      *
-     * Se non coincidessero, immagine e tocco divergerebbero in direzioni
-     * OPPOSTE: si disegnerebbe l'intero backing scalato nella finestra, mentre le
-     * coordinate del dito verrebbero mappate sul solo rettangolo visibile. Un
-     * difetto simmetrico e' il piu' difficile da riconoscere guardando lo schermo,
-     * perche' tutto sembra a posto tranne il punto dove il dito atterra.
+     * If they did not match, image and touch would diverge in OPPOSITE
+     * directions: the whole backing would be drawn scaled into the window,
+     * while finger coordinates mapped only onto the visible rectangle. A
+     * symmetric bug is the hardest to spot by eye, because everything looks
+     * right except where the finger lands.
      *
-     * Con virtio-gpu-gl non si e' mai osservato. Ma la review finale ha rilevato
-     * che l'invariante era ASSUNTO senza nemmeno un controllo, e un'assunzione
-     * taciuta e' quella che il prossimo lettore non sa di dover verificare. Si
-     * avvisa una volta invece di asserire: un avviso lascia l'emulatore usabile e
-     * nomina la causa, un abort trasformerebbe una divergenza di coordinate in
-     * una VM che muore. */
+     * With virtio-gpu-gl this has never been observed. Still, final review
+     * noted the invariant was ASSUMED without even a check, and an unspoken
+     * assumption is the one the next reader does not know to verify. Warn once
+     * instead of asserting: a warning keeps the emulator usable and names the
+     * cause, whereas an abort would turn a coordinate mismatch into a dead VM. */
     if (x != 0 || y != 0 || w != backing_width || h != backing_height) {
         warn_report_once("winq: the visible scanout (%ux%u at +%u+%u) does not cover "
                          "the whole backing (%ux%u). Drawing uses the backing while "
@@ -606,13 +598,13 @@ void winq_present_scanout_texture(DisplayChangeListener *dcl,
     }
 
     if (!provata) {
-        /* Si svuota la coda degli errori GL PRIMA di legare la texture, cosi'
-         * il glGetError della prova dice se e' stato il nostro binding a
-         * sbagliare e non un errore lasciato in coda da qualcun altro. Senza
-         * questo la prima misura riportava GL_INVALID_ENUM (0x500) che non
-         * veniva da qui, e si sarebbe potuto concludere il contrario del vero. */
+        /* Drain the GL error queue BEFORE binding the texture, so the test's
+         * glGetError reflects our binding and not an error left behind by
+         * someone else. Without this, the first measurement reported
+         * GL_INVALID_ENUM (0x500) that did not come from here, which could
+         * have led to the opposite conclusion. */
         while (glGetError() != GL_NO_ERROR) {
-            /* nulla: si scarta */
+            /* nothing: discard */
         }
     }
 
@@ -626,16 +618,16 @@ void winq_present_scanout_texture(DisplayChangeListener *dcl,
     }
 }
 
-/* Vero quando il guest sta presentando dal proprio scanout 3D, cioe' quando la
- * risoluzione in winq.geom e' quella che il driver del guest ha PROGRAMMATO -- non il
- * framebuffer di avvio che QEMU mostra prima, ne' i segnaposto tipo "Display output is
+/* True when the guest is presenting from its 3D scanout, i.e. when the
+ * resolution in winq.geom is what the guest driver PROGRAMMED -- not the boot
+ * framebuffer QEMU shows beforehand, nor placeholders like "Display output is
  * not active".
  *
- * Serve a winq_annuncia_frequenza, e la ragione e' un difetto misurato: annunciando la
- * geometria del percorso 2D si diceva al guest "sei 640x480", che era la dimensione del
- * framebuffer di avvio, e Android ci restava -- "wm size" dava "Physical size: 640x480".
- * QemuUIInfo porta geometria e frequenza insieme e non si puo' mandare solo la seconda:
- * con larghezza o altezza a zero virtio-gpu DISABILITA l'uscita
+ * Used by winq_annuncia_frequenza because of a measured bug: announcing the 2D
+ * path's geometry told the guest "you are 640x480", the boot framebuffer size,
+ * and Android stayed there -- "wm size" reported "Physical size: 640x480".
+ * QemuUIInfo carries geometry and refresh rate together and cannot send only
+ * the latter: with width or height zero virtio-gpu DISABLES the output
  * (hw/display/virtio-gpu-base.c:116-120). */
 bool winq_present_in_scanout(void)
 {
@@ -650,29 +642,28 @@ void winq_present_scanout_disable(DisplayChangeListener *dcl)
     winq_modo_scanout(false);
 }
 
-/* winq: IL COSTO DELLA PRESENTAZIONE, dietro WINQ_PRESENT_DIAG o WINQ_GPU_DIAG.
+/* winq: PRESENTATION COST, gated behind WINQ_PRESENT_DIAG or WINQ_GPU_DIAG.
  *
- * PERCHE' ESISTE. Lo shim che conta le chiamate GL vive dentro virglrenderer;
- * la presentazione sta qui, in QEMU, e nessuna diagnostica l'ha mai contata.
- * E' l'unico lavoro GL che avviene una volta per fotogramma senza essere mai
- * stato misurato -- un punto cieco, non un sospetto scartato.
+ * WHY IT EXISTS. The shim counting GL calls lives inside virglrenderer;
+ * presentation sits here in QEMU, and no diagnostic had ever counted it. It
+ * is the only GL work running once per frame that had never been measured -- a
+ * blind spot, not a ruled-out suspect.
  *
- * Vale la pena guardarci perche' due ipotesi solide sono gia' cadute con una
- * misura: gli Unlock del kernel NON sono i cambi di contesto (tagliati quattro
- * volte, unlock giu' solo di 1,5) e NON sono ricambio di risorse (create e
- * unref a zero sotto carico, cinque identificatori fissi). Restano 25 Unlock e
- * 3 paginazioni per fotogramma senza padrone. Storia in qemu/PRESTAZIONI.md.
+ * Worth inspecting because two solid hypotheses already fell to measurement:
+ * kernel Unlocks are NOT context switches (cut 4x, unlocks down only 1.5x)
+ * and NOT resource churn (create and unref at zero under load, five fixed
+ * IDs). That leaves 25 Unlocks and 3 paging calls per frame unaccounted for.
+ * History in qemu/PRESTAZIONI.md.
  *
- * Le tre voci misurate sono le tre cose che questo percorso fa per frame:
- *   - corrente: winq_corrente(), che e' un wglMakeCurrent verso il contesto
- *     di presentazione. Da notare che e' un contesto DIVERSO da quelli di
- *     virglrenderer, quindi ogni frame ne aggiunge uno che il conteggio
- *     dall'altra parte non vede;
- *   - blit: egl_fb_setup_default + egl_fb_blit, cioe' glClear + glBlitFramebuffer;
- *   - swap: SwapBuffers, che su D3D12 puo' costare parecchio.
+ * The three measured buckets are the three things this path does per frame:
+ *   - corrente: winq_corrente(), a wglMakeCurrent to the presentation context.
+ *     Note that it is a DIFFERENT context from virglrenderer's, so each frame
+ *     adds one that the other side's counter cannot see;
+ *   - blit: egl_fb_setup_default + egl_fb_blit, i.e. glClear + glBlitFramebuffer;
+ *   - swap: SwapBuffers, which can be expensive on D3D12.
  *
- * Orologio: g_get_monotonic_time(), microsecondi -- basta per grandezze di
- * decine o centinaia di microsecondi, e non introduce dipendenze nuove. */
+ * Clock: g_get_monotonic_time(), microseconds -- ample for tens or hundreds
+ * of microseconds, with no new dependencies. */
 static int64_t winq_pres_corrente_us, winq_pres_blit_us, winq_pres_swap_us;
 static unsigned long winq_pres_giri;
 static int64_t winq_pres_inizio;
@@ -713,7 +704,7 @@ static void winq_disegna_scanout(void)
     int vx, vy, vw, vh;
 
     if (!winq_guest_fb.framebuffer) {
-        return;   /* nessuna texture ancora: la finestra resta come e' */
+        return;   /* no texture yet: leave the window as is */
     }
     {
         int64_t t0 = winq_pres_diag() ? g_get_monotonic_time() : 0;
@@ -728,13 +719,12 @@ static void winq_disegna_scanout(void)
     }
 
     winq_viewport(&vx, &vy, &vw, &vh);
-    /* egl_fb_setup_default(fb, w, h, x, y) descrive il framebuffer di default
-     * (id 0, cioe' la finestra) e il rettangolo di destinazione; egl_fb_blit
-     * (ui/egl-helpers.c:141-172) fa glClear -- che pulisce le bande -- e poi
-     * glBlitFramebuffer scalando dentro quel rettangolo. Nessuno shader e
-     * nessuna copia in memoria: e' lo stesso percorso di
-     * sdl2_gl_scanout_flush (ui/sdl2-gl.c:233-254), a cui aggiungiamo solo le
-     * bande (SDL usa 0,0 e deforma). */
+    /* egl_fb_setup_default(fb, w, h, x, y) describes the default framebuffer
+     * (id 0, i.e. the window) and the destination rectangle; egl_fb_blit
+     * (ui/egl-helpers.c:141-172) runs glClear -- clearing the bars -- and then
+     * glBlitFramebuffer scaling into that rectangle. No shader and no memory
+     * copy: same path as sdl2_gl_scanout_flush (ui/sdl2-gl.c:233-254), with
+     * only the bars added (SDL uses 0,0 and stretches). */
     {
         int64_t t0 = winq_pres_diag() ? g_get_monotonic_time() : 0;
 
@@ -749,21 +739,21 @@ static void winq_disegna_scanout(void)
         }
     }
 
-    /* DIAGNOSTICA TEMPORANEA, per il difetto "all-white image" su WGL.
+    /* TEMPORARY DIAGNOSTIC, for the "all-white image" bug on WGL.
      *
-     * Misura ai CONFINI invece di una congettura per avvio. Il pixel riletto e' la
-     * riga decisiva: dice se il blit ha scritto nel framebuffer della finestra. Bianco
-     * puro significa back buffer mai toccato, perche' glClear in un contesto nuovo usa
-     * nero -- quindi il bianco non puo' venire da noi. Le altre righe dicono quale
-     * confine ha ceduto. */
+     * Measures at BOUNDARIES instead of one guess per boot. The read-back
+     * pixel is the decisive line: it tells whether blit wrote into the window
+     * framebuffer. Pure white means the back buffer was never touched, because
+     * glClear in a fresh context uses black -- so white cannot come from us.
+     * The other lines tell which boundary gave way. */
     if (getenv("WINQ_DIAG_WGL")) {
         static int chiamate;
 
-        /* Si campiona anche DOPO l'avvio, e non solo i primi frame: durante l'avvio lo
-         * schermo del guest e' legittimamente nero, quindi un pixel nero nei primi tre
-         * frame non distingue "the blit writes nothing" da "non c'e' ancora niente da
-         * scrivere". La prima versione campionava solo quelli, e ha prodotto tre righe
-         * identiche che non decidevano nulla. */
+        /* Sample AFTER boot too, not only the first frames: during boot the
+         * guest screen is legitimately black, so a black pixel in the first
+         * three frames does not distinguish "the blit writes nothing" from
+         * "nothing to write yet". The first version sampled only those and
+         * produced three identical lines that decided nothing. */
         chiamate++;
         if (chiamate <= 3 || chiamate % 300 == 0) {
             GLenum err = glGetError();
@@ -775,14 +765,14 @@ static void winq_disegna_scanout(void)
             glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fb_scritto);
             st_r = glCheckFramebufferStatus(GL_READ_FRAMEBUFFER);
             st_w = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
-            /* SI RILEGA IL READ FRAMEBUFFER A 0 PRIMA DI LEGGERE, e la prima
-             * versione di questa diagnostica non lo faceva: egl_fb_blit lascia
-             * GL_READ_FRAMEBUFFER legato alla SORGENTE, quindi glReadPixels leggeva
-             * la texture del guest credendo di leggere la finestra. Una misura che
-             * misura la cosa sbagliata e' peggio di nessuna misura.
+            /* REBIND READ FRAMEBUFFER TO 0 BEFORE READING; the first version
+             * of this diagnostic did not: egl_fb_blit leaves
+             * GL_READ_FRAMEBUFFER bound to the SOURCE, so glReadPixels read
+             * the guest texture thinking it was reading the window. A
+             * measurement measuring the wrong thing is worse than none.
              *
-             * Il centro del rettangolo di DESTINAZIONE, non della finestra: nelle
-             * bande nere si leggerebbe nero anche a blit riuscito. */
+             * Center of the DESTINATION rectangle, not the window: inside the
+             * black bars you would read black even on a successful blit. */
             glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
             glReadPixels(vx + vw / 2, vy + vh / 2, 1, 1,
                          GL_RGBA, GL_UNSIGNED_BYTE, px);
@@ -816,8 +806,8 @@ static void winq_disegna_scanout(void)
     winq_conta_frame("scanout");
 }
 
-/* .dpy_gl_update: e' qui che il device dice "the frame is ready, show it".
- * Stesso ruolo di sdl2_gl_scanout_flush. */
+/* .dpy_gl_update: here the device says "the frame is ready, show it".
+ * Same role as sdl2_gl_scanout_flush. */
 void winq_present_gl_update(DisplayChangeListener *dcl,
                             uint32_t x, uint32_t y, uint32_t w, uint32_t h)
 {
@@ -829,35 +819,34 @@ void winq_present_gl_update(DisplayChangeListener *dcl,
 }
 
 /* ------------------------------------------------------------------ */
-/* Percorso 2D: la superficie che QEMU disegna in memoria.
+/* 2D path: the surface QEMU draws in memory.
  *
- * Serve anche con virtio-gpu-gl: prima che il driver del guest attivi lo
- * scanout 3D, e in ogni momento in cui QEMU sostituisce la superficie con un
- * segnaposto ("Display output is not active", "This VM has no graphic display
- * device" -- ui/console.c:264-278). Senza questo percorso la finestra sarebbe
- * nera in tutti quei momenti, cioe' proprio quando serve leggere un messaggio.
- * E' la copia del ramo non-scanout di ui/sdl2-gl.c. */
+ * Also needed with virtio-gpu-gl: before the guest driver enables 3D scanout,
+ * and whenever QEMU substitutes the surface with a placeholder ("Display
+ * output is not active", "This VM has no graphic display device" --
+ * ui/console.c:264-278). Without this path the window would be black at all
+ * those moments, the very times you need to read a message. Copy of the
+ * non-scanout branch of ui/sdl2-gl.c. */
 
-/* Vero quando winq_ds e' stata sostituita senza che si potesse creare la sua
- * texture, perche' il contesto non era corrente. Si ritenta al primo uso utile.
+/* True when winq_ds was replaced while its texture could not be created
+ * because the context was not current. Retried at the first useful use.
  *
- * PERCHE' ESISTE. Trovato dalla review finale. Il ramo d'errore di gfx_switch
- * sostituiva winq_ds e tornava: la texture della superficie vecchia restava
- * allocata senza nessuno che la nominasse, e la nuova non ne aveva nessuna. Da
- * quel momento surface_gl_update_texture lavorava su una superficie con
- * texture 0 e qemu_gl_run_texture_blit disegnava il nulla: FINESTRA NERA
- * PERMANENTE, senza un solo errore stampato, e l'unica uscita era un
- * scanout_disable che rifacesse il giro.
+ * WHY IT EXISTS. Found in final review. gfx_switch's error branch replaced
+ * winq_ds and returned: the old surface's texture leaked with nothing naming
+ * it, and the new one had none. From then on surface_gl_update_texture worked
+ * on a surface with texture 0 and qemu_gl_run_texture_blit drew nothing:
+ * PERMANENT BLACK WINDOW with not a single error printed, and the only escape
+ * was a scanout_disable redoing the round trip.
  *
- * Non si puo' semplicemente rifiutare il cambio: la superficie vecchia sta per
- * essere liberata da QEMU e tenerne il puntatore darebbe un uso dopo la
- * liberazione, che e' peggio di una finestra nera. Si accetta il cambio e si
- * rimanda il lavoro GL, che e' l'unica parte impossibile senza contesto. */
+ * We cannot simply refuse the switch: the old surface is about to be freed by
+ * QEMU and keeping its pointer would be a use-after-free, worse than a black
+ * window. Accept the switch and defer the GL work, the only part impossible
+ * without a context. */
 static bool winq_ds_senza_texture;
 
-/* Crea la texture rimandata, se ce n'e' una in attesa e ora si puo'. Chiamata da
- * ogni percorso che stia per USARE winq_ds: e' il punto in cui avere una texture
- * diventa necessario, e quindi il punto giusto per assicurarsene. */
+/* Creates the deferred texture, if one is pending and we can now. Called from
+ * every path about to USE winq_ds: that is where having a texture becomes
+ * necessary, hence the right place to ensure it. */
 static void winq_ds_recupera(void)
 {
     if (!winq_ds_senza_texture || !winq_ds || !winq_corrente()) {
@@ -880,9 +869,9 @@ void winq_present_gfx_switch(DisplayChangeListener *dcl,
 {
     winq_segnala_attivita();
     if (!winq_corrente()) {
-        /* Senza contesto non si distrugge la texture vecchia: la perdita e'
-         * inevitabile e vale una superficie, mentre il puntatore va aggiornato
-         * comunque per non tenerne uno che QEMU sta liberando. */
+        /* Without a context we cannot destroy the old texture: the leak is
+         * unavoidable and costs one surface, whereas the pointer must still be
+         * updated so we do not hold one QEMU is freeing. */
         winq_ds = new_surface;
         winq_ds_senza_texture = (new_surface != NULL);
         return;
@@ -922,11 +911,11 @@ static void winq_disegna_superficie(void)
     }
     winq_ds_recupera();
 
-    /* surface_gl_setup_viewport (ui/console-gl.c:191-212) calcola da se' le
-     * bande, con la stessa regola di winq_guest_rect. */
-    /* Si torna esplicitamente al framebuffer della finestra: uscendo dallo
-     * scanout resta legato l'FBO della texture del guest, e disegnare la'
-     * dentro non darebbe alcun errore -- solo una finestra nera. */
+    /* surface_gl_setup_viewport (ui/console-gl.c:191-212) computes the bars on
+     * its own, with the same rule as winq_guest_rect. */
+    /* Explicitly return to the window framebuffer: leaving scanout leaves the
+     * guest texture's FBO bound, and drawing into it would produce no error --
+     * just a black window. */
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     if (winq.geom.rotation) {
         int x, y, w, h;
@@ -937,10 +926,10 @@ static void winq_disegna_superficie(void)
     }
     surface_gl_setup_viewport(winq_gls, winq_ds,
                               winq.geom.win_w, winq.geom.win_h);
-    /* qemu_gl_run_texture_blit disegna la texture LEGATA ADESSO, non una
-     * texture passata come argomento (ui/shader.c:73-80): fra il nostro
-     * update e questo disegno virglrenderer puo' aver legato altro nel suo
-     * contesto, quindi si rilega qui invece di fidarsi. */
+    /* qemu_gl_run_texture_blit draws the CURRENTLY BOUND texture, not one
+     * passed as an argument (ui/shader.c:73-80): between our update and this
+     * draw virglrenderer may have bound something else in its context, so
+     * rebind here instead of trusting it. */
     glBindTexture(GL_TEXTURE_2D, winq_ds->texture);
     surface_gl_render_texture(winq_gls, winq_ds);
 swap:
@@ -955,12 +944,12 @@ swap:
 
 /* ------------------------------------------------------------------ */
 
-/* Chiamata dal .dpy_refresh. Non ridisegna a ogni giro di orologio: in
- * scanout il frame lo annuncia il device con .dpy_gl_update, e ridisegnare a
- * 33 Hz senza che il guest abbia prodotto nulla costerebbe GPU per niente --
- * stessa scelta di sdl2_gl_refresh (ui/sdl2-gl.c:112-124), che presenta solo
- * se scon->updates. Resta il caso della finestra ridimensionata o riesposta,
- * dove il contenuto e' lo stesso ma il rettangolo e' cambiato. */
+/* Called from .dpy_refresh. Does not redraw on every clock tick: in scanout
+ * mode the device announces each frame with .dpy_gl_update, and redrawing at
+ * 33 Hz with nothing new from the guest would waste GPU -- same choice as
+ * sdl2_gl_refresh (ui/sdl2-gl.c:112-124), which presents only if
+ * scon->updates. That leaves resize or expose, where content is unchanged but
+ * the rectangle changed. */
 void winq_present_frame(void)
 {
     bool riesposta = winq.expose;

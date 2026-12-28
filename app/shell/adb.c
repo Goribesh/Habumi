@@ -2,75 +2,73 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full text
+ * is in the LICENSE file at the root of this repository.
  */
 
-/* adb.c -- il canale verso il guest.
+/* adb.c -- the channel to the guest.
  *
- * PERCHE' E' UN MODULO SUO: e' l'unico pezzo che dipende da un eseguibile di
- * terze parti. Isolarlo rende sostituibile la dipendenza -- oggi adb.exe, un
- * domani un canale nostro via virtio-serial -- senza toccare nient'altro.
+ * WHY ITS OWN MODULE: it is the only piece depending on a third-party
+ * executable. Isolating it makes the dependency replaceable -- today adb.exe,
+ * tomorrow a channel of our own over virtio-serial -- without touching anything
+ * else.
  *
- * PERCHE' adb E NON IL MONITOR DI QEMU. Misurato su questa macchina:
- *     sendkey volumeup/home dal monitor  i tasti ARRIVANO al kernel del guest
- *                                        su /dev/input/event0, e Android LI IGNORA
- *     adb shell input keyevent           FUNZIONA: power porta Awake -> Asleep ->
- *                                        Awake, home e back cambiano il fuoco
- *     system_powerdown dal monitor       IGNORATO, Android non ha un demone ACPI
- *     adb shell reboot -p                spegne pulito, QEMU esce da se' in 7 s
- * Perche' il tasto hardware vero venga ignorato non e' noto: il dispositivo e'
- * classificato KEYBOARD | ALPHAKEY con Generic.kl. La misura decide comunque.
+ * WHY adb AND NOT THE QEMU MONITOR. Measured on this machine:
+ *     sendkey volumeup/home via monitor  keys ARRIVE at the guest kernel on
+ *                                        /dev/input/event0, and Android IGNORES them
+ *     adb shell input keyevent           WORKS: power toggles Awake -> Asleep ->
+ *                                        Awake, home and back change focus
+ *     system_powerdown via monitor       IGNORED, Android has no ACPI daemon
+ *     adb shell reboot -p                clean shutdown, QEMU exits on its own in 7 s
+ * Why real hardware keys are ignored is unknown: the device is classified as
+ * KEYBOARD | ALPHAKEY with Generic.kl. The measurement decides anyway.
  *
- * PERCHE' UN PROCESSO PER COMANDO. Costa 100-300 ms, e su un bottone si sente.
- * L'alternativa -- tenere aperta una sessione "adb shell" e scriverci dentro --
- * e' fuori dalla v1 di proposito: prima si misura se dia noia davvero. */
+ * WHY ONE PROCESS PER COMMAND. Costs 100-300 ms, noticeable on a button. The
+ * alternative -- keeping an "adb shell" session open and writing into it -- is
+ * intentionally outside v1: first measure whether it actually bothers users. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
 #include "shell.h"
 
-/* Il pavimento di velocita' con cui si converte una dimensione in un tempo.
+/* Speed floor used to convert size into time.
  *
- * MISURATO il 04/08/2026 con dati INCOMPRIMIBILI -- gli zeri davano 1176 MB/s,
- * perche' adb push comprime per default, quindi misuravano la sorgente e non il
- * canale: 115 MB/s su 200 MB a cache calda, 84 su 600 MB, 57 su 200 MB a freddo,
- * 30,8 su 1,2 GB a mano e **27,9 su 1,2 GB attraverso il prodotto**, che e' il
- * piu' lento di tutti e conta piu' degli altri -- l'andatura peggiora col
- * crescere del file (app/misure/pf-misure-preliminari.md). Dieci sta 2,8
- * volte sotto quel valore: e' il margine vero, non le sei volte che si
- * otterrebbero guardando solo i file piccoli. Una scadenza deve perdonare una
- * macchina sotto carico e uccidere solo cio' che e' piantato, quindi il numero si
- * sceglie sempre sul caso peggiore MISURATO -- e se un giorno comparira' un caso
- * piu' lento di 10 MB/s, questo commento e' il posto dove si vede che il margine
- * era 2,8 e non infinito. */
+ * MEASURED on 04/08/2026 with INCOMPRESSIBLE data -- zeros gave 1176 MB/s
+ * because adb push compresses by default, measuring the source instead of the
+ * channel: 115 MB/s on 200 MB warm cache, 84 on 600 MB, 57 on 200 MB cold,
+ * 30.8 on 1.2 GB by hand, and **27.9 on 1.2 GB through the product**, slowest
+ * of all and the one that matters most -- throughput drops as file size grows
+ * (app/misure/pf-misure-preliminari.md). Ten is 2.8x below that value: that is
+ * the real margin, not the 6x you would get looking only at small files. A
+ * timeout must forgive a loaded machine and kill only what is stuck, so the
+ * number is always picked from the worst MEASURED case -- and if a case slower
+ * than 10 MB/s ever appears, this comment shows the margin was 2.8x, not
+ * infinite. */
 #define ADB_PAVIMENTO_BS (10 * 1024 * 1024)
 
-/* La parte che non dipende dalla dimensione: avvio del processo, stretta di
- * mano col server adb, risposta. E' lo stesso numero della scadenza dei comandi
- * corti, e non e' una coincidenza -- e' lo stesso costo. */
+/* Size-independent part: process startup, adb server handshake, response. Same
+ * number as the short-command timeout, and not by coincidence -- it is the
+ * same cost. */
 #define ADB_BASE_MS      20000
 
-/* Il costo per FILE, che i byte non catturano.
+/* Per-FILE cost that bytes do not capture.
  *
- * MISURATO il 04/08/2026: 500 file piccoli spinti come cartella costano 3,44 s,
- * cioe' ~6,9 ms l'uno, mentre i byte non contano niente (50 KB in tutto). Senza
- * questo termine una cartella al tetto di 2000 file avrebbe avuto i soli 20 s di
- * base contro ~14 s misurati: funziona su questa macchina e si rompe su una piu'
- * lenta, con il registro che direbbe "nessuna risposta in 20 s" -- cioe' proprio
- * il guasto confuso che questa scadenza esiste per evitare.
+ * MEASURED on 04/08/2026: 500 small files pushed as a folder cost 3.44 s,
+ * ~6.9 ms each, while bytes barely matter (50 KB total). Without this term a
+ * folder at the 2000-file cap would get only the 20 s base against ~14 s
+ * measured: works on this machine and breaks on a slower one, logging "no
+ * answer in 20 s" -- the very confusing error this timeout exists to avoid.
  *
- * Quaranta e' SEI volte i 6,9 ms misurati. Il pavimento sui byte, invece, ha 2,8
- * volte di margine (vedi sopra): i due margini NON sono uguali, e dire che lo
- * fossero era falso. Sono diversi perche' vengono da due misure diverse, e il
- * numero piu' stretto e' quello dei byte, dove l'andatura peggiora col crescere
- * del file. */
+ * Forty is SIX times the measured 6.9 ms. The byte floor, by contrast, has a
+ * 2.8x margin (see above): the two margins are NOT equal, and claiming they
+ * were was false. They differ because they come from two different
+ * measurements, and the tighter one is bytes, where throughput degrades with
+ * file size. */
 #define ADB_PER_FILE_MS  40
 
-/* Tetto: un'ora. Non serve a un file grosso (nel guest ci stanno 4 GB, che al
- * pavimento fanno sette minuti) ma al caso in cui la dimensione che arriva e'
- * sbagliata. */
+/* Cap: one hour. Not for a huge file (the guest holds 4 GB, which is seven
+ * minutes at the floor) but for when an incoming size is bogus. */
 #define ADB_TETTO_MS     3600000
 
 unsigned adb_scadenza_trasferimento(long long byte, int file)
@@ -80,9 +78,9 @@ unsigned adb_scadenza_trasferimento(long long byte, int file)
     if (byte <= 0 && file <= 0) {
         return ADB_BASE_MS;
     }
-    /* Il confronto viene PRIMA della moltiplicazione, o byte * 1000 sfonderebbe
-     * long long su una dimensione assurda -- e una scadenza calcolata su un
-     * trabocco sarebbe CORTA, cioe' ucciderebbe un trasferimento sano. */
+    /* Check BEFORE multiplying, or byte * 1000 would overflow long long on an
+     * absurd size -- and a timeout computed from an overflow would be SHORT,
+     * killing a healthy transfer. */
     if (byte > (long long)ADB_TETTO_MS * ADB_PAVIMENTO_BS / 1000) {
         return ADB_TETTO_MS;
     }
@@ -98,19 +96,19 @@ unsigned adb_scadenza_trasferimento(long long byte, int file)
     return (unsigned)ms;
 }
 
-/* Lancia un comando e cattura lo stdout. Ritorna il codice di uscita, o -1 se
- * il processo non e' partito o non ha risposto entro la scadenza.
+/* Runs a command and captures stdout. Returns exit code, or -1 if the process
+ * failed to start or did not reply before the deadline.
  *
- * scadenza_ms: 0 = i 20 s di sempre, cioe' i comandi corti, che sono sincroni
- * sul thread della finestra e quindi devono avere un limite corto. Un valore
- * positivo lo decide il chiamante dalla dimensione del trasferimento, e in quel
- * caso la chiamata gira su un thread: una scadenza lunga non congela niente.
+ * scadenza_ms: 0 = the usual 20 s (short commands, synchronous on the window
+ * thread, so they need a short limit). A positive value is chosen by the
+ * caller from transfer size, and runs on a thread so a long deadline freezes
+ * nothing.
  *
- * PERCHE' NON UNA SCADENZA DI INATTIVITA', che sarebbe meglio: distinguerebbe
- * "lento" da "piantato", ma richiede un segnale di avanzamento e quel segnale
- * NON ESISTE -- misurato il 04/08/2026, adb non stampa il progresso su un tubo
- * rediretto (600 MB, sette secondi di tubo muto) e l'unico flag che ha (-q)
- * serve a sopprimerlo, non a pretenderlo. */
+ * WHY NOT AN IDLE TIMEOUT, which would be better: it would distinguish "slow"
+ * from "stuck", but requires a progress signal that DOES NOT EXIST -- measured
+ * on 04/08/2026, adb prints no progress to a redirected pipe (600 MB, seven
+ * seconds of silent pipe), and its only flag (-q) suppresses progress rather
+ * than requesting it. */
 static int esegui_catturando(const char *riga, char *uscita, int max,
                              unsigned scadenza_ms)
 {
@@ -133,19 +131,19 @@ static int esegui_catturando(const char *riga, char *uscita, int max,
     if (!CreatePipe(&leggi, &scrivi, &sa, 0)) {
         return -1;
     }
-    /* Il lato di lettura NON va ereditato: se lo fosse, il figlio ne terrebbe
-     * una copia e la nostra ReadFile non vedrebbe mai la fine del flusso --
-     * si aspetterebbe per sempre un tubo che nessuno chiude. */
+    /* Read end must NOT be inherited: if it were, the child would hold a copy
+     * and our ReadFile would never see EOF -- waiting forever on a pipe nobody
+     * closes. */
     SetHandleInformation(leggi, HANDLE_FLAG_INHERIT, 0);
 
     si.cb = sizeof(si);
     si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
-    si.wShowWindow = SW_HIDE;   /* nessuna finestra di console che lampeggia */
+    si.wShowWindow = SW_HIDE;   /* no flashing console window */
     si.hStdOutput = scrivi;
     si.hStdError = scrivi;
     si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
 
-    /* CreateProcessA scrive nella riga di comando che riceve: va una copia. */
+    /* CreateProcessA mutates its command-line buffer: pass a copy. */
     copia = _strdup(riga);
     if (!copia) {
         CloseHandle(leggi);
@@ -162,29 +160,26 @@ static int esegui_catturando(const char *riga, char *uscita, int max,
         CloseHandle(scrivi);
         return -1;
     }
-    /* Il nostro lato di scrittura si chiude subito: finche' resta aperto qui, il
-     * tubo non raggiunge mai la fine e la lettura non termina. */
+    /* Close our write end right away: while it stays open here, the pipe never
+     * reaches EOF and reading never terminates. */
     CloseHandle(scrivi);
 
-    /* Qui prima c'era un ReadFile bloccante senza scadenza: sembrava sicuro
-     * perche' la WaitForSingleObject(pi.hProcess, 20000) piu' sotto pareva
-     * garantire un limite di 20 s. Non lo garantiva affatto: quella attesa si
-     * raggiunge solo DOPO che il ciclo di lettura e' finito, e il ciclo finisce
-     * solo quando il tubo arriva a fine flusso, cioe' quando il figlio chiude
-     * il proprio stdout (in pratica: quando esce). Un adb.exe impiantato che
-     * tiene lo stdout aperto senza scrivere blocca ReadFile per sempre, e la
-     * scadenza promessa nel commento non viene mai valutata: l'intero guscio,
-     * essendo questa chiamata sincrona sul thread della finestra, si blocca.
+    /* Previously this was a blocking ReadFile with no timeout: it looked safe
+     * because WaitForSingleObject(pi.hProcess, 20000) below seemed to enforce
+     * a 20 s cap. It did not: that wait is only reached AFTER the read loop
+     * ends, and the loop ends only on pipe EOF, i.e., when the child closes
+     * stdout (in practice: when it exits). A wedged adb.exe holding stdout open
+     * without writing blocks ReadFile forever, and the promised timeout is
+     * never evaluated: since this call is synchronous on the window thread,
+     * the whole shell hangs.
      *
-     * Il rimedio e' non bloccarsi mai in attesa di byte: si chiede prima a
-     * PeekNamedPipe quanti byte ci sono (funziona anche sui tubi anonimi di
-     * CreatePipe), si legge SOLO quella quantita' se e' positiva, e altrimenti
-     * si controlla a turno se il processo e' uscito o se la scadenza assoluta
-     * e' passata, dormendo un poco fra un turno e l'altro per non consumare un
-     * core a vuoto. Il controllo dei byte disponibili viene SEMPRE prima del
-     * controllo "il processo e' uscito": se il figlio e' uscito lasciando
-     * ancora byte nel tubo, quei byte vanno letti prima di dichiarare finito,
-     * altrimenti si perderebbe la coda dell'output. */
+     * Fix: never block waiting for bytes. First ask PeekNamedPipe how many
+     * bytes are available (works on anonymous CreatePipe pipes too), read ONLY
+     * that amount if positive, and otherwise check whether the process exited
+     * or the absolute deadline passed, sleeping briefly between polls to avoid
+     * spinning a core. Always check available bytes BEFORE "process exited":
+     * if the child exited leaving bytes in the pipe, those must be read before
+     * declaring EOF or the tail of output is lost. */
     scadenza = GetTickCount64() + (scadenza_ms ? scadenza_ms : ADB_BASE_MS);
 
     for (;;) {
@@ -193,7 +188,7 @@ static int esegui_catturando(const char *riga, char *uscita, int max,
         DWORD letti;
 
         if (!PeekNamedPipe(leggi, NULL, 0, NULL, &disponibili, NULL)) {
-            break;  /* tubo rotto: il figlio ha chiuso lo stdout, fine flusso */
+            break;  /* broken pipe: child closed stdout, EOF */
         }
 
         if (disponibili > 0) {
@@ -215,24 +210,23 @@ static int esegui_catturando(const char *riga, char *uscita, int max,
                     memcpy(uscita + scritti, pezzo, copiare);
                     scritti += (int)copiare;
                 }
-                /* se lo spazio e' esaurito si scarta l'eccedenza ma si CONTINUA
-                 * a leggere (niente "break" qui): fermarsi lascerebbe il tubo
-                 * pieno non appena l'output supera anche la capacita' del tubo
-                 * di sistema, e adb.exe si bloccherebbe in WriteFile in attesa
-                 * di un lettore che non torna mai piu' -- lo stesso impianto
-                 * che questa funzione deve evitare, causato pero' da noi. */
+                /* If space ran out, discard excess but KEEP reading (no
+                 * "break"): stopping would fill the system pipe buffer as soon
+                 * as output exceeds it, blocking adb.exe in WriteFile waiting
+                 * for a reader that never returns -- the same hang this
+                 * function must avoid, caused by us. */
             }
             continue;
         }
 
         if (WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0) {
-            break;  /* niente in coda e il processo e' gia' uscito */
+            break;  /* nothing buffered and process already exited */
         }
 
         if (GetTickCount64() >= scadenza) {
-            /* I secondi si stampano, non si scrivono a mano: fra i 20 s di un
-             * bottone e i minuti di un file da un giga, chi legge il registro
-             * deve sapere quale limite e' scattato. */
+            /* Print the actual seconds, not a hardcoded value: between a
+             * button's 20 s and a 1 GB file's minutes, log readers need to
+             * know which limit fired. */
             registro_riga(REG_GUSCIO,
                           "adb: no answer in %u s, killing the process: %s",
                           (unsigned)((scadenza_ms ? scadenza_ms : ADB_BASE_MS)
@@ -250,11 +244,11 @@ static int esegui_catturando(const char *riga, char *uscita, int max,
     }
 
     if (!scaduto) {
-        /* Il tubo puo' essersi rotto (ramo PeekNamedPipe sopra) mentre il
-         * processo e' ancora vivo, per esempio se avesse ridiretto altrove il
-         * proprio stdout: senza un'attesa qui GetExitCodeProcess rischierebbe
-         * di leggere STILL_ACTIVE. Si aspetta solo il tempo che resta alla
-         * scadenza, cosi' il limite vale anche in questo caso raro. */
+        /* The pipe may have broken (PeekNamedPipe branch above) while the
+         * process is still alive, e.g., if it redirected stdout elsewhere:
+         * without waiting here GetExitCodeProcess could read STILL_ACTIVE.
+         * Wait only for the time remaining until the deadline so the limit
+         * still applies in this rare case. */
         ULONGLONG adesso = GetTickCount64();
         DWORD rimanente = adesso < scadenza ? (DWORD)(scadenza - adesso) : 0;
 
@@ -269,10 +263,9 @@ static int esegui_catturando(const char *riga, char *uscita, int max,
     }
 
     if (scaduto) {
-        /* un processo ucciso in silenzio e' indistinguibile da uno che ha
-         * risposto no: si aspetta che la terminazione sia effettiva e si
-         * ritorna -1, mai il codice di uscita (che dopo TerminateProcess non
-         * significa piu' nulla) */
+        /* A silently killed process is indistinguishable from one that
+         * answered no: wait for termination to finish and return -1, never the
+         * exit code (meaningless after TerminateProcess). */
         WaitForSingleObject(pi.hProcess, INFINITE);
         codice = (DWORD)-1;
     } else {
@@ -285,20 +278,19 @@ static int esegui_catturando(const char *riga, char *uscita, int max,
     return (int)codice;
 }
 
-/* Costruisce in dove il percorso di nome, nella cartella dell'eseguibile
- * corrente. UNICA implementazione: adb_percorso (sotto) e la lettura di
- * config.txt in main.c la condividono, invece di ripetere ciascuno la
- * propria copia di "trova la barra finale in GetModuleFileNameA".
+/* Builds the path of nome in the current executable's folder into dove.
+ * SINGLE implementation: adb_percorso (below) and config.txt loading in main.c
+ * share it instead of each repeating "find last backslash in
+ * GetModuleFileNameA".
  *
- * IL SINTOMO CHE QUESTA CONDIVISIONE EVITA: senza di lei, main.c leggeva
- * config.txt relativo alla cartella CORRENTE, mentre adb.exe (qui
- * sotto) si cercava accanto all'ESEGUIBILE -- due convenzioni diverse per "il
- * file accanto a me". Le immagini in guest/images/... impongono cwd = radice
- * del progetto, dove config.txt non c'e'; lanciando da runtime/bin/ la
- * configurazione si legge ma mancano le immagini. Non esiste una cwd in cui
- * funzionino entrambe: il file di configurazione che il prodotto SPEDISCE
- * (runtime/bin/config.txt, l'unico che .gitignore salva apposta) non
- * faceva NIENTE, e --config non poteva mostrare altro che i default. */
+ * THE SYMPTOM THIS SHARING AVOIDS: without it, main.c read config.txt relative
+ * to the CURRENT directory while adb.exe (below) was looked up next to the
+ * EXECUTABLE -- two different conventions for "the file next to me". Images
+ * under guest/images/... require cwd = project root, where config.txt is not;
+ * running from runtime/bin/ finds config.txt but misses the images. No cwd
+ * works for both: the config.txt shipped by the product (runtime/bin/config.txt,
+ * the only one .gitignore keeps on purpose) did NOTHING, and --config could
+ * only show defaults. */
 void guscio_percorso_accanto(const char *nome, char *dove, int max)
 {
     char eseguibile[MAX_PATH];
@@ -314,9 +306,9 @@ void guscio_percorso_accanto(const char *nome, char *dove, int max)
     snprintf(dove, max, "%s%s", eseguibile, nome);
 }
 
-/* Vedi il commento su questa funzione in shell.h per il perche' (il
- * Bloccante 3 della revisione finale). Tre tagli all'ultima barra: il primo
- * toglie il nome del file, gli altri due risalgono "bin" e "runtime". */
+/* See this function's comment in shell.h for why (final-review Blocker 3).
+ * Three trims at the last backslash: the first drops the filename, the other
+ * two climb past "bin" and "runtime". */
 bool guscio_radice_calcola(const char *eseguibile, char *radice, int max)
 {
     char tmp[MAX_PATH];
@@ -338,7 +330,7 @@ bool guscio_radice_calcola(const char *eseguibile, char *radice, int max)
     return true;
 }
 
-/* Vedi il commento su questa funzione in shell.h per il perche'. */
+/* See this function's comment in shell.h for why. */
 bool guscio_radice_verifica(const char *radice, char *provato, int max)
 {
     if (!radice || !provato || max <= 0) {
@@ -348,8 +340,8 @@ bool guscio_radice_verifica(const char *radice, char *provato, int max)
     return GetFileAttributesA(provato) != INVALID_FILE_ATTRIBUTES;
 }
 
-/* Vedi il commento su questa funzione in shell.h per il perche' e per
- * l'ordine obbligato rispetto a registro_apri(). */
+/* See this function's comment in shell.h for why and for the required order
+ * relative to registro_apri(). */
 bool guscio_radice_imposta(char *radice, int max_radice, char *provato,
                            int max_provato)
 {
@@ -357,8 +349,8 @@ bool guscio_radice_imposta(char *radice, int max_radice, char *provato,
 
     GetModuleFileNameA(NULL, eseguibile, sizeof(eseguibile));
     if (!guscio_radice_calcola(eseguibile, radice, max_radice)) {
-        /* Nessuna radice calcolabile: il percorso cercato, per il messaggio,
-         * e' l'eseguibile stesso -- e' tutto cio' che sappiamo. */
+        /* No computable root: the path searched, for the message, is the
+         * executable itself -- that is all we know. */
         snprintf(provato, max_provato, "%s", eseguibile);
         return false;
     }
@@ -371,15 +363,15 @@ bool guscio_radice_imposta(char *radice, int max_radice, char *provato,
 
 void adb_percorso(char *dove, int max)
 {
-    /* adb.exe sta accanto al nostro eseguibile, non nel PATH: il prodotto lo
-     * spedisce, e affidarsi al PATH significherebbe usare l'adb di chissa'
-     * quale altra installazione, con un protocollo magari diverso. */
+    /* adb.exe lives next to our executable, not on PATH: the product ships it,
+     * and relying on PATH would pick up some other installation's adb, perhaps
+     * with a different protocol. */
     guscio_percorso_accanto("adb.exe", dove, max);
 }
 
-/* La riga di comando in una funzione pura, cosi' si prova senza eseguire nulla:
- * e' la parte che puo' sbagliare in silenzio. Le virgolette attorno al percorso
- * di adb non sono ornamento -- adb.exe sta in una cartella con spazi. */
+/* Command line in a pure function so it is testable without running anything:
+ * that is the part that can fail silently. Quotes around adb's path are not
+ * ornament -- adb.exe lives in a folder with spaces. */
 int adb_riga(char *dest, int max, const char *adb, int porta, const char *coda)
 {
     int n;
@@ -395,12 +387,11 @@ int adb_riga(char *dest, int max, const char *adb, int porta, const char *coda)
     return n;
 }
 
-/* L'ultima riga non vuota dell'uscita di adb.
+/* Last non-empty line of adb output.
  *
- * Sta qui e non in apk.c -- dove stava, col nome apk_ultima_riga -- perche'
- * parla di come adb SCRIVE, non di cosa gli si e' chiesto: la usano
- * l'installazione di un APK e la copia di un file senza sapere l'una
- * dell'altra. Il nome vecchio mentiva su chi fosse il proprietario. */
+ * Lives here and not in apk.c -- where it used to live as apk_ultima_riga --
+ * because it describes how adb WRITES, not what we asked it: both APK install
+ * and file copy use it independently. The old name lied about who owned it. */
 int adb_ultima_riga(const char *uscita, char *dest, int max)
 {
     const char *fine;
@@ -415,10 +406,10 @@ int adb_ultima_riga(const char *uscita, char *dest, int max)
         return 0;
     }
 
-    /* Si cammina dalla FINE: la riga che conta e' l'ultima, e le righe vuote in
-     * coda (adb ne lascia) non devono vincere sul messaggio vero. Si tagliano
-     * anche i \r perche' adb su Windows chiude con \r\n, e un \r dentro una
-     * riga del registro stamperebbe un ritorno a capo in mezzo al testo. */
+    /* Walk from the END: the line that matters is the last one, and trailing
+     * blank lines (adb leaves them) must not beat the real message. Strip \r
+     * too because adb on Windows ends lines with \r\n, and a \r inside a log
+     * line prints a newline mid-text. */
     fine = uscita + strlen(uscita);
     while (fine > uscita && (fine[-1] == '\n' || fine[-1] == '\r')) {
         fine--;
@@ -447,25 +438,24 @@ bool adb_esegui_grezzo(const Config *c, const char *coda, char *uscita, int max)
 
     adb_percorso(adb, sizeof(adb));
     if (!adb_riga(riga, sizeof(riga), adb, c->porta_adb, coda)) {
-        /* Prima di questo controllo una riga troppo lunga veniva TRONCATA da
-         * snprintf ed eseguita comunque: un comando diverso da quello chiesto,
-         * senza che nessuno lo dicesse. */
+        /* Before this check an overly long command was TRUNCATED by snprintf
+         * and run anyway: a different command than asked, with nobody saying
+         * so. */
         registro_riga(REG_GUSCIO, "adb: command too long, not run");
         return false;
     }
-    /* Zero = i 20 s di sempre. Questa e' la via dei comandi corti, che girano
-     * sincroni sul thread della finestra: il loro limite deve restare corto. */
+    /* Zero = the usual 20 s. This is the path for short commands, synchronous
+     * on the window thread: their limit must stay short. */
     return esegui_catturando(riga, uscita, max, 0) == 0;
 }
 
-/* Come adb_esegui_grezzo ma con la scadenza DETTA dal chiamante.
+/* Like adb_esegui_grezzo but with a CALLER-specified timeout.
  *
- * La usano push e install, cioe' le due cose che possono durare legittimamente
- * minuti. Un APK grosso sfondava i 20 s assoluti e veniva ucciso a meta'
- * installazione: era un difetto latente del trascinamento APK, e si chiude qui.
- * Una scadenza lunga non congela niente perche' questa via viene chiamata da un
- * thread; se un giorno qualcuno la chiamasse dal wndproc, la finestra
- * resterebbe ferma per tutta la scadenza. */
+ * Used by push and install, the two operations that can legitimately take
+ * minutes. A large APK used to blow past the 20 s cap and get killed
+ * mid-install: a latent drag-and-drop APK bug, closed here. A long timeout
+ * freezes nothing because this path is called from a thread; calling it from
+ * wndproc would freeze the window for the full duration. */
 bool adb_esegui_a_lungo(const Config *c, const char *coda, char *uscita,
                         int max, unsigned scadenza_ms)
 {
@@ -483,10 +473,10 @@ bool adb_esegui_a_lungo(const Config *c, const char *coda, char *uscita,
     return esegui_catturando(riga, uscita, max, scadenza_ms) == 0;
 }
 
-/* PERCHE' DELEGA invece di costruire la riga da se': "install" non e' un comando
- * di shell, quindi serviva comunque una variante senza "shell" davanti. Due
- * punti che costruiscono la stessa riga di comando sono due punti che prima o
- * poi divergono. */
+/* WHY IT DELEGATES instead of building the line itself: "install" is not a
+ * shell command, so a variant without leading "shell" was needed anyway. Two
+ * places building the same command line are two places that eventually
+ * diverge. */
 bool adb_esegui(const Config *c, const char *comando, char *uscita, int max)
 {
     char coda[1024];
@@ -498,8 +488,8 @@ bool adb_esegui(const Config *c, const char *comando, char *uscita, int max)
     return adb_esegui_grezzo(c, coda, uscita, max);
 }
 
-/* Si collega. adb non si collega da se' a un indirizzo TCP: senza questa
- * chiamata ogni comando risponde "device not found". */
+/* Connects. adb does not auto-connect to a TCP address: without this call
+ * every command replies "device not found". */
 static bool adb_collega(const Config *c)
 {
     char adb[MAX_PATH];
@@ -674,7 +664,7 @@ bool adb_spegni_chiudi(AdbSpegnimento *richiesta)
 struct AdbPreparazione {
     AdbSpegnimento *cliente;
     int porta;
-    int fase; /* 0=stato, 1=connect, 2=riprova stato, 3=conferma interfaccia */
+    int fase; /* 0=status, 1=connect, 2=retry status, 3=confirm UI */
     ULONGLONG iniziata;
     ULONGLONG conferma_dopo;
     DWORD compositore, interfaccia;
@@ -709,8 +699,8 @@ AdbPreparazione *adb_pronto_avvia(const Config *c)
     return richiesta;
 }
 
-/* Il flag resta a 1 anche mentre SystemUI cade e riparte. Servono entrambi i
- * processi in due campioni: nessuna attesa bloccante sul thread della UI. */
+/* The flag stays 1 even while SystemUI crashes and restarts. Both processes
+ * are required across two samples: no blocking wait on the UI thread. */
 static bool adb_interfaccia_pronta(const char *uscita, DWORD *compositore,
                                   DWORD *interfaccia)
 {
@@ -721,8 +711,8 @@ static bool adb_interfaccia_pronta(const char *uscita, DWORD *compositore,
     if (*uscita++ != '\n') { return false; }
     DWORD processi[2];
     for (int i = 0; i < 2; i++) {
-        /* Non saltare righe vuote: un PID SystemUI non puo' riempire il
-         * campo mancante del compositor. Ogni comando produce una riga. */
+        /* Do not skip blank lines: a SystemUI PID cannot fill the compositor's
+         * missing slot. Each command prints one line. */
         while (*uscita && strchr(" \t", *uscita)) { uscita++; }
         DWORD pid = 0;
         if (*uscita < '0' || *uscita > '9') { return false; }

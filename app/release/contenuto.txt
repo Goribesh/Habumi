@@ -1,15 +1,15 @@
-# contenuto.txt -- cio' che entra nel pacchetto di rilascio.
+# contenuto.txt -- what goes into the release package.
 #
-# Un percorso per riga, relativo alla radice del progetto. Righe vuote e righe che
-# iniziano con # si ignorano, cosi' si puo' scrivere PERCHE' un file c'e'.
+# One path per line, relative to the project root. Blank lines and lines
+# starting with # are ignored so we can document WHY each file is included.
 #
-# Questo elenco e' MISURATO, non indovinato: ogni voce ha la sua ragione accanto.
-# Il copione di confezionamento legge questo file e non decide niente da se'.
+# This list is MEASURED, not guessed: every entry has its reason beside it.
+# The packaging script reads this file and makes no decisions on its own.
 
-# --- il guscio e QEMU -------------------------------------------------------
-# Tutte e 107 le DLL di runtime/bin restano: 105 risultano caricate a VM in moto,
-# e le due che non compaiono -- AdbWinApi e AdbWinUsbApi -- le carica adb.exe, che
-# e' un processo a parte. In bin/ non c'e' niente da togliere.
+# --- the shell and QEMU -----------------------------------------------------
+# All 107 DLLs in runtime/bin stay: 105 are loaded while the VM is running,
+# and the two that do not show up -- AdbWinApi and AdbWinUsbApi -- are loaded
+# by adb.exe, which is a separate process. Nothing in bin/ can be dropped.
 runtime/bin/AdbWinApi.dll
 runtime/bin/AdbWinUsbApi.dll
 runtime/bin/Habumi.exe
@@ -119,28 +119,28 @@ runtime/bin/libyuv.dll
 runtime/bin/libzstd.dll
 runtime/bin/nss3.dll
 runtime/bin/nssutil3.dll
-# opengl32.dll e' Mesa 26.2.0 costruita da noi (driver gallium d3d12), non
-# quella di Windows. Sta qui perche' il prodotto la carica per vicinanza a
-# habumi-qemu.exe, e senza di lei si ricadrebbe sull'OpenGL di sistema
-# perdendo dxil-hash e WGL_ARB_context_flush_control -- cioe' il +68% di
-# punteggio e l'attesa della GPU a ogni cambio di contesto. Provenienza,
-# patch applicate e licenze in LICENSES/MESA-NOTE.txt.
+# opengl32.dll is Mesa 26.2.0 built by us (gallium d3d12 driver), not
+# Windows' own. It lives here because the product loads it from next to
+# habumi-qemu.exe, and without it we would fall back to system OpenGL,
+# losing dxil-hash and WGL_ARB_context_flush_control -- i.e. +68% score
+# and waiting on the GPU at every context switch. Provenance,
+# applied patches, and licenses are in LICENSES/MESA-NOTE.txt.
 runtime/bin/opengl32.dll
 runtime/bin/qemu-img.exe
-# Le tre "riserva" e la "prima-mappa" NON entrano: sono copie di sviluppo di
-# habumi-qemu.exe tenute da parte per poter tornare indietro durante una
-# indagine, 116 MB l'una. Erano finite in questo elenco con la lista
-# alfabetica di runtime/bin/ e sono state spedite nell'archivio 0.1.0 --
-# 464 MB di scorte in un pacchetto da 221. La motivazione scritta piu' sopra
-# ("tutte e 107 le DLL restano") riguardava le DLL, non gli eseguibili.
+# The three "riserva" backups and "prima-mappa" do NOT go in: they are
+# development copies of habumi-qemu.exe set aside for rollback during an
+# investigation, 116 MB each. They slipped into this list from an alphabetical
+# listing of runtime/bin/ and shipped in the 0.1.0 archive --
+# 464 MB of spares in a 221 MB package. The rationale written above
+# ("All 107 DLLs stay") referred to DLLs, not executables.
 runtime/bin/habumi-qemu.exe
 runtime/bin/qemu-system-aarch64.exe
 runtime/bin/zlib1.dll
 
-# --- i dati di QEMU, senza i firmware UEFI ----------------------------------
-# I 12 file edk2-*.fd pesavano 303 MB e non servono: si avvia con -kernel diretto,
-# senza -bios e senza -pflash, quindi nessun firmware UEFI entra mai in gioco.
-# Verificato togliendoli e rifacendo il giro completo.
+# --- QEMU data, without UEFI firmware ---------------------------------------
+# The 12 edk2-*.fd files weighed 303 MB and are not needed: we boot with direct
+# -kernel, without -bios or -pflash, so no UEFI firmware ever comes into play.
+# Verified by removing them and re-running a full boot cycle.
 runtime/share/qemu/QEMU,cgthree.bin
 runtime/share/qemu/QEMU,tcx.bin
 runtime/share/qemu/ast27x0_bootrom.bin
@@ -246,10 +246,10 @@ runtime/share/qemu/vgabios.bin
 runtime/share/qemu/vof-nvram.bin
 runtime/share/qemu/vof.bin
 
-# --- gli altri file del prodotto --------------------------------------------
+# --- the other product files ------------------------------------------------
 runtime/empty-data.zip
 runtime/keymaps/default.txt
 
-# --- cio' che e' nostro e non si scarica ------------------------------------
+# --- what is ours and not downloaded ----------------------------------------
 guest/images/kernel-guest-arm64
 guest/images/android/initramfs.img

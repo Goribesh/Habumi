@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- App degli appunti condivisi, lato guest.
+<!-- Shared clipboard app, guest side.
 
-     Nessuna activity, nessuna icona, nessuna risorsa: non c'e' niente da
-     mostrare all'utente. L'app vive in /system/app/ ed e' firmata con la
-     chiave di piattaforma, che e' l'unico modo per ottenere
-     READ_CLIPBOARD_IN_BACKGROUND (prot=signature|role): senza quel permesso
-     Android 10+ restituisce appunti vuoti a chi non ha il fuoco.
+     No activity, no icon, no resources: there is nothing to show the user.
+     The app lives in /system/app/ and is signed with the platform key, which
+     is the only way to obtain READ_CLIPBOARD_IN_BACKGROUND (prot=signature|role):
+     without that permission, Android 10+ returns an empty clipboard to any app
+     that does not have focus.
 
      -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
@@ -15,44 +15,43 @@
 
     <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="33" />
 
-    <!-- Leggere gli appunti mentre l'app non ha il fuoco: e' tutto cio' che
-         l'app fa, e senza questo non funziona niente. -->
+    <!-- Read the clipboard while unfocused: that is all this app does,
+         and without it nothing works. -->
     <uses-permission android:name="android.permission.READ_CLIPBOARD_IN_BACKGROUND" />
-    <!-- La connessione TCP verso 10.0.2.2, cioe' l'host visto da SLIRP. -->
+    <!-- TCP connection to 10.0.2.2, i.e. the host as seen from SLIRP. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- RICEVERE BOOT_COMPLETED, e senza questa riga l'app non parte MAI.
-         MISURATO : dichiarare il receiver nel manifesto non basta,
-         Android rifiuta la consegna e lo scrive una volta sola nel logcat, cosi':
+    <!-- RECEIVE BOOT_COMPLETED, and without this line the app NEVER starts.
+         MEASURED: declaring the receiver in the manifest is not enough;
+         Android refuses delivery and logs it once in logcat, like this:
              BroadcastQueue: Permission Denial: receiving Intent
              { act=android.intent.action.BOOT_COMPLETED } to
              com.godziller.habumi.clipboard/.AvvioReceiver requires
-         (nome del pacchetto aggiornato ; il resto e' testuale)
+         (package name updated; the rest is verbatim)
              android.permission.RECEIVE_BOOT_COMPLETED
-         Il sintomo e' "gli appunti non si sincronizzano", che assomiglia a un
-         difetto del canale e non a un permesso mancante: senza quella riga di
-         logcat si cerca nel posto sbagliato. E' un permesso NORMALE, non serve
-         la firma di piattaforma che invece serve per leggere gli appunti. -->
+         The symptom is "clipboard does not sync", which looks like a channel
+         defect rather than a missing permission: without that logcat line you
+         look in the wrong place. It is a NORMAL permission; it does not need
+         the platform signature required to read the clipboard. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
-    <!-- PERCHE' android:persistent NELL'application QUI SOTTO, e non un servizio
-         normale.
-         MISURATO : con un servizio in background ordinario Android
-         lo ferma dopo circa un minuto di inattivita', e lo dice cosi':
+    <!-- WHY android:persistent ON application BELOW, rather than a regular
+         service.
+         MEASURED: with an ordinary background service, Android stops it after
+         about a minute of inactivity, and says so like this:
              ActivityManager: Stopping service due to app idle:
              u0a152 -1m19s711ms com.godziller.habumi.clipboard/.ServizioAppunti
-         (nome del pacchetto aggiornato ; il resto e' testuale)
-         La connessione col guscio cade di conseguenza, e il sintomo che si vede
-         e' "gli appunti hanno funzionato per un minuto e poi basta", che
-         somiglia a un difetto del canale e non a una politica di Android.
-         Le due cure possibili erano un servizio in PRIMO PIANO, che pero'
-         pretende una notifica permanente nella barra di stato del guest, oppure
-         android:persistent, che Android onora SOLO per le app installate in
-         /system. L'app ci sta gia' (ce la mette l'overlay dell'initramfs),
-         quindi si sceglie quella: nessuna notifica, e il processo non viene mai
-         reclamato.
-         Il costo, dichiarato: un processo sempre vivo. E' piccolo e non fa
-         nulla mentre aspetta, ma e' un impegno di risorse e non un pasto
-         gratis. -->
+         (package name updated; the rest is verbatim)
+         The connection to the shell drops as a result, and the symptom seen is
+         "clipboard worked for a minute and then stopped", which looks like a
+         channel defect rather than an Android policy.
+         The two possible fixes were a FOREGROUND service, which requires a
+         permanent notification in the guest status bar, or android:persistent,
+         which Android honors ONLY for apps installed in /system. The app is
+         already there (placed by the initramfs overlay), so we choose that:
+         no notification, and the process is never reclaimed.
+         The declared cost: one always-alive process. It is small and does
+         nothing while waiting, but it is a resource commitment, not a free
+         lunch. -->
 
     <application
         android:label="HabumiClipboard"
@@ -60,8 +59,8 @@
         android:allowBackup="false"
         android:persistent="true">
 
-        <!-- exported="true" e' obbligatorio: BOOT_COMPLETED arriva dal sistema,
-             cioe' da fuori dell'app. -->
+        <!-- exported="true" is required: BOOT_COMPLETED comes from the system,
+             i.e. from outside the app. -->
         <receiver
             android:name=".AvvioReceiver"
             android:exported="true">
@@ -70,8 +69,8 @@
             </intent-filter>
         </receiver>
 
-        <!-- exported="false": il servizio lo avvia solo il receiver qui sopra.
-             Nessun altro deve poterlo far partire. -->
+        <!-- exported="false": only the receiver above starts this service.
+             Nothing else should be able to launch it. -->
         <service
             android:name=".ServizioAppunti"
             android:exported="false" />

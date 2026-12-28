@@ -1,29 +1,27 @@
 #!/bin/bash
-# Ricrea guest/images/android/data.img come ext4 vuota.
+# Recreates guest/images/android/data.img as an empty ext4 image.
 #
-# PERCHE' ESISTE. Il /data del guest si e' disallineato dall'immagine di
-# sistema: 66 pacchetti con l'uid sbagliato, e PackageManager che per ognuno
-# dichiara "I am not changing its files so it will probably fail". Il sintomo
-# e' un'interfaccia che a ogni avvio perde un pezzo diverso -- una volta la
-# tendina delle notifiche nera, una volta il launcher senza icone -- e rende
-# inutilizzabile qualunque verifica visiva. Succede conservando /data
-# attraverso un cambio di system.img.
+# WHY IT EXISTS. Guest /data drifted out of sync with the system image: 66
+# packages with wrong UIDs, and PackageManager reporting for each "I am not
+# changing its files so it will probably fail". The symptom is a UI losing a
+# different piece on every boot -- black notification shade once, iconless
+# launcher another time -- ruining any visual verification. This happens when
+# keeping /data across a system.img change.
 #
-# DA ESEGUIRE DENTRO WSL, perche' l'host non ha mkfs.ext4:
+# RUN INSIDE WSL, because the host lacks mkfs.ext4:
 #   wsl -d Ubuntu-26.04 -- bash /mnt/c/.../guest/scripts/ricrea-data-img.sh
 #
-# La VM deve essere SPENTA: su Windows il file resta bloccato finche' QEMU
-# vive, e "tasklist | grep" non e' un controllo affidabile (l'ho visto dare
-# zero con i processi ancora vivi). Meglio verificarlo aprendo il file.
+# The VM must be OFF: on Windows the file stays locked while QEMU is alive, and
+# "tasklist | grep" is not a reliable check (I have seen it return zero with
+# live processes). Better to verify by opening the file.
 set -euo pipefail
 
-# La radice del progetto si deriva da dove sta QUESTO file: due livelli sopra
-# guest/scripts. Funziona sia in MSYS sia in WSL, perche e il percorso con cui
-# lo script e stato invocato -- un percorso assoluto scritto a mano girerebbe
-# su una macchina sola.
+# Derive the project root from THIS file's location: two levels above
+# guest/scripts. Works in both MSYS and WSL because it uses the path the script
+# was invoked with -- a hardcoded absolute path would only work on one machine.
 RADICE="$(cd "$(dirname "$0")/../.." && pwd)"
 IMG="$RADICE/guest/images/android/data.img"
-DIM=4294967296   # 4 GiB, la stessa dell'immagine precedente
+DIM=4294967296   # 4 GiB, same as the previous image
 
 if [ -e "$IMG" ]; then
     echo "esiste gia': $IMG"
@@ -34,11 +32,11 @@ fi
 echo "creo $IMG da $DIM byte"
 truncate -s "$DIM" "$IMG"
 
-# ^orphan_file e ^metadata_csum_seed: e2fsprogs recenti li accendono di serie,
-# ma il kernel del guest e' di un Android 13 e potrebbe rifiutarli in fase di
-# mount. L'initramfs non formatta e si FERMA se data.img non e' montabile
-# ("WINQ-FERMO: data.img non montabile"), quindi un mount rifiutato non degrada:
-# blocca l'avvio.
+# ^orphan_file and ^metadata_csum_seed: recent e2fsprogs enable them by
+# default, but the guest kernel comes from Android 13 and may reject them at
+# mount time. The initramfs does not format and HALTS if data.img cannot mount
+# ("WINQ-FERMO: data.img non montabile"), so a rejected mount does not degrade:
+# it blocks boot.
 mkfs.ext4 -F -q -L data -O '^orphan_file,^metadata_csum_seed' "$IMG"
 
 echo "fatto:"

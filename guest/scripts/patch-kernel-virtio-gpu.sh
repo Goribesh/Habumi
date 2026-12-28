@@ -1,34 +1,33 @@
 #!/bin/sh
-# Insegna a virtio-gpu i formati che Android usa per lo scanout.
+# Teaches virtio-gpu the formats Android uses for scanout.
 #
-# PERCHE' ESISTE QUESTO SCRIPT, e non solo il documento in guest/patches/.
-# La modifica fu applicata a mano all'albero del kernel durante la fase 1, e
-# guest/patches/kernel-virtio-gpu-formati-android.patch e' la sua DOCUMENTAZIONE,
-# non una patch applicabile ("patch: Only garbage was found in the patch input").
-# Risultato: il kernel che funziona esisteva come file binario e nessuno poteva
-# ricostruirlo. Scoperto ricompilando il kernel per aggiungere il
-# routing per criteri: due build di fila avviavano Android senza mostrare nulla,
-# con la finestra su "Display output is not active", e la causa era proprio questa
-# modifica assente.
+# WHY THIS SCRIPT EXISTS instead of just the doc in guest/patches/.
+# The change was applied manually to the kernel tree during phase 1, and
+# guest/patches/kernel-virtio-gpu-formati-android.patch is its DOCUMENTATION,
+# not an applicable patch ("patch: Only garbage was found in the patch input").
+# Result: the working kernel existed as a binary and no one could rebuild it.
+# Discovered while rebuilding the kernel to add policy routing: two builds in
+# a row booted Android showing nothing, window stuck on "Display output is not
+# active", caused by this missing change.
 #
-# IL DIFETTO CHE RISOLVE. Il driver dichiara un solo formato per il piano primario,
-# DRM_FORMAT_HOST_XRGB8888, e rifiuta tutto il resto in
-# virtio_gpu_user_framebuffer_create con ENOENT. Android compone in
-# RGBX_8888 / RGBA_8888, che in DRM sono XBGR8888 e ABGR8888: l'ordine dei canali
-# e' l'opposto. SurfaceFlinger chiama present una trentina di volte al secondo,
-# drm_hwcomposer prova drmModeAddFB2, il kernel dice no, e non esiste alcun
-# framebuffer da mettere in scanout: sullo schermo resta la console del kernel.
+# THE DEFECT IT FIXES. The driver advertises only one primary-plane format,
+# DRM_FORMAT_HOST_XRGB8888, and rejects everything else in
+# virtio_gpu_user_framebuffer_create with ENOENT. Android composites in
+# RGBX_8888 / RGBA_8888, which in DRM are XBGR8888 and ABGR8888: reversed
+# channel order. SurfaceFlinger calls present ~30 times per second,
+# drm_hwcomposer tries drmModeAddFB2, the kernel says no, and no framebuffer
+# exists for scanout: the screen stays on the kernel console.
 #
-# ENOENT e' fuorviante -- sembra un oggetto mancante, e porto' a sospettare handle
-# GEM non validi, cache del compositore e permessi di DRM master, tutte ipotesi
-# cadute con misure.
+# ENOENT is misleading -- it sounds like a missing object, and led us to
+# suspect invalid GEM handles, compositor cache, and DRM master permissions,
+# all disproven by measurement.
 #
-# Perche' nel kernel e non in Android: forzare BGRA a SurfaceFlinger non si puo'
-# (nessuna proprieta' pubblica), e scambiare i canali nel compositore darebbe rosso
-# e blu invertiti. Il protocollo virtio-gpu conosce gia' i formati giusti
-# (R8G8B8X8_UNORM = 134, R8G8B8A8_UNORM = 67): manca solo il collegamento.
+# Why in the kernel instead of Android: SurfaceFlinger cannot be forced to BGRA
+# (no public property), and swapping channels in the compositor would invert
+# red and blue. The virtio-gpu protocol already knows the right formats
+# (R8G8B8X8_UNORM = 134, R8G8B8A8_UNORM = 67): only the wiring is missing.
 #
-# IDEMPOTENTE: rieseguirlo su un albero gia' modificato non fa nulla e esce 0.
+# IDEMPOTENT: re-running on an already-patched tree does nothing and exits 0.
 set -eu
 
 ALBERO="${1:-}"
@@ -46,7 +45,7 @@ done
 
 fatto=0
 
-# --- 1. i due formati nell'elenco del piano primario -------------------------
+# --- 1. the two formats in the primary plane list ---------------------------
 if grep -q 'DRM_FORMAT_XBGR8888' "$PLANE"; then
     echo "  1/3 elenco dei formati: gia' presente"
 else
@@ -57,7 +56,7 @@ t = open(p, encoding="utf-8").read()
 a = "static const uint32_t virtio_gpu_formats[] = {\n\tDRM_FORMAT_HOST_XRGB8888,\n};"
 b = ("static const uint32_t virtio_gpu_formats[] = {\n"
      "\tDRM_FORMAT_HOST_XRGB8888,\n"
-     "\t/* winq: l'ordine dei canali di Android (RGBX_8888 / RGBA_8888). */\n"
+     "\t/* winq: Android channel order (RGBX_8888 / RGBA_8888). */\n"
      "\tDRM_FORMAT_XBGR8888,\n"
      "\tDRM_FORMAT_ABGR8888,\n"
      "};")
@@ -69,7 +68,7 @@ PY
     fatto=1
 fi
 
-# --- 2. la traduzione verso i formati dell'host -----------------------------
+# --- 2. translation to host formats -----------------------------------------
 if grep -q 'VIRTIO_GPU_FORMAT_R8G8B8X8_UNORM' "$PLANE"; then
     echo "  2/3 traduzione: gia' presente"
 else
@@ -94,7 +93,7 @@ PY
     fatto=1
 fi
 
-# --- 3. il controllo in fb_create -------------------------------------------
+# --- 3. check in fb_create --------------------------------------------------
 if grep -q 'DRM_FORMAT_XBGR8888' "$DISPLAY"; then
     echo "  3/3 controllo in fb_create: gia' presente"
 else
@@ -116,7 +115,7 @@ PY
     fatto=1
 fi
 
-# --- verifica, sempre: e' il punto dello script ------------------------------
+# --- always verify: that is the point of this script ------------------------
 echo "=== verifica"
 mancanti=0
 for coppia in \

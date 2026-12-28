@@ -2,26 +2,24 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full text
+ * is in the LICENSE file at the root of this repository.
  */
 
-/* clipboard-frame.c -- il formato di trama degli appunti e la guardia contro l'eco.
+/* clipboard-frame.c -- clipboard wire frame format and echo guard.
  *
- * Vedi clipboard-frame.h per il perche' di questo modulo e per le proprieta' che
- * fa rispettare. Qui c'e' solo il come.
+ * See clipboard-frame.h for why this module exists and the properties it
+ * enforces. Only the how lives here.
  *
- * QUATTRO INCLUDE E BASTA, e sono tutti della libreria standard. Non e' una
- * preferenza di stile: e' la ragione per cui questo file si compila da solo in
- * test-shell.sh, e per cui l'ordine dei byte e il confine fra due trame si
- * verificano senza accendere un emulatore. Il primo #include di windows.h
- * scritto qui dentro spegne quella prova.
+ * FOUR INCLUDES AND NO MORE, all from the standard library. Not a style
+ * preference: it is why this file compiles standalone in test-shell.sh, and
+ * why byte order and frame boundaries are tested without starting an emulator.
+ * The first #include of windows.h written here disables that test.
  *
- * NIENTE REGISTRO. Un errore qui si comunica col valore di ritorno, non con una
- * riga scritta da qualche parte: chi chiama sa in che contesto si trova -- il
- * thread del server, il thread della finestra -- e sa dove va detto. Chiamare
- * il registro da qui, oltretutto, tirerebbe dentro tre moduli e ucciderebbe la
- * purezza del file. */
+ * NO LOGGING. Errors here are communicated through the return value, not a line
+ * written somewhere: the caller knows its context -- server thread, window
+ * thread -- and knows where to report it. Calling the log from here would also
+ * pull in three modules and kill this file's purity. */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -38,19 +36,19 @@ size_t ap_trama_componi(const char *testo, size_t n, unsigned char *dest, size_t
         return 0;
     }
 
-    /* Scritto cosi' e non "AP_TRAMA_INTESTAZIONE + n > max": quella somma
-     * traboccherebbe in silenzio con un n vicino al massimo di size_t, e il
-     * confronto direbbe di si' proprio nel caso in cui bisogna dire di no. Il
-     * tetto sopra rende gia' impossibile quel valore, ma il controllo non deve
-     * dipendere dall'ordine in cui i due if sono scritti. */
+    /* Written this way rather than "AP_TRAMA_INTESTAZIONE + n > max": that sum
+     * would silently overflow with n near SIZE_MAX, and the comparison would
+     * say yes right when it must say no. The cap above already makes that
+     * value impossible, but the check must not depend on the order of the two
+     * ifs. */
     if (max < AP_TRAMA_INTESTAZIONE || n > max - AP_TRAMA_INTESTAZIONE) {
         return 0;
     }
 
-    /* La lunghezza si scrive un byte per volta, dal piu' significativo: e'
-     * big-endian per definizione, indipendente da come questa macchina tiene gli
-     * interi. Un memcpy dell'uint32_t sarebbe piu' corto e sarebbe sbagliato su
-     * ARM64, senza che niente lo segnali fino alla prova con l'emulatore. */
+    /* Length is written one byte at a time, most significant first: big-endian
+     * by definition, independent of how this machine stores integers. A memcpy
+     * of uint32_t would be shorter and wrong on ARM64, with nothing flagging it
+     * until testing against the emulator. */
     dest[0] = (unsigned char)((n >> 24) & 0xFFu);
     dest[1] = (unsigned char)((n >> 16) & 0xFFu);
     dest[2] = (unsigned char)((n >> 8) & 0xFFu);
@@ -74,26 +72,26 @@ int ap_trama_estrai(const unsigned char *buf, size_t n,
     dichiarata = ((uint32_t)buf[0] << 24) | ((uint32_t)buf[1] << 16) |
                  ((uint32_t)buf[2] << 8) | (uint32_t)buf[3];
 
-    /* IL TETTO SI CONTROLLA PRIMA DI CONTARE I BYTE PRESENTI, e l'ordine e' la
-     * sostanza di questa funzione. Chi controllasse prima "ne sono arrivati
-     * abbastanza?" risponderebbe 0 a una lunghezza da quattro gigabyte, e il
-     * chiamante si metterebbe ad accumulare per sempre in attesa di byte che
-     * nessuno mandera'. L'ascoltatore sta su 127.0.0.1: quella lunghezza puo'
-     * essere corrotta, o scelta apposta da qualunque cosa giri sulla macchina. */
+    /* THE CAP IS CHECKED BEFORE COUNTING PRESENT BYTES, and the order is the
+     * whole point of this function. Checking "have enough arrived?" first
+     * would answer 0 to a four-gigabyte length, and the caller would keep
+     * accumulating forever waiting for bytes nobody will send. The listener is
+     * on 127.0.0.1: that length may be corrupt, or chosen on purpose by
+     * anything running on the machine. */
     if (dichiarata > (uint32_t)AP_TETTO_BYTE) {
         return -1;
     }
 
-    /* Buffer del chiamante piu' piccolo del testo annunciato: e' un errore di
-     * chi chiama e non del filo, ma la conseguenza e' la stessa -- questa trama
-     * non si puo' consegnare, e saltarla lascerebbe il flusso disallineato per
-     * sempre. Si tratta come il tetto: -1, si chiude. Nel guscio non succede,
-     * perche' i buffer sono dimensionati su AP_TETTO_BYTE. */
+    /* Caller's buffer smaller than the announced text: a caller error rather
+     * than a wire error, but the consequence is the same -- this frame cannot
+     * be delivered, and skipping it would leave the stream misaligned forever.
+     * Treated like the cap: -1, close. This does not happen in the shell,
+     * because buffers are sized to AP_TETTO_BYTE. */
     if ((size_t)dichiarata > max_testo) {
         return -1;
     }
 
-    /* Sottrazione e non somma, di nuovo per non far traboccare n. */
+    /* Subtraction rather than addition, again to avoid overflowing n. */
     if (n - AP_TRAMA_INTESTAZIONE < (size_t)dichiarata) {
         return 0;
     }
@@ -116,16 +114,17 @@ void ap_eco_ricorda(ApEco *e, const char *testo, size_t n)
         return;
     }
 
-    /* Oltre il tetto NON si tronca e NON si dimentica: si lascia tutto com'era.
+    /* Above the cap, DO NOT truncate and DO NOT forget: leave everything as it
+     * was.
      *
-     * Dal filo non puo' arrivare -- ap_trama_estrai chiude prima -- ma copiare
-     * piu' di un mebibyte dentro un campo da un mebibyte e' il difetto che non
-     * si vuole scoprire in produzione. Fra le tre uscite possibili, troncare
-     * farebbe scambiare per eco un testo diverso che comincia uguale, e azzerare
-     * dimenticherebbe l'ultimo valore buono riaprendo l'anello proprio mentre si
-     * sta rifiutando qualcosa. Non fare niente e' l'unica che non peggiora lo
-     * stato: quel testo semplicemente non verra' riconosciuto, e ap_trama_componi
-     * si rifiutera' comunque di spedirlo. */
+     * It cannot arrive from the wire -- ap_trama_estrai closes first -- but
+     * copying more than a mebibyte into a one-mebibyte field is the bug you do
+     * not want to discover in production. Of the three possible outcomes,
+     * truncating would mistake a different text with the same prefix for an
+     * echo, and clearing would forget the last good value, reopening the loop
+     * right while refusing something. Doing nothing is the only choice that
+     * does not worsen state: that text simply will not be recognized, and
+     * ap_trama_componi will refuse to send it anyway. */
     if (n > (size_t)AP_TETTO_BYTE) {
         return;
     }
@@ -142,10 +141,10 @@ bool ap_eco_uguale(const ApEco *e, const char *testo, size_t n)
         return false;
     }
 
-    /* La lunghezza per prima, e memcmp e non strcmp: un testo che comincia come
-     * quello ricordato ma prosegue non e' l'eco, e non mandarlo perderebbe una
-     * copia che l'utente ha fatto davvero. Il testo degli appunti puo' inoltre
-     * contenere un NUL, e una funzione di stringa si fermerebbe li'. */
+    /* Length first, and memcmp rather than strcmp: text that starts like the
+     * remembered text and continues is not an echo, and dropping it would lose
+     * a real copy the user made. Clipboard text can also contain a NUL, and a
+     * string function would stop there. */
     if (e->lung != n) {
         return false;
     }

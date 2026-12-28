@@ -2,15 +2,15 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
-/* test-file.c -- le decisioni della copia di un file nel guest.
+/* test-file.c -- decisions for copying a file into the guest.
  *
- * Copiare davvero vuole una VM accesa: quello lo verifica la prova sul prodotto
- * vivo. Qui si provano le due cose che si sbagliano in silenzio: quali nomi il
- * canale ANSI trasporta, e che comando si costruisce. */
+ * Actually copying requires a running VM: that is verified by testing on the
+ * live product. Here we test the two things that fail silently: which names
+ * the ANSI channel can carry, and which command is built. */
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
@@ -31,19 +31,19 @@ static void trasporta_i_nomi_che_l_ansi_rappresenta(void)
 {
     CHECK(file_nome_trasportabile(L"canzone.mp3"));
     CHECK(file_nome_trasportabile(L"con spazi e (parentesi).pdf"));
-    /* Gli accentati passano sulla tabella 1252, ed e' il caso che conta: in
-     * italiano un nome di file accentato e' la norma, non un caso limite. */
+    /* Accented characters pass on code page 1252, and that is the case that
+     * matters: in Italian an accented filename is the norm, not an edge case. */
     CHECK(file_nome_trasportabile(L"citt\u00e0.txt"));
     CHECK(file_nome_trasportabile(L"perch\u00e9 no.txt"));
 }
 
 static void rifiuta_i_nomi_che_perderebbe(void)
 {
-    /* Cirillico: fuori dalla 1252. Senza questo controllo il file arriverebbe
-     * nel guest con un nome DIVERSO da quello che l'utente vede, che e' peggio
-     * di non arrivare -- nessun errore, e un file che non si ritrova. */
+    /* Cyrillic: outside 1252. Without this check the file would arrive in the
+     * guest with a DIFFERENT name than what the user sees, which is worse than
+     * not arriving -- no error, and a file you cannot find again. */
     CHECK(!file_nome_trasportabile(L"\u043f\u0435\u0441\u043d\u044f.mp3"));
-    /* Cinese, e un emoji: stesso motivo. */
+    /* Chinese, and an emoji: same reason. */
     CHECK(!file_nome_trasportabile(L"\u6b4c.mp3"));
     CHECK(!file_nome_trasportabile(L"\U0001F3B5.mp3"));
     CHECK(!file_nome_trasportabile(NULL));
@@ -56,8 +56,8 @@ static void costruisce_il_comando_di_copia(void)
     CHECK(file_comando_push(cmd, sizeof(cmd), "C:\\musica\\canzone.mp3") > 0);
     CHECK(strcmp(cmd, "push \"C:\\musica\\canzone.mp3\" "
                       "\"/sdcard/Download/\"") == 0);
-    /* Il percorso host va fra virgolette o uno spazio lo spezza in due
-     * argomenti e adb copia un file che non esiste. */
+    /* The host path must be quoted or a space splits it into two arguments
+     * and adb tries to copy a nonexistent file. */
     CHECK(file_comando_push(cmd, sizeof(cmd), "C:\\con spazi\\a.txt") > 0);
     CHECK(strstr(cmd, "\"C:\\con spazi\\a.txt\"") != NULL);
 }
@@ -66,10 +66,10 @@ static void il_bersaglio_finisce_sempre_con_la_barra(void)
 {
     char cmd[512];
 
-    /* PROVA NEGATIVA, ed e' quella che conta: senza la barra finale adb crea un
-     * FILE di nome Download quando la cartella non esiste, e il file "arriva"
-     * con un nome che nessuna app trovera'. Un futuro appiattimento del
-     * bersaglio deve far fallire questa prova. */
+    /* NEGATIVE TEST, and the one that matters: without the trailing slash adb
+     * creates a FILE named Download when the folder does not exist, and the
+     * file "arrives" under a name no app will find. Any future flattening of
+     * the target must fail this test. */
     CHECK(file_comando_push(cmd, sizeof(cmd), "C:\\a\\b.mp3") > 0);
     CHECK(strstr(cmd, "/sdcard/Download/") != NULL);
     CHECK(strstr(cmd, "/sdcard/Downloadb.mp3") == NULL);
@@ -80,8 +80,8 @@ static void un_comando_troncato_non_si_costruisce(void)
 {
     char cmd[16];
 
-    /* Un comando troncato non e' un comando mancante: e' un comando DIVERSO, e
-     * copierebbe altrove o niente. */
+    /* A truncated command is not a missing command: it is a DIFFERENT command,
+     * and it would copy elsewhere or nothing at all. */
     CHECK(file_comando_push(cmd, sizeof(cmd), "C:\\molto\\lungo\\davvero.mp3")
           == 0);
     CHECK(cmd[0] == '\0');
@@ -93,9 +93,9 @@ static void un_comando_troncato_non_si_costruisce(void)
 
 int main(void)
 {
-    /* Le prove sugli accentati ASSUMONO che questa macchina sia sulla tabella
-     * 1252: stamparla rende l'assunzione visibile, invece di lasciare un
-     * fallimento incomprensibile a chi esegue su una macchina diversa. */
+    /* The accented-name tests ASSUME this machine uses code page 1252:
+     * printing it makes the assumption visible instead of leaving a baffling
+     * failure for anyone running on a different machine. */
     printf("test-file: tabella ANSI di questa macchina = %u\n",
            (unsigned)GetACP());
     trasporta_i_nomi_che_l_ansi_rappresenta();

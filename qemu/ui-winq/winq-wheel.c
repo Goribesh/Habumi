@@ -2,17 +2,17 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
-/* winq-wheel.c -- vedi winq-wheel.h per il perche' di questo file. */
+/* winq-wheel.c -- see winq-wheel.h for why this file exists. */
 #include "winq-wheel.h"
 
-/* WHEEL_DELTA di Windows. Si ridichiara qui invece di includere windows.h
- * perche' includerlo renderebbe questo file non compilabile da solo, cioe'
- * non provabile senza VM -- che e' l'unica ragione per cui il file esiste.
- * Il valore e' fissato nella API di Windows dal 1995 e non cambia. */
+/* Windows WHEEL_DELTA. Redeclared here instead of including windows.h
+ * because including it would make this file uncompilable standalone, i.e.
+ * untestable without a VM -- which is the only reason this file exists.
+ * The value has been fixed in the Windows API since 1995 and does not change. */
 #define WINQ_ROTELLA_DELTA 120
 
 int winq_rotella_scatti(int delta, int *resto)
@@ -24,9 +24,9 @@ int winq_rotella_scatti(int delta, int *resto)
         return 0;
     }
     totale = *resto + delta;
-    /* La divisione fra interi in C tronca VERSO ZERO, e qui e' voluto: -300 da'
-     * -2 scatti e resto -60, simmetrico al caso positivo. Con un arrotondamento
-     * verso il basso (-3) si emetterebbe uno scatto che l'utente non ha fatto. */
+    /* Integer division in C truncates TOWARD ZERO, and here that is intended:
+     * -300 gives -2 detents and remainder -60, symmetric with the positive case.
+     * Rounding down (-3) would emit a detent the user did not make. */
     scatti = totale / WINQ_ROTELLA_DELTA;
     *resto = totale - scatti * WINQ_ROTELLA_DELTA;
     return scatti;

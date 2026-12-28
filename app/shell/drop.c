@@ -2,19 +2,19 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full text
+ * is in the LICENSE file at the root of this repository.
  */
 
-/* drop.c -- l'orchestrazione del trascinamento.
+/* drop.c -- drag-and-drop orchestration.
  *
- * PERCHE' UN MODULO SUO: e' l'unico posto che sa che un rilascio puo' contenere
- * DUE azioni. apk.c sa installare, file.c sa copiare, e nessuno dei due sa
- * dell'altro; window.c riceve il messaggio e mostra il dialogo, e non sa cosa
- * sia adb. Qui vive cio' che li tiene insieme: la classificazione, il testo che
- * l'utente legge, e il lucchetto UNICO -- perche' due adb in parallelo sullo
- * stesso dispositivo non danno un errore chiaro, ne danno uno confuso (vedi il
- * commento in apk.c).
+ * WHY ITS OWN MODULE: it is the only place that knows a drop can hold TWO
+ * actions. apk.c knows how to install, file.c knows how to copy, and neither
+ * knows about the other; window.c receives the message and shows the dialog,
+ * and knows nothing about adb. What holds them together lives here:
+ * classification, the text the user reads, and the SINGLE lock -- because two
+ * parallel adb runs against the same device give a confusing error instead of
+ * a clear one (see the comment in apk.c).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,7 +28,7 @@ bool rilascio_tetto_superato(int voci, int file_totali)
     return voci > RIL_MAX_VOCI || file_totali > RIL_MAX_ALBERO;
 }
 
-/* --- Il rilascio vero: classificare, e poi eseguire su un thread --------- */
+/* --- Real drop: classify, then execute on a thread ----------------------- */
 
 bool rilascio_prepara(HDROP h, Piano *p)
 {
@@ -52,10 +52,10 @@ bool rilascio_prepara(HDROP h, Piano *p)
             continue;
         }
         if (!file_nome_trasportabile(largo)) {
-            /* Il nome NON si stampa nel registro: stamparlo vorrebbe dire
-             * convertirlo, cioe' fare esattamente la conversione che stiamo
-             * rifiutando, e la riga mostrerebbe un nome diverso da quello che
-             * l'utente vede. Si dice QUALE voce, non come si chiama. */
+            /* Do NOT print the name in the log: printing it would convert it,
+             * doing the very conversion we are refusing, and the line would
+             * show a different name from what the user sees. Say WHICH entry,
+             * not what it is called. */
             registro_riga(REG_GUSCIO, "drop: entry %u has a name this "
                           "channel cannot carry, skipping",
                           (unsigned)(i + 1));
@@ -90,10 +90,10 @@ bool rilascio_prepara(HDROP h, Piano *p)
                     (long long)dati.nFileSizeLow;
             }
             p->voci_apk++;
-            /* I byte di un APK NON entrano in p->byte: quel totale e' cio' che
-             * il dialogo annuncia come "copiare N file (X)", e un'app che si
-             * installa non e' un file che si copia. Servono solo alla
-             * scadenza. */
+            /* An APK's bytes do NOT go into p->byte: that total is what the
+             * dialog announces as "copy N files (X)", and an app being
+             * installed is not a file being copied. They are used only for the
+             * timeout. */
             continue;
         }
 
@@ -111,10 +111,9 @@ bool rilascio_prepara(HDROP h, Piano *p)
                 return false;
             }
             if (esito == RIL_ALBERO_INCERTO) {
-                /* Rifiutare e' l'unica scelta onesta: adb copierebbe piu' di
-                 * quanto abbiamo contato, quindi il dialogo dichiarerebbe meno
-                 * del vero e la scadenza sarebbe calcolata su un lavoro piu'
-                 * piccolo di quello reale. */
+                /* Refusing is the only honest choice: adb would copy more
+                 * than we counted, so the dialog would understate the truth
+                 * and the timeout would be computed for less work than real. */
                 registro_riga(REG_GUSCIO, "drop: cannot count all files "
                               "(folder too deep or unreadable). The entire "
                               "drop is refused: copying only part would "
@@ -145,11 +144,11 @@ bool rilascio_prepara(HDROP h, Piano *p)
     if (p->voci_apk == 0 && p->voci_file == 0) {
         return false;
     }
-    /* Cartelle che non contengono file (vuote, o con dentro solo altre cartelle):
-     * il conteggio e' ZERO e il dialogo non avrebbe niente da chiedere. Senza
-     * questa riga il rilascio sarebbe un no-op MUTO, e prima di questo lavoro un
-     * rilascio ignorato produceva sempre una riga -- in questo prodotto la
-     * diagnosi e' il registro, quindi la proprieta' va conservata. */
+    /* Folders containing no files (empty, or holding only other folders): the
+     * count is ZERO and the dialog would have nothing to ask. Without this line
+     * the drop would be a SILENT no-op, and previously an ignored drop always
+     * produced a line -- in this product diagnostics are the log, so preserve
+     * that property. */
     if (p->voci_apk == 0 && p->file_totali == 0) {
         registro_riga(REG_GUSCIO, "drop: the dragged folders contain no "
                                   "files, nothing to copy");
@@ -163,12 +162,12 @@ typedef struct {
     Piano p;
 } RilLavoro;
 
-/* 0 = niente in corso. Interlocked e non un bool perche' il controllo e la presa
- * devono essere UNA operazione: fra un "se e' libero" e un "lo prendo" ci sta un
- * secondo trascinamento. Ed e' UNO per entrambe le azioni: un install e un push
- * in parallelo sono lo stesso caso di due install, e apk.c documenta che due adb
- * in parallelo sullo stesso dispositivo non danno un errore chiaro, ne danno uno
- * confuso. */
+/* 0 = nothing in progress. Interlocked rather than a bool because check and
+ * acquire must be ONE operation: between "if free" and "take it" a second drop
+ * can land. And it is ONE lock for both actions: an install and a push in
+ * parallel are the same case as two installs, and apk.c documents that two
+ * parallel adb runs on the same device give a confusing error instead of a
+ * clear one. */
 static volatile LONG ril_in_corso;
 
 static void esegui_un_push(const Config *c, const char *percorso,
@@ -184,20 +183,19 @@ static void esegui_un_push(const Config *c, const char *percorso,
                       percorso);
         return;
     }
-    /* La scadenza si commisura al lavoro: adb non stampa il progresso su un tubo
-     * (misurato, vedi app/misure/pf-misure-preliminari.md), quindi non c'e' un
-     * avanzamento da sorvegliare e il tempo si calcola dai byte E dal numero di
-     * file -- una cartella di file piccoli costa per file, non per byte. */
+    /* The timeout scales with the work: adb does not print progress to a
+     * redirected pipe (measured, see app/misure/pf-misure-preliminari.md), so
+     * there is no progress to watch and time is computed from bytes AND file
+     * count -- a folder of small files costs per file, not per byte. */
     scadenza = adb_scadenza_trasferimento(byte, file);
     registro_riga(REG_GUSCIO, "drop: copying %s (%u s allowed)", percorso,
                   scadenza / 1000);
     uscita[0] = '\0';
     if (!adb_esegui_a_lungo(c, comando, uscita, sizeof(uscita), scadenza)) {
-        /* Fallito. NON si tenta di ripulire: MISURATO, un adb
-         * ucciso a meta' non lascia alcun file nel guest, quindi non c'e' niente
-         * da togliere. Gli altri modi di fallimento non sono stati misurati, e
-         * per questo il prodotto NON promette di aver ripulito: dice cosa ha
-         * risposto adb, e basta. */
+        /* Failed. Do NOT try to clean up: MEASURED, an adb killed mid-transfer
+         * leaves no file in the guest, so there is nothing to remove. Other
+         * failure modes have not been measured, so the product does NOT claim
+         * it cleaned up: it just reports what adb answered. */
         if (adb_ultima_riga(uscita, esito, sizeof(esito))) {
             registro_riga(REG_GUSCIO, "drop: copy FAILED -- %s", esito);
         } else {
@@ -212,13 +210,13 @@ static void esegui_un_push(const Config *c, const char *percorso,
         registro_riga(REG_GUSCIO, "drop: adb said nothing "
                                   "(device not connected?)");
     }
-    /* NIENTE richiesta di scansione a MediaStore, e non e' una dimenticanza:
-     * MISURATO, un file copiato in /sdcard/Download compare in
-     * MediaStore entro quattro secondi DA SE', perche' /sdcard e' montata da
-     * MediaProvider via FUSE e ogni scrittura le passa davanti. Un comando in
-     * piu' qui costerebbe 100-300 ms per file e nessuno saprebbe che e' inutile.
-     * Riserva della misura: e' provato l'ingresso in MediaStore.Files, non che un
-     * mp3 vero venga tipizzato nella collezione audio. */
+    /* NO MediaStore scan request, intentionally: MEASURED, a file copied into
+     * /sdcard/Download shows up in MediaStore within four seconds ON ITS OWN,
+     * because /sdcard is mounted by MediaProvider via FUSE and every write
+     * passes through it. An extra command here would cost 100-300 ms per file
+     * and nobody would know it is useless. Measurement caveat: entry into
+     * MediaStore.Files is proven, not that a real mp3 gets typed into the audio
+     * collection. */
 }
 
 static DWORD WINAPI ril_thread(LPVOID arg)
@@ -226,20 +224,19 @@ static DWORD WINAPI ril_thread(LPVOID arg)
     RilLavoro *l = (RilLavoro *)arg;
     int i;
 
-    /* UNA verifica per rilascio, non per file, e non e' prudenza generica.
+    /* ONE check per drop, not per file, and not out of generic caution.
      *
-     * MISURATO sul prodotto vivo: system_server e' morto durante
-     * un install (difetto noto e aperto, RuntimeException dentro
-     * BinderProxy.transactNative), Android si e' ripreso da se' ma la
-     * connessione adb era caduta, e il trascinamento successivo rispondeva
-     * "adb: error: connect failed: closed" -- un messaggio su cui l'utente non
-     * puo' agire. Il guardiano di rilascio_avvia non bastava: vm_stato() diceva
-     * VM_PRONTO, ed era vero, perche' e' lo stato della VM e non quello del
-     * canale.
+     * MEASURED on the live product: system_server died during an install
+     * (known open bug, RuntimeException inside BinderProxy.transactNative),
+     * Android recovered on its own, but the adb connection had dropped, and
+     * the next drop replied "adb: error: connect failed: closed" -- a message
+     * the user cannot act on. The guard in rilascio_avvia was not enough:
+     * vm_stato() said VM_PRONTO, truthfully, because it tracks VM state, not
+     * channel state.
      *
-     * adb_pronto RICONNETTE da se' se il primo getprop fallisce (vedi adb.c),
-     * quindi qui non serve altro impianto: si riusa cio' che e' gia' provato.
-     * Sta sul thread e non nel wndproc perche' costa 100-600 ms. */
+     * adb_pronto RECONNECTS on its own if the first getprop fails (see adb.c),
+     * so no extra machinery is needed here: reuse what is already tested. It
+     * runs on the thread, not in wndproc, because it costs 100-600 ms. */
     if (!adb_pronto(l->c)) {
         registro_riga(REG_GUSCIO, "drop: the guest is not answering adb, "
                       "nothing copied. If Android has just recovered from a "
@@ -249,9 +246,9 @@ static DWORD WINAPI ril_thread(LPVOID arg)
         return 0;
     }
 
-    /* Install PRIMA: se si trascina un'app e i suoi dati, quello e' l'ordine
-     * giusto, e un'app senza dati e' uno stato che si capisce mentre dei dati
-     * senza l'app no. */
+    /* Install FIRST: when dropping an app and its data, that is the right
+     * order, and an app without data is an understandable state while data
+     * without the app is not. */
     for (i = 0; i < l->p.voci_apk; i++) {
         char comando[MAX_PATH + 32];
         char uscita[2048];
@@ -264,21 +261,21 @@ static DWORD WINAPI ril_thread(LPVOID arg)
         }
         registro_riga(REG_GUSCIO, "drop: installing %s", l->p.apk[i]);
         uscita[0] = '\0';
-        /* A lungo e non grezzo: un APK grosso sfonda i 20 s assoluti e veniva
-         * ucciso a meta' installazione -- difetto latente del trascinamento di
-         * prima, che si chiude qui.
+        /* Long timeout, not raw: a large APK blows past the 20 s absolute cap
+         * and used to be killed mid-install -- a latent bug in the previous
+         * drop code, closed here.
          *
-         * MA LA FORMULA E' MISURATA SU push, NON SU install, e va detto: il tempo
-         * di un'installazione e' dominato da verifica e dexopt, che non stanno nei
-         * byte dell'APK. I due termini della scadenza (byte e numero di file)
-         * restano una sovrastima ragionevole -- 20 s di base piu' il tempo di
-         * trasferire l'APK -- ma nessuno ha misurato quanto costi dexopt su questa
-         * macchina. Se un'installazione venisse uccisa a meta', questo commento e'
-         * il posto dove si vede che quel numero non era suo. */
+         * NOTE: THE FORMULA IS MEASURED ON push, NOT ON install: install time
+         * is dominated by verification and dexopt, which do not scale with APK
+         * bytes alone. Both terms (bytes and file count) stay a reasonable
+         * overestimate -- 20 s base plus APK transfer time -- but nobody has
+         * measured how long dexopt takes on this machine. If an install gets
+         * killed mid-way, this comment shows that number was not measured for
+         * it. */
         adb_esegui_a_lungo(l->c, comando, uscita, sizeof(uscita),
                            adb_scadenza_trasferimento(l->p.byte_apk[i], 1));
-        /* Si guarda l'USCITA e non il codice di ritorno: adb install esce 0 anche
-         * quando stampa Failure. */
+        /* Look at OUTPUT, not exit code: adb install exits 0 even when it
+         * prints Failure. */
         if (adb_ultima_riga(uscita, esito, sizeof(esito))) {
             registro_riga(REG_GUSCIO, "drop: %s", esito);
         } else {
@@ -305,11 +302,11 @@ bool rilascio_avvia(const Config *c, const Piano *p, VmStato stato)
     if (!c || !p || (p->voci_apk == 0 && p->voci_file == 0)) {
         return false;
     }
-    /* IL GUARDIANO. Prima di questo controllo, trascinare durante l'avvio
-     * lanciava adb verso un dispositivo che non c'e' e l'utente leggeva un
-     * "device not found" che non gli diceva di riprovare fra venti secondi. Lo
-     * stato ARRIVA: questo modulo non chiama vm_stato(), cosi' non dipende dalla
-     * macchina a stati e il guardiano si prova senza linkarla. */
+    /* THE GUARD. Before this check, dropping during startup launched adb
+     * against a device that did not exist and the user saw "device not found"
+     * with no hint to retry in twenty seconds. The state is PASSED IN: this
+     * module does not call vm_stato(), so it has no dependency on the state
+     * machine and the guard can be tested without linking it. */
     if (stato != VM_PRONTO) {
         registro_riga(REG_GUSCIO, "drop: Android is not ready yet, "
                                   "try again when the phase says ready");
@@ -326,9 +323,8 @@ bool rilascio_avvia(const Config *c, const Piano *p, VmStato stato)
         return false;
     }
     l->c = c;
-    /* Il Piano si COPIA: quello del chiamante vive sulla pila del wndproc, che
-     * muore appena il messaggio e' servito -- cioe' quasi certamente prima che
-     * adb risponda. */
+    /* COPY the Piano: the caller's lives on wndproc's stack, which dies as
+     * soon as the message returns -- almost certainly before adb answers. */
     l->p = *p;
     t = CreateThread(NULL, 0, ril_thread, l, 0, NULL);
     if (!t) {
@@ -338,24 +334,22 @@ bool rilascio_avvia(const Config *c, const Piano *p, VmStato stato)
                                   "thread");
         return false;
     }
-    /* Si chiude subito la maniglia: il thread continua e nessuno lo aspetta.
-     * Tenerla aperta senza mai aspettarla sarebbe una perdita silenziosa. */
+    /* Close the handle right away: the thread keeps running and nobody waits
+     * on it. Holding it open without ever waiting would be a silent leak. */
     CloseHandle(t);
     return true;
 }
 
-/* Profondita' massima della ricorsione. Un albero piu' profondo di cosi' non si
- * percorre: la ricorsione vive sullo stack del wndproc, e MAX_PATH mette un
- * limite pratico molto prima. */
+/* Maximum recursion depth. Deeper trees are not traversed: recursion lives on
+ * wndproc's stack, and MAX_PATH hits a practical limit much sooner. */
 #define RIL_PROFONDITA 32
 
-/* PERCHE' IL CONTROLLO DI _snwprintf E' "n < 0 || n >= MAX_PATH" E NON SOLO
- * "n < 0". VERIFICATO su questa toolchain con un programma di prova: se l'uscita
- * riempie ESATTAMENTE il buffer, _snwprintf ritorna count (non un negativo) e NON
- * scrive il terminatore. Col solo controllo del negativo, un percorso di
- * esattamente MAX_PATH caratteri passava non terminato, e la ricorsione lo
- * rileggeva andando oltre il buffer: percorso spazzatura, FindFirstFileW che
- * fallisce, e albero contato per difetto in silenzio. */
+/* WHY _snwprintf IS CHECKED AS "n < 0 || n >= MAX_PATH" AND NOT JUST "n < 0".
+ * VERIFIED on this toolchain with a test program: when output fills the buffer
+ * EXACTLY, _snwprintf returns count (not negative) and writes NO terminator.
+ * Checking only negative let a MAX_PATH-character path through unterminated,
+ * and recursion read past the buffer: garbage path, failing FindFirstFileW,
+ * and a silently undercounted tree. */
 static bool scrivi_percorso(wchar_t *dest, const wchar_t *fmt,
                             const wchar_t *a, const wchar_t *b)
 {
@@ -369,9 +363,8 @@ static bool scrivi_percorso(wchar_t *dest, const wchar_t *fmt,
     return true;
 }
 
-/* Il peggiore fra due esiti: INCERTO batte TETTO, che batte COMPLETO. Serve
- * perche' un ramo incerto non deve essere nascosto da un ramo che ha solo
- * sfondato il tetto. */
+/* Worst of two outcomes: INCERTO beats TETTO, which beats COMPLETO. Keeps an
+ * uncertain branch from being masked by a branch that only hit the cap. */
 static RilAlbero peggiore(RilAlbero a, RilAlbero b)
 {
     if (a == RIL_ALBERO_INCERTO || b == RIL_ALBERO_INCERTO) {
@@ -392,7 +385,7 @@ static RilAlbero percorri_da(const wchar_t *cartella, int tetto, int profondita,
     RilAlbero esito = RIL_ALBERO_COMPLETO;
 
     if (profondita > RIL_PROFONDITA) {
-        /* Non "zero file": i file piu' sotto esistono e adb li copierebbe. */
+        /* Not "zero files": files further down exist and adb would copy them. */
         return RIL_ALBERO_INCERTO;
     }
     if (!scrivi_percorso(modello, L"%s\\*", cartella, NULL)) {
@@ -400,9 +393,9 @@ static RilAlbero percorri_da(const wchar_t *cartella, int tetto, int profondita,
     }
     h = FindFirstFileW(modello, &trovato);
     if (h == INVALID_HANDLE_VALUE) {
-        /* Cartella inesistente o non leggibile. Una cartella VUOTA non finisce
-         * qui: con "\*" l'enumerazione trova comunque "." e "..". Quindi questo
-         * ramo significa "non si e' potuto contare", non "non c'era niente". */
+        /* Missing or unreadable folder. An EMPTY folder does not land here:
+         * with "\*" enumeration still finds "." and "..". So this branch means
+         * "could not count", not "nothing was there". */
         return RIL_ALBERO_INCERTO;
     }
     do {
@@ -412,10 +405,10 @@ static RilAlbero percorri_da(const wchar_t *cartella, int tetto, int profondita,
             wcscmp(trovato.cFileName, L"..") == 0) {
             continue;
         }
-        /* I collegamenti si saltano: una giunzione che punta a un antenato
-         * farebbe girare questa ricorsione per sempre. Si REGISTRA, perche' cosa
-         * faccia adb push con un reparse point non e' misurato: se lo seguisse,
-         * copierebbe piu' di quanto abbiamo dichiarato. */
+        /* Links are skipped: a junction pointing to an ancestor would make
+         * this recursion run forever. LOG IT, because what adb push does with
+         * a reparse point is unmeasured: if it followed one, it would copy
+         * more than we announced. */
         if (trovato.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
             registro_riga(REG_GUSCIO, "drop: skipping a link inside the "
                           "folder. If adb followed it, it would copy more than "
@@ -423,7 +416,7 @@ static RilAlbero percorri_da(const wchar_t *cartella, int tetto, int profondita,
             continue;
         }
         if (!scrivi_percorso(figlio, L"%s\\%s", cartella, trovato.cFileName)) {
-            /* Saltare in silenzio vorrebbe dire contare per difetto. */
+            /* Skipping silently would mean undercounting. */
             esito = RIL_ALBERO_INCERTO;
             break;
         }
@@ -486,8 +479,8 @@ int rilascio_taglia(char *dest, int max, long long byte)
         }
         return n;
     }
-    /* Si sale finche' il valore sta sotto 1024 nell'unita' corrente. Una cifra
-     * decimale sola: chi legge deve decidere se e' tanto, non fare i conti. */
+    /* Climb until the value is below 1024 in the current unit. One decimal
+     * digit only: the reader needs to judge if it is big, not do arithmetic. */
     for (i = 0; i < 3; i++) {
         if (byte < soglia * 1024) {
             break;
@@ -513,12 +506,12 @@ int rilascio_messaggio(char *dest, int max, const Piano *p)
     }
     dest[0] = '\0';
     if (!p || (p->voci_apk == 0 && p->file_totali == 0)) {
-        /* Un dialogo che chiede il permesso di non fare niente non si mostra. */
+        /* A dialog asking permission to do nothing is not shown. */
         return 0;
     }
     rilascio_taglia(taglia, sizeof(taglia), p->byte);
 
-    /* Il dialogo distingue singolare e plurale per entrambe le azioni. */
+    /* The dialog distinguishes singular and plural for both actions. */
     if (p->file_totali == 0) {
         n = snprintf(dest, (size_t)max, "Install %d %s in Android?",
                      p->voci_apk,
@@ -538,8 +531,8 @@ int rilascio_messaggio(char *dest, int max, const Piano *p)
                      taglia, RIL_AVVISO);
     }
     if (n < 0 || n >= max) {
-        /* Un messaggio troncato chiederebbe il permesso per meno di quello che
-         * sta per fare: meglio nessun dialogo, e il chiamante non installa. */
+        /* A truncated message would ask permission for less than it is about
+         * to do: better no dialog, and the caller does not install. */
         dest[0] = '\0';
         return 0;
     }

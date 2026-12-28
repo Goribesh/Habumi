@@ -2,27 +2,26 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
-/* winq-queue.c -- l'anello fra il thread della finestra e il ciclo principale.
+/* winq-queue.c -- the ring buffer between the window thread and the main loop.
  *
- * Vedi winq-queue.h per il perche' di questo modulo e per la regola che fa
- * rispettare. Qui c'e' solo il come.
+ * See winq-queue.h for why this module exists and the rule it enforces. This
+ * file only has the how.
  *
- * UN LUCCHETTO E NON UN ANELLO SENZA LUCCHETTI. Con un produttore e un
- * consumatore soli si potrebbe fare senza, con due indici atomici e una coppia
- * acquire/release. Non si fa, e non per pigrizia: un anello senza lucchetti e'
- * corretto solo se le barriere sono giuste, e una barriera sbagliata non da'
- * nessun sintomo su questa macchina e poi ne da' uno irriproducibile sulla
- * prossima -- cioe' esattamente la classe di guasto che costa di piu' in questo
- * progetto. La sezione critica qui dentro e' la copia di una cinquantina di
- * byte, presa una volta per evento di input: il costo sta sotto il rumore del
- * percorso che quell'evento attraversa comunque dentro virtio.
+ * A LOCK, NOT A LOCK-FREE RING. With a single producer and a single consumer
+ * you could avoid one using two atomic indices and an acquire/release pair. We
+ * do not, and not out of laziness: a lock-free ring is only correct if the
+ * barriers are right, and a wrong barrier gives no symptom on this machine and
+ * an irreproducible one on the next -- the exact class of bug that costs the
+ * most in this project. The critical section here copies about fifty bytes,
+ * taken once per input event: its cost is below the noise floor of the path
+ * that event traverses through virtio anyway.
  *
- * CRITICAL_SECTION e non QemuMutex, perche' questo file non include QEMU: e' la
- * proprieta' che test-coda.sh rende eseguibile. */
+ * CRITICAL_SECTION instead of QemuMutex because this file does not include
+ * QEMU: that is the property test-coda.sh makes executable. */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include "winq-queue.h"
@@ -30,15 +29,16 @@
 static CRITICAL_SECTION coda_lucchetto;
 static bool coda_pronta;
 
-/* L'anello.
+/* The ring.
  *
- * "quanti" e non due indici liberi: con la sola testa e la sola coda, PIENO e
- * VUOTO sono lo stesso stato, e distinguerli costa o uno slot sprecato o un
- * contatore. Il contatore si legge senza doverci pensare, e qui la differenza
- * fra pieno e vuoto e' la differenza fra scartare un evento e non scartarlo. */
+ * "quanti" instead of two free indices: with only head and tail, FULL and EMPTY
+ * are the same state, and distinguishing them costs either a wasted slot or a
+ * counter. A counter reads without thinking, and here the difference between
+ * full and empty is the difference between dropping an event and not dropping
+ * it. */
 static WinqRec coda_anello[WINQ_CODA_QUANTI];
-static int coda_testa;      /* il prossimo da consegnare */
-static int coda_quanti;     /* quanti ce ne sono adesso */
+static int coda_testa;      /* next item to deliver */
+static int coda_quanti;     /* how many are currently queued */
 static unsigned long coda_scartati;
 
 void winq_coda_init(void)
@@ -54,9 +54,9 @@ bool winq_coda_metti(const WinqRec *r)
 {
     bool esito;
 
-    /* Prima di winq_coda_init il lucchetto non esiste, e prenderlo sarebbe un
-     * accesso a memoria non inizializzata. Si rifiuta invece di rischiare: un
-     * evento perso prima che la finestra esista non e' un evento. */
+    /* Before winq_coda_init the lock does not exist, and acquiring it would
+     * touch uninitialized memory. Refuse instead of risking it: an event lost
+     * before the window exists is not an event. */
     if (!coda_pronta) {
         return false;
     }
@@ -83,8 +83,8 @@ bool winq_coda_prendi(WinqRec *r)
     }
     EnterCriticalSection(&coda_lucchetto);
     if (!coda_quanti) {
-        /* *r NON si tocca: il chiamante puo' averci qualcosa, e azzerarlo qui
-         * sarebbe un effetto collaterale che nessuna firma dichiara. */
+        /* Leave *r untouched: the caller may already have something in it, and
+         * clearing it here would be an undocumented side effect. */
         esito = false;
     } else {
         *r = coda_anello[coda_testa];

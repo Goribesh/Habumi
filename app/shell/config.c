@@ -2,18 +2,17 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full text
+ * is in the LICENSE file at the root of this repository.
  */
 
-/* config.c -- il file di configurazione.
+/* config.c -- the configuration file.
  *
- * PERCHE' NON FALLISCE MAI. Un file di configurazione che impedisce l'avvio e'
- * un file che nessuno modifica: al primo errore di battitura l'utente torna
- * allo script e non ci riprova. Si parte dai default, si applica cio' che si
- * riesce a leggere, e ogni riga ignorata finisce nel registro CON LA RAGIONE --
- * "porta_adb=5555 ignorata: 5554-5585 e' l'intervallo che adb esplora per
- * scoprire gli emulatori", non "valore non valido". */
+ * WHY IT NEVER FAILS. A config file that blocks startup is a file nobody
+ * edits: on the first typo the user goes back to the script and never tries
+ * again. Start from defaults, apply what parses, and log every ignored line
+ * WITH THE REASON -- "porta_adb=5555 ignored: 5554-5585 is the range adb scans
+ * to discover emulators", not "invalid value". */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,17 +26,17 @@ void config_default(Config *c)
     c->altezza = 800;
     c->riprove = 3;
     c->porta_adb = 15555;
-    /* Una porta sola sopra quella di adb, e comunque lontana da 5554..5585: e'
-     * la porta del canale degli appunti condivisi, che il guscio ascolta su
-     * 127.0.0.1 e l'app del guest chiama come 10.0.2.2. */
+    /* One port above adb's, and still far from 5554..5585: this is the shared
+     * clipboard channel port, which the shell listens on at 127.0.0.1 and the
+     * guest app calls as 10.0.2.2. */
     c->porta_appunti = 15556;
     strcpy(c->gl, "wgl");
-    /* Senza attesa dal 13/08/2026, e il perche' sta sul campo in shell.h:
-     * 257 us per commutazione con l'attesa contro 26-29 senza, misurati. */
+    /* No wait since 13/08/2026, see the field comment in shell.h for why:
+     * 257 us per context switch with the wait vs. 26-29 without, measured. */
     c->gl_attesa_flush = false;
-    /* Acceso dal 01/08/2026: il kernel del guest ha virtio-snd builtin, quindi
-     * /dev/snd esiste e l'HAL lo apre. Prima era spento perche' il dispositivo
-     * non aveva nessuno che lo aprisse. */
+    /* On since 01/08/2026: the guest kernel has virtio-snd built in, so
+     * /dev/snd exists and the HAL opens it. It used to be off because nothing
+     * opened the device. */
     c->audio = true;
     c->scala_guest = false;
     c->hz = 0;
@@ -55,7 +54,7 @@ int config_hz_effettivi(const Config *c, bool batteria)
     return c->hz;
 }
 
-/* Toglie spazi in testa e in coda, in posto. */
+/* Trims leading and trailing whitespace in place. */
 static char *pota(char *s)
 {
     char *fine;
@@ -72,14 +71,12 @@ static char *pota(char *s)
     return s;
 }
 
-/* Esito della sola interpretazione (parse + controllo dell'intervallo), senza
- * scrivere nel registro: intero() e intero_o_zero() vogliono messaggi diversi
- * per lo stesso guasto (il secondo deve nominare lo zero speciale), quindi il
- * messaggio resta a ciascun chiamante. Cio' che serve condiviso -- strtol, il
- * controllo del resto, il confronto con l'intervallo -- vive qui una volta
- * sola: prima intero_o_zero copiava queste tre righe, e un domani che
- * cambiasse solo intero() (per esempio un controllo di overflow) non si
- * sarebbe propagato all'altra senza che nessuno se ne accorgesse. */
+/* Outcome of parsing alone (parse + range check), without logging: intero()
+ * and intero_o_zero() want different messages for the same error (the second
+ * must name the special zero), so each caller keeps its message. The shared
+ * part -- strtol, trailing-char check, range comparison -- lives here once:
+ * previously intero_o_zero copied these three lines, so a future change only
+ * in intero() (e.g., an overflow check) would not propagate to the other. */
 typedef enum {
     INTERO_OK,
     INTERO_NON_NUMERICO,
@@ -122,12 +119,11 @@ static bool intero(const char *v, int min, int max, int *dove,
     }
 }
 
-/* Come intero(), ma per chiavi con un valore speciale (0) fuori dall'intervallo
- * pieno: hz (0 = automatico, o 24..240) e densita (0 = non toccare, o
- * 120..640) hanno la stessa forma. Delega a interpreta_intero() la parte che
- * condivide con intero() (parse e controllo dell'intervallo): la sola cosa
- * propria di questa funzione e' trattare lo zero come un valore a se', e dirlo
- * nel messaggio di rifiuto. */
+/* Like intero(), but for keys with a special value (0) outside the main range:
+ * hz (0 = automatic, or 24..240) and densita (0 = unchanged, or 120..640) have
+ * the same shape. Delegates the shared parse and range check to
+ * interpreta_intero(): this function's only job is treating zero as valid on
+ * its own, and saying so in the rejection message. */
 static bool intero_o_zero(const char *v, int min, int max, int *dove,
                           const char *chiave, const char *zero_significa)
 {
@@ -139,9 +135,9 @@ static bool intero_o_zero(const char *v, int min, int max, int *dove,
                                   "number. Staying at %d.", chiave, v, *dove);
         return false;
     }
-    /* Lo zero e' un valore valido a se', qualunque cosa dica l'intervallo
-     * pieno (che parte da un minimo positivo): va riconosciuto PRIMA di
-     * guardare INTERO_FUORI_INTERVALLO, o un min > 0 lo rifiuterebbe. */
+    /* Zero is a valid value by itself, whatever the full range says (it starts
+     * at a positive minimum): recognize it BEFORE checking
+     * INTERO_FUORI_INTERVALLO, or a min > 0 would reject it. */
     if (n == 0) {
         *dove = 0;
         return true;
@@ -162,18 +158,17 @@ void config_carica(Config *c, const char *percorso)
     FILE *f = fopen(percorso, "rb");
     char riga[512];
     int numero = 0;
-    /* PORTA_APPUNTI NON SI APPLICA DENTRO IL CICLO, e non e' una complicazione
-     * gratuita: uno dei suoi tre rifiuti e' "uguale a porta_adb", e dentro il
-     * ciclo il confronto userebbe il porta_adb del momento -- cioe' l'esito
-     * dipenderebbe dall'ORDINE delle due righe nel file. Con
+    /* PORTA_APPUNTI IS NOT APPLIED INSIDE THE LOOP, and that is not gratuitous
+     * complexity: one of its three rejections is "same as porta_adb", and
+     * inside the loop that check would use the porta_adb seen so far -- so the
+     * outcome would depend on the ORDER of the two lines in the file. With
      *     porta_appunti=16000
      *     porta_adb=16000
-     * il controllo immediato avrebbe accettato entrambe (a quel punto porta_adb
-     * vale ancora 15555) e le due porte sarebbero finite uguali senza che
-     * nessuno lo dicesse: il server degli appunti non si sarebbe messo in
-     * ascolto, e la ragione sarebbe stata un WSAEADDRINUSE che non nomina la
-     * causa. Si tiene da parte il valore letto e si decide dopo il ciclo, quando
-     * porta_adb e' definitivo. -1 = la chiave non c'era. */
+     * an immediate check would accept both (porta_adb is still 15555 then) and
+     * both ports would end up equal with no warning: the clipboard server would
+     * fail to listen, leaving a WSAEADDRINUSE that does not name the cause.
+     * Hold the parsed value aside and decide after the loop, when porta_adb is
+     * final. -1 = the key was absent. */
     int appunti_letto = -1;
 
     if (!f) {
@@ -214,12 +209,12 @@ void config_carica(Config *c, const char *percorso)
             int p = c->porta_adb;
 
             if (intero(valore, 1024, 65535, &p, "adb_port")) {
-                /* MISURATO: adb esplora 5554-5585 in coppie per scoprire gli
-                 * emulatori. Con la nostra porta in quell'intervallo adb la
-                 * prende per un emulatore, inventa un'entrata "emulator-5554" e
-                 * lascia OFFLINE sia quella sia la nostra -- con adbd che nel
-                 * guest gira regolarmente. Il guasto e' intermittente perche'
-                 * dipende dai tempi: ha funzionato per ore e poi ha smesso. */
+                /* MEASURED: adb scans 5554-5585 in pairs to discover
+                 * emulators. With our port in that range adb mistakes it for
+                 * an emulator, invents an "emulator-5554" entry, and leaves
+                 * BOTH it and ours OFFLINE -- even while adbd runs fine inside
+                 * the guest. The fault is intermittent because it depends on
+                 * timing: it worked for hours and then stopped. */
                 if (p >= 5554 && p <= 5585) {
                     registro_riga(REG_GUSCIO, "config: adb_port=%d "
                                   "ignored -- 5554-5585 is the range adb "
@@ -233,9 +228,8 @@ void config_carica(Config *c, const char *percorso)
         } else if (!strcmp(chiave, "clipboard_port")) {
             int p = c->porta_appunti;
 
-            /* Qui si controlla SOLO l'intervallo generale: gli altri due
-             * rifiuti stanno dopo il ciclo, vedi la dichiarazione di
-             * appunti_letto per il perche'. */
+            /* Only the general range is checked here: the other two rejections
+             * live after the loop, see appunti_letto's declaration for why. */
             if (intero(valore, 1024, 65535, &p, "clipboard_port")) {
                 appunti_letto = p;
             }
@@ -282,9 +276,9 @@ void config_carica(Config *c, const char *percorso)
             if (var_da_testo(valore, &v)) {
                 c->variante = v;
             } else {
-                /* Non e' fatale: si avvia la vanilla e lo si dice. Fermare
-                 * l'emulatore per una parola sbagliata in un file di
-                 * configurazione sarebbe peggio del difetto. */
+                /* Not fatal: boot vanilla and say so. Stopping the emulator
+                 * over a misspelled word in a config file would be worse than
+                 * the defect. */
                 registro_riga(REG_GUSCIO,
                               "config: unknown variant \"%s\", "
                               "using vanilla", valore);
@@ -304,15 +298,14 @@ void config_carica(Config *c, const char *percorso)
     }
     fclose(f);
 
-    /* --- i due rifiuti di porta_appunti che dipendono dal resto del file --- */
+    /* --- the two porta_appunti rejections that depend on the rest of the file --- */
     if (appunti_letto >= 0) {
         if (appunti_letto >= 5554 && appunti_letto <= 5585) {
-            /* Lo stesso intervallo vietato a porta_adb, e per lo stesso motivo
-             * MISURATO: adb lo esplora in coppie per scoprire gli emulatori.
-             * Non e' la nostra porta di adb, ma e' comunque una porta che adb
-             * andra' a sondare, e una connessione di adb sul canale degli
-             * appunti manderebbe byte che non sono trame -- il server
-             * chiuderebbe e riaprirebbe senza che nulla dica perche'. */
+            /* Same range forbidden for porta_adb, and for the same MEASURED
+             * reason: adb scans it in pairs to discover emulators. It is not
+             * our adb port, but adb will still probe it, and an adb connection
+             * on the clipboard channel would send non-frame bytes -- the
+             * server would close and reopen with nothing saying why. */
             registro_riga(REG_GUSCIO, "config: clipboard_port=%d "
                           "ignored -- 5554-5585 is the range adb scans "
                           "to discover emulators (see adb_port). "
@@ -326,11 +319,11 @@ void config_carica(Config *c, const char *percorso)
             c->porta_appunti = appunti_letto;
         }
     }
-    /* Ci si arriva in un modo solo: dando a porta_adb il valore che porta_appunti
-     * ha per default, senza scrivere porta_appunti. Nessun valore e' stato
-     * rifiutato -- sono validi entrambi -- ma il server degli appunti non
-     * riuscira' a legarsi a una porta che QEMU sta gia' usando, e senza questa
-     * riga la sola traccia sarebbe un errore di bind che non nomina la causa. */
+    /* Reached only one way: setting porta_adb to porta_appunti's default value
+     * without specifying porta_appunti. Neither value was rejected -- both are
+     * valid -- but the clipboard server will fail to bind a port QEMU already
+     * uses, and without this line the only trace would be a bind error that
+     * does not name the cause. */
     if (c->porta_appunti == c->porta_adb) {
         registro_riga(REG_GUSCIO, "config: adb_port and clipboard_port "
                       "are the same (%d): the clipboard server will not be "

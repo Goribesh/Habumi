@@ -2,33 +2,33 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full text
+ * is in the LICENSE file at the root of this repository.
  */
 
-/* shell.h -- tipi condivisi e firme del guscio.
+/* shell.h -- shared types and signatures of the shell.
  *
- * Un solo header per tutti i moduli, di proposito: sono sei file che si
- * conoscono a vicenda, e sette header separati costringerebbero a inseguire
- * inclusioni per una dichiarazione. Quando un modulo crescera' abbastanza da
- * volere il proprio header, lo si separera' allora. */
+ * One header for all modules on purpose: these are a handful of files that
+ * know each other, and separate headers would force chasing includes for a
+ * single declaration. When a module grows enough to want its own header, split
+ * it then. */
 #ifndef GUSCIO_H
 #define GUSCIO_H
 
 #include <stdarg.h>
 #include <stdbool.h>
-#include <stdio.h>   /* FILE, per archivio_non_ereditare */
+#include <stdio.h>   /* FILE, for archivio_non_ereditare */
 
-/* variants.h serve solo per VarNome, il tipo del campo Config.variante qui
- * sotto: e' un'inclusione di un header, non di un modulo. variants.c resta
- * PURO e non conosce shell.h (vedi il commento in testa a variants.h) --
- * chi include questo file per il tipo non gli chiede nulla in cambio. */
+/* variants.h is included only for VarNome, the type of Config.variante below:
+ * it includes a header, not a module. variants.c stays PURE and does not know
+ * shell.h (see the comment at the top of variants.h) -- anyone including this
+ * file for the type asks nothing of it in return. */
 #include "variants.h"
 
 /* --- log.c -------------------------------------------------------- */
 
-/* Le tre sorgenti che scrivono nel log. Il prefisso serve a chi legge: una
- * riga del guest e una decisione del guscio si somigliano troppo senza. */
+/* The three sources that write to the log. The prefix helps readers: a guest
+ * line and a shell decision look too similar without it. */
 typedef enum {
     REG_GUSCIO,
     REG_QEMU,
@@ -38,17 +38,16 @@ typedef enum {
 void registro_apri(void);
 void registro_riga(RegSorgente sorgente, const char *fmt, ...);
 
-/* Copia in buf le righe non ancora consegnate, separate da "\r\n" (che e'
- * quello che vuole il controllo EDIT di Win32), termina con '\0', e ritorna i
- * byte scritti. Zero se non c'e' nulla di nuovo. Cio' che esce non torna.
+/* Copies undelivered lines into buf, separated by "\r\n" (what Win32 EDIT
+ * expects), NUL-terminated, returning bytes written. Zero if nothing new. What
+ * comes out is consumed.
  *
- * Se una riga (gia' col suo prefisso) non entra in max e nessun'altra riga e'
- * ancora stata copiata in questa chiamata, la riga viene comunque CONSUMATA:
- * si copia troncata cio' che ci sta, terminando con "..." per rendere
- * visibile il taglio, e si ritorna un valore maggiore di zero. Il chiamante
- * deve poter contare sul progresso: fermarsi senza consumare farebbe
- * incontrare alla chiamata successiva la stessa riga e la stessa condizione,
- * bloccando chi legge per sempre invece di solo ritardarlo. */
+ * If a line (including its prefix) does not fit in max and no other line has
+ * been copied in this call yet, it is still CONSUMED: copy what fits truncated,
+ * ending with "..." to make the cut visible, and return > 0. The caller must
+ * be able to count on progress: stopping without consuming would hit the same
+ * line and condition on the next call, stalling the reader forever instead of
+ * merely delaying it. */
 int registro_nuove(char *buf, int max);
 void registro_chiudi(void);
 
@@ -60,217 +59,203 @@ typedef struct {
     int larghezza;    /* px, 320..8192 */
     int altezza;      /* px, 320..8192 */
     int riprove;      /* 1..10   */
-    int porta_adb;    /* 1024..65535, e MAI 5554..5585 */
-    /* La porta su cui il guscio ascolta il canale degli appunti condivisi.
-     * Stessi due divieti di porta_adb e per le stesse ragioni -- mai
-     * 5554..5585, che adb esplora per scoprire gli emulatori -- piu' un terzo:
-     * mai uguale a porta_adb, perche' due server non possono mettersi in
-     * ascolto sulla stessa porta. Il confronto con porta_adb si fa DOPO aver
-     * letto tutto il file, o l'esito dipenderebbe dall'ordine delle righe:
-     * vedi config.c. */
+    int porta_adb;    /* 1024..65535, and NEVER 5554..5585 */
+    /* The port the shell listens on for the shared clipboard channel.
+     * Same two bans as porta_adb for the same reasons -- never 5554..5585,
+     * which adb scans to discover emulators -- plus a third: never equal to
+     * porta_adb, because two servers cannot listen on the same port. That
+     * comparison runs AFTER reading the whole file, or the outcome would
+     * depend on line order: see config.c. */
     int porta_appunti;
-    char gl[16];      /* "wgl" oppure "angle" */
-    /* Conservare ST_FLUSH_WAIT uscendo da un contesto GL condiviso, cioe' il
-     * comportamento di serie del frontend WGL di Mesa: un flush PIU' l'attesa
-     * che la GPU abbia finito, a ogni cambio di contesto. Default (del codice)
-     * false, cioe' NON si aspetta, e non e' una scelta a occhio -- il costo di
-     * una commutazione e' MISURATO, 257 us con l'attesa contro 26-29 senza, con
-     * il ciclo principale che passa dal 69% al 37% del secondo e glmark2 da
-     * 803-856 a 1322-1463 (tabella in qemu/PRESTAZIONI.md, 13/08/2026, tre
-     * misure contro due). Il cancello visivo sullo sfarfallio -- cio' per cui a
-     * monte l'attesa era stata aggiunta -- e' stato dato sulla finestra vera e
-     * non ha mostrato niente.
-     * Vale solo con gl=wgl: e' una variabile della nostra opengl32.dll, e sul
-     * percorso ANGLE non esiste nessuno che la legga. */
+    char gl[16];      /* "wgl" or "angle" */
+    /* Keep ST_FLUSH_WAIT when leaving a shared GL context, i.e., Mesa's stock
+     * WGL frontend behavior: a flush PLUS waiting for the GPU to finish on
+     * every context switch. Code default is false (do NOT wait), not a guess
+     * -- switch cost is MEASURED: 257 us with the wait vs. 26-29 without,
+     * main loop dropping from 69% to 37% of a second and glmark2 rising from
+     * 803-856 to 1322-1463 (table in qemu/PRESTAZIONI.md, 13/08/2026, three
+     * runs vs. two). The visual flicker gate -- why the wait was originally
+     * added -- was run on the real window and showed nothing.
+     * Applies only with gl=wgl: it is a variable of our opengl32.dll, and on
+     * the ANGLE path nothing reads it. */
     bool gl_attesa_flush;
-    bool audio;       /* aggancio: oggi il guest non ha /dev/snd */
-    /* Moltiplicare la risoluzione del guest per la scala dello schermo. Default
-     * (del codice) false: chi non scrive la chiave in config.txt non
-     * paga nulla. NON e' piu' una leva ignota: il costo a 2560x1600 (200% su
-     * questa macchina) e' MISURATO (tabella in qemu/PRESTAZIONI.md, ripetuta
-     * nel commento della chiave in runtime/bin/config.txt), e la
-     * densita' che Android calcolerebbe dall'EDID alla risoluzione alzata --
-     * sbagliata di suo -- viene corretta dalla chiave densita' qui sotto. */
+    bool audio;       /* hook: today the guest has no /dev/snd */
+    /* Multiply guest resolution by display scale. Code default is false:
+     * anyone who omits the key in config.txt pays nothing. No longer an
+     * unknown lever: the cost at 2560x1600 (200% on this machine) is MEASURED
+     * (table in qemu/PRESTAZIONI.md, repeated in the key comment in
+     * runtime/bin/config.txt), and the density Android derives from EDID at
+     * the raised resolution -- wrong by itself -- is corrected by densita
+     * below. */
     bool scala_guest;
-    /* Frequenza da annunciare al guest, 0 = automatico (winq legge il pannello
-     * con GetDeviceCaps(VREFRESH), il comportamento di oggi), oppure 24..240.
-     * Arriva a QEMU per ambiente (WINQ_HZ), non per riga di comando: vedi il
-     * commento in vm.c dove si imposta, accanto a WINQ_GL. Vedi il commento
-     * della chiave in runtime/bin/config.txt per la misura che ha
-     * deciso 120 come default spedito, e winq-window.c (winq_hz_da_annunciare)
-     * per come winq la usa DAVVERO in entrambi i punti che decidono la
-     * frequenza -- prima uno solo dei due la leggeva. */
+    /* Refresh rate announced to the guest, 0 = automatic (winq reads the panel
+     * with GetDeviceCaps(VREFRESH), today's behavior), or 24..240. Reaches QEMU
+     * via environment (WINQ_HZ), not command line: see the comment in vm.c
+     * where it is set next to WINQ_GL. See the key comment in
+     * runtime/bin/config.txt for the measurement behind shipping 120 as
+     * default, and winq-window.c (winq_hz_da_annunciare) for how winq ACTUALLY
+     * uses it at both places deciding refresh rate -- previously only one read
+     * it. */
     int hz;
-    /* Frequenza all'avvio a batteria, 0 = stessa scelta di hz. Non aumenta
-     * una hz esplicita piu' bassa e non cambia durante una VM gia' avviata. */
+    /* Refresh rate when booting on battery, 0 = same choice as hz. Does not
+     * raise a lower explicit hz and does not change while a VM is running. */
     int hz_batteria;
-    /* Densita' logica da imporre al guest con "wm density", 0 = non toccare
-     * (comportamento di oggi). Applicata UNA VOLTA da main.c appena Android e'
-     * pronto (VM_PRONTO), non da qui: config.c non parla con adb. Vedi il
-     * commento della chiave in runtime/bin/config.txt per la ragione
-     * (l'EDID e la densita' sbagliata che ne segue a una risoluzione alzata)
-     * e main.c per il fatto verificato che "wm density" scrive in /data e
-     * quindi persiste finche' data.img non cambia. */
+    /* Logical density imposed on the guest via "wm density", 0 = unchanged
+     * (today's behavior). Applied ONCE by main.c as soon as Android is ready
+     * (VM_PRONTO), not here: config.c does not speak adb. See the key comment
+     * in runtime/bin/config.txt for the reason (EDID and the wrong density
+     * following a raised resolution) and main.c for the verified fact that
+     * "wm density" writes to /data and thus persists until data.img changes. */
     int densita;
-    /* Quale immagine di Android si avvia: VAR_VANILLA (default) o VAR_GAPPS.
-     * I due percorsi (immagine + dati) vengono dalla tabella di variants.c
-     * tramite var_percorsi, che vm.c consulta invece di cablare i nomi.
-     * vendor.img resta lo stesso per entrambe le varianti, perche' tutte le
-     * personalizzazioni del progetto -- nome GodziDroid, animazione, appunti,
-     * asound.conf, permessi dei nodi -- viaggiano nell'initramfs. */
+    /* Which Android image boots: VAR_VANILLA (default) or VAR_GAPPS. The two
+     * paths (image + data) come from variants.c's table via var_percorsi,
+     * which vm.c calls instead of hardcoding names. vendor.img stays the same
+     * for both variants because all project customizations -- GodziDroid name,
+     * boot animation, clipboard, asound.conf, node permissions -- travel in
+     * the initramfs. */
     VarNome variante;
 } Config;
 
 void config_default(Config *c);
 int config_hz_effettivi(const Config *c, bool batteria);
 
-/* Non fallisce mai: parte dai default, applica cio' che riesce a leggere, e
- * scrive nel registro ogni riga ignorata con la sua ragione. */
+/* Never fails: starts from defaults, applies what parses, and logs every
+ * ignored line with its reason. */
 void config_carica(Config *c, const char *percorso);
 
-/* --- percorsi accanto all'eseguibile ------------------------------------- */
+/* --- paths next to the executable ---------------------------------------- */
 
-/* Costruisce in dove il percorso di nome, nella cartella dell'eseguibile
- * corrente (via GetModuleFileNameA). UNICA implementazione di questa logica:
- * adb_percorso (per adb.exe) e il caricamento di config.txt in main.c
- * la condividono.
+/* Builds the path of nome in the current executable's folder into dove (via
+ * GetModuleFileNameA). SINGLE implementation of this logic: adb_percorso (for
+ * adb.exe) and config.txt loading in main.c share it.
  *
- * SENZA QUESTA CONDIVISIONE il file di configurazione che il prodotto spedisce
- * non fa NIENTE: le immagini in guest/images/... vogliono cwd = radice del
- * progetto (dove config.txt non c'e' se letto dalla cartella
- * corrente), mentre lanciando da runtime/bin/ la configurazione si
- * leggerebbe ma mancherebbero le immagini. La lettura di config.txt e
- * di adb.exe non dipende quindi dalla cwd per niente: usa il percorso del
- * modulo, come gia' fa adb_percorso. E' la duplicazione gemella di quella
- * gia' unificata per adb_percorso (vedi il commento la'): sopravvissuta
- * perche' i due usi stavano in due task diversi. Non crearne una terza
- * copia. La cwd stessa la impone il prodotto da solo, PRIMA di tutto il
- * resto: vedi guscio_radice_imposta qui sotto. */
+ * WITHOUT THIS SHARING the config file shipped by the product does NOTHING:
+ * images in guest/images/... expect cwd = project root (where config.txt is
+ * absent if read from cwd), whereas running from runtime/bin/ reads the config
+ * but misses the images. Reading config.txt and adb.exe therefore does not
+ * depend on cwd at all: it uses the module path, as adb_percorso already did.
+ * Twin duplication of the one already unified for adb_percorso (see its
+ * comment): it survived because the two uses lived in different tasks. Do not
+ * make a third copy. The cwd itself is set by the product BEFORE everything
+ * else: see guscio_radice_imposta below. */
 void guscio_percorso_accanto(const char *nome, char *dove, int max);
 
-/* --- la radice del prodotto ----------------------------------------------
+/* --- product root --------------------------------------------------------
  *
- * IL BLOCCANTE 3 DELLA REVISIONE FINALE, misurato lanciando il pacchetto
- * spedito con la cwd che Esplora risorse impone al doppio clic
- * (runtime\bin\, dove sta l'eseguibile): ZERO processi, nessuna finestra,
- * nessun QEMU, nessun registro. Le immagini in guest/images/... si
- * risolvono rispetto alla cwd (vedi vm.c e log.c), e da runtime\bin\
- * quelle cartelle non ci sono: il prodotto usciva in silenzio.
+ * FINAL-REVIEW BLOCKER 3, measured by launching the shipped package with the
+ * cwd Explorer sets on double-click (runtime\bin\, where the executable sits):
+ * ZERO processes, no window, no QEMU, no log. Images in guest/images/...
+ * resolve relative to cwd (see vm.c and log.c), and from runtime\bin\ those
+ * folders do not exist: the product exited silently.
  *
- * IL RIMEDIO: il prodotto si sceglie la cwd DA SOLO, prima di leggere o
- * scrivere qualunque percorso relativo. guscio_radice_calcola e
- * guscio_radice_verifica sono la parte PURA -- niente Win32, solo stringhe e
- * (per la verifica) una lettura del disco -- e si provano senza un
- * eseguibile vero da spostare in giro. guscio_radice_imposta e' l'unica
- * chiamante di produzione: prende l'eseguibile vero da GetModuleFileNameA e,
- * se la verifica passa, applica SetCurrentDirectoryA. */
+ * THE FIX: the product picks its own cwd BEFORE reading or writing any
+ * relative path. guscio_radice_calcola and guscio_radice_verifica are the PURE
+ * part -- no Win32, just strings and (for verification) one disk check --
+ * testable without moving a real executable around. guscio_radice_imposta is
+ * the sole production caller: it reads the real executable via
+ * GetModuleFileNameA and, if verification passes, calls SetCurrentDirectoryA. */
 
-/* Calcola in radice la RADICE del prodotto a partire da eseguibile, il
- * percorso completo di un eseguibile che sta in
- * <radice>\runtime\bin\qualcosa.exe: la cartella dell'eseguibile e' un
- * livello sotto "runtime\bin", quindi la radice e' due livelli sopra quella
- * cartella -- tre tagli all'ultima barra in tutto, contando quello che toglie
- * il nome del file. Funzione pura, senza toccare il disco.
+/* Computes the product ROOT into radice from eseguibile, the full path of an
+ * executable living at <root>\runtime\bin\something.exe: its folder is one
+ * level below "runtime\bin", so root is two levels above that folder -- three
+ * trims at the last backslash total, counting the one dropping the filename.
+ * Pure function, does not touch disk.
  *
- * Ritorna false (radice non toccata) se eseguibile non ha almeno tre barre:
- * capiterebbe solo con un percorso degenere da GetModuleFileNameA, e in quel
- * caso non c'e' una radice da calcolare, non solo da verificare dopo. */
+ * Returns false (radice untouched) if eseguibile lacks at least three
+ * backslashes: only happens with a degenerate path from GetModuleFileNameA,
+ * where there is no root to compute, not just verify later. */
 bool guscio_radice_calcola(const char *eseguibile, char *radice, int max);
 
-/* Verifica che radice sia DAVVERO la radice del prodotto, controllando che al
- * suo interno esista runtime\bin\config.txt -- il file che il
- * pacchetto di rilascio spedisce sempre (vedi .gitignore) e che nessun'altra
- * cartella puo' avere per caso. Scrive SEMPRE in provato il percorso
- * controllato, verificato o no: e' cio' che finisce nel messaggio quando la
- * verifica fallisce, perche' un avvertimento che non nomina cosa ha cercato
- * non vale piu' del silenzio che sostituisce. */
+/* Verifies radice really IS the product root by checking for
+ * runtime\bin\config.txt inside it -- the file the release package always
+ * ships (see .gitignore) and no other folder can have by accident. ALWAYS
+ * writes the checked path into provato, verified or not: it goes into the
+ * message on failure, because a warning that does not name what it looked for
+ * is worth no more than the silence it replaces. */
 bool guscio_radice_verifica(const char *radice, char *provato, int max);
 
-/* Orchestrazione impura e UNICA chiamante di produzione delle due funzioni
- * pure sopra: prende l'eseguibile vero da GetModuleFileNameA, calcola e
- * verifica la radice e, se la verifica passa, la impone come cartella
- * corrente col SetCurrentDirectoryA. Scrive SEMPRE in radice la radice
- * calcolata (verificata o no) e in provato il percorso controllato dalla
- * verifica, cosi' il chiamante compone il messaggio -- di successo o di
- * fallimento -- senza ripetere il calcolo. Ritorna l'esito della verifica.
+/* Impure orchestration and SOLE production caller of the two pure functions
+ * above: gets the real executable from GetModuleFileNameA, computes and
+ * verifies root, and if verification passes sets it as cwd via
+ * SetCurrentDirectoryA. ALWAYS writes the computed root into radice (verified
+ * or not) and the checked path into provato so the caller formats the message
+ * -- success or failure -- without repeating the calculation. Returns the
+ * verification outcome.
  *
- * DEVE girare PRIMA di registro_apri(): quest'ultimo apre
- * guest/logs/shell.log con un percorso RELATIVO (vedi il commento
- * su REG_FILE_DEFAULT in log.c), e se la cwd cambiasse dopo, il registro
- * finirebbe scritto nel posto sbagliato -- lo stesso sintomo "il registro non
- * si apre in silenzio" gia' documentato li', capovolto: qui sarebbe il
- * registro ad aprirsi nel posto silenzioso. */
+ * MUST run BEFORE registro_apri(): it opens guest/logs/shell.log with a
+ * RELATIVE path (see REG_FILE_DEFAULT in log.c), and if cwd changed later,
+ * the log would be written to the wrong place -- the same "log silently fails
+ * to open" symptom already documented there, inverted: here the log would open
+ * in a silent place. */
 bool guscio_radice_imposta(char *radice, int max_radice, char *provato,
                            int max_provato);
 
 /* --- adb.c --------------------------------------------------------------- */
 
-/* Esegue "adb shell <comando>" e cattura lo stdout in uscita (terminato a '\0').
- * Ritorna true se adb esce con 0. uscita puo' essere NULL se non interessa. */
+/* Runs "adb shell <comando>" and captures stdout into uscita (NUL-terminated).
+ * Returns true if adb exits 0. uscita may be NULL if unneeded. */
 bool adb_esegui(const Config *c, const char *comando, char *uscita, int max);
 
-/* La riga di comando di adb, in un posto solo e senza eseguire niente: e' la
- * parte che si puo' provare. Ritorna la lunghezza scritta, 0 se non ci sta --
- * e in quel caso dest resta vuota, perche' una riga troncata e' un comando
- * DIVERSO, non un comando mancante. */
+/* adb's command line, in one place and without executing anything: the
+ * testable part. Returns length written, 0 if it does not fit -- leaving dest
+ * empty, because a truncated line is a DIFFERENT command, not a missing one. */
 int adb_riga(char *dest, int max, const char *adb, int porta, const char *coda);
 
-/* Copia in dest l'ultima riga non vuota di uscita, senza il \r finale. E' dove
- * adb scrive "Success" oppure "Failure [...]": il resto e' rumore. Ritorna la
- * lunghezza copiata, 0 se non c'e' niente da mostrare.
+/* Copies the last non-empty line of uscita into dest, without trailing \r.
+ * That is where adb prints "Success" or "Failure [...]": the rest is noise.
+ * Returns length copied, 0 if nothing to show.
  *
- * Si guarda l'USCITA e non il codice di ritorno perche' adb install esce 0
- * anche quando stampa Failure. Stava in apk.c come apk_ultima_riga, dove il
- * nome mentiva: legge l'uscita di adb, e serve identica al push. */
+ * Looks at OUTPUT, not exit code, because adb install exits 0 even when it
+ * prints Failure. Used to live in apk.c as apk_ultima_riga, a lying name: it
+ * reads adb output and push needs the exact same thing. */
 int adb_ultima_riga(const char *uscita, char *dest, int max);
 
-/* Quanto tempo concedere a un trasferimento di TOT byte in TOT file, in ms.
+/* How long to grant a transfer of byte bytes across file files, in ms.
  *
- * Non e' una scadenza di inattivita', e non per scelta: adb NON stampa il
- * progresso su un tubo rediretto -- misurato il 04/08/2026, 600 MB con sette
- * secondi di tubo muto, e l'unico flag che esiste (-q) serve a sopprimere il
- * progresso, non a pretenderlo. Vedi app/misure/pf-misure-preliminari.md.
- * Quindi il tempo si commisura al LAVORO invece di sorvegliare l'avanzamento.
+ * Not an idle timeout, and not by choice: adb does NOT print progress on a
+ * redirected pipe -- measured on 04/08/2026, 600 MB with seven seconds of
+ * silent pipe, and the only flag (-q) suppresses progress instead of enabling
+ * it. See app/misure/pf-misure-preliminari.md. So time scales with WORK rather
+ * than watching progress.
  *
- * DUE termini, e il secondo e' stato aggiunto dopo una misura che ha smentito la
- * prima versione: i byte da soli non bastano, perche' una cartella di file
- * piccoli costa tempo per FILE (~6,9 ms l'uno misurati) e byte quasi zero. Con i
- * soli byte, una cartella al tetto di 2000 file avrebbe avuto 20 s contro i ~14
- * che serve, cioe' un margine che si rompe sulla prima macchina piu' lenta.
- * PURA, perche' e' l'unica cosa di questo meccanismo che si puo' sbagliare. */
+ * TWO terms; the second was added after a measurement disproved v1: bytes
+ * alone are not enough, because a folder of small files costs time per FILE
+ * (~6.9 ms each measured) and almost zero bytes. With bytes alone, a folder at
+ * the 2000-file cap would get 20 s against ~14 needed -- a margin broken on
+ * the first slower machine. PURE, because it is the only part of this
+ * mechanism you can get wrong. */
 unsigned adb_scadenza_trasferimento(long long byte, int file);
 
-/* Come adb_esegui_grezzo ma con la scadenza DETTA dal chiamante, in ms.
+/* Like adb_esegui_grezzo but with a CALLER-provided timeout in ms.
  *
- * La usano push e install: un APK grosso sfonda i 20 s assoluti e veniva ucciso
- * a meta' installazione, quindi questo chiude anche un difetto latente del
- * trascinamento APK. Va chiamata da un THREAD: una scadenza lunga sul thread
- * della finestra la terrebbe ferma per tutto quel tempo. */
+ * Used by push and install: a large APK blows past the 20 s absolute cap and
+ * used to be killed mid-install, so this also fixes a latent drag-and-drop APK
+ * bug. Must be called from a THREAD: a long timeout on the window thread would
+ * freeze it for the whole duration. */
 bool adb_esegui_a_lungo(const Config *c, const char *coda, char *uscita,
                         int max, unsigned scadenza_ms);
 
-/* Esegue adb SENZA premettere "shell". Serve per i comandi che non sono comandi
- * di shell -- "install" e' il primo -- e adb_esegui ci si appoggia. */
+/* Runs adb WITHOUT leading "shell". For non-shell commands -- "install" is the
+ * first -- and adb_esegui builds on it. */
 bool adb_esegui_grezzo(const Config *c, const char *coda, char *uscita, int max);
 
-/* true quando il guest ha sys.boot_completed=1. E' la fonte AUTOREVOLE: la
- * regex sulla seriale e' un'inferenza su un file di testo. */
+/* true when the guest has sys.boot_completed=1. AUTHORITATIVE source: the
+ * regex on the serial log is an inference over a text file. */
 bool adb_pronto(const Config *c);
 
-/* Manda un tasto. keycode e' un nome Android, per esempio "KEYCODE_HOME".
- * MISURATO: questa via funziona, mentre i tasti hardware veri mandati col
- * monitor di QEMU arrivano al kernel e Android li ignora. */
+/* Sends a key. keycode is an Android name, e.g., "KEYCODE_HOME". MEASURED:
+ * this path works, whereas real hardware keys sent via the QEMU monitor reach
+ * the kernel and Android ignores them. */
 bool adb_keyevent(const Config *c, const char *keycode);
 
-/* Costruisce in dove il percorso di adb.exe, accanto all'eseguibile corrente.
- * Un involucro sottile su guscio_percorso_accanto (vedi sopra): adb_esegui/
- * adb_collega e vm_verifica_file la condividono, cosi' non esistono due copie
- * della stessa costruzione che possano divergere in silenzio (la revisione
- * del Task 3 ne ha trovate gia' due, e diverse). */
+/* Builds adb.exe's path next to the current executable into dove. Thin wrapper
+ * over guscio_percorso_accanto (above): adb_esegui/adb_collega and
+ * vm_verifica_file share it so there are no two copies that can diverge
+ * silently (Task 3 review already found two, and they differed). */
 void adb_percorso(char *dove, int max);
 
-/* Spegne Android pulito. MISURATO: la seriale chiude con "reboot: Power down" e
- * QEMU esce da se' in 7 s. */
+/* Shuts Android down cleanly. MEASURED: serial ends with "reboot: Power down"
+ * and QEMU exits on its own in 7 s. */
 bool adb_spegni(const Config *c);
 
 /* Nonblocking shutdown client; poll from the VM timer and always close it.
@@ -286,9 +271,9 @@ AdbSpegniStato adb_spegni_passo(AdbSpegnimento *richiesta);
 /* False retains ownership: cancellation has not completed yet. */
 bool adb_spegni_chiudi(AdbSpegnimento *richiesta);
 
-/* Controllo asincrono: boot completo e PID invariati di compositor/SystemUI in
- * due campioni distanti almeno un secondo. Connect e riprova se necessario.
- * Scadenza totale 20 secondi; non considera la seriale una prova di salute. */
+/* Asynchronous check: boot completed and unchanged compositor/SystemUI PIDs
+ * across two samples at least one second apart. Connects and retries if
+ * needed. Total deadline 20 seconds; does not treat serial as proof of health. */
 typedef struct AdbPreparazione AdbPreparazione;
 typedef enum { ADB_PRONTO_ATTESA, ADB_PRONTO_SI, ADB_PRONTO_NO } AdbProntoStato;
 AdbPreparazione *adb_pronto_avvia(const Config *c);
@@ -316,31 +301,30 @@ bool comandi_in_corso(void);
 /* VM timer fallback retries retained cancellation without dispatching commands. */
 void comandi_pulizia(void);
 
-/* Legge la risoluzione che il guest crede di avere, da "wm size". Serve a
- * verificare che una rotazione sia stata recepita. */
+/* Reads the resolution the guest thinks it has from "wm size". Used to verify
+ * that a rotation took effect. */
 bool adb_risoluzione_guest(const Config *c, int *w, int *h);
 
 /* --- vm.c -------------------------------------------------------------- */
 
-/* Scrive in buf gli argomenti per QEMU, senza il nome dell'eseguibile, e
- * ritorna i byte scritti (0 se non ci stanno). */
+/* Writes QEMU's arguments into buf without the executable name, returning
+ * bytes written (0 if they do not fit). */
 int vm_argomenti(const Config *c, char *buf, int max);
 
-/* Verifica che tutti i file necessari esistano. Se ne manca uno, ne scrive il
- * percorso in mancante e ritorna false. */
+/* Verifies that all required files exist. If one is missing, writes its path
+ * into mancante and returns false. */
 bool vm_verifica_file(const Config *c, char *mancante, int max);
 
-/* Ritorna il percorso indice-esimo dell'elenco dei file necessari PER LA
- * VARIANTE DATA, o NULL oltre la fine. UNICA fonte di verita' per quell'elenco:
- * vm_verifica_file la usa invece di scorrere un array direttamente, e le prove
- * la usano per controllare che l'elenco concordi con vm_argomenti. Gli ultimi
- * due indici sono le immagini di sistema e di dati DELLA VARIANTE data, prese
- * da var_percorsi -- la STESSA funzione che vm_argomenti chiama per scegliere
- * cosa passare a QEMU -- cosi' i due elenchi non possono divergere come e'
- * successo quando l'array era cablato sulla vanilla. */
+/* Returns the indice-th path in the required files list FOR THE GIVEN VARIANT,
+ * or NULL past the end. SINGLE source of truth for that list: vm_verifica_file
+ * calls it instead of walking an array directly, and tests use it to check
+ * agreement with vm_argomenti. The last two entries are the system and data
+ * images OF THE GIVEN VARIANT, fetched via var_percorsi -- the SAME function
+ * vm_argomenti calls to pick what QEMU gets -- so the two lists cannot
+ * diverge as happened when the array was hardcoded to vanilla. */
 const char *vm_file_necessario(VarNome variante, int indice);
 
-/* --- vm.c, ciclo di vita ----------------------------------------------- */
+/* --- vm.c, lifecycle --------------------------------------------------- */
 
 typedef enum {
     VM_PREPARA,
@@ -349,48 +333,47 @@ typedef enum {
     VM_ATTESA_ANDROID,
     VM_PRONTO,
     VM_SPEGNIMENTO,
-    VM_USCITO,        /* uscito perche' GLIELO ABBIAMO CHIESTO: il guscio chiude */
-    VM_MORTA,         /* uscito DA SE': il guscio resta aperto col registro */
+    VM_USCITO,        /* exited because WE ASKED: the shell closes */
+    VM_MORTA,         /* exited ON ITS OWN: the shell stays open with the log */
     VM_FALLITA
 } VmStato;
 
 void vm_apri(const Config *c);
 
-/* Fa avanzare la macchina. Da chiamare ogni 500 ms da un timer: nessun passo
- * blocca, perche' il guscio deve restare reattivo mentre il guest avvia. */
+/* Advances the state machine. Call every 500 ms from a timer: no step blocks,
+ * because the shell must stay responsive while the guest boots. */
 VmStato vm_passo(void);
 VmStato vm_stato(void);
 bool vm_viva(void);
 void vm_avvia_spegnimento(void);
 void vm_chiudi(void);
 
-/* Cosa fare quando l'utente chiude la finestra di Android, in funzione dello
- * stato in cui si trova la VM in quel momento. */
+/* What to do when the user closes the Android window, based on current VM
+ * state. */
 typedef enum {
-    CHIUSURA_SPEGNI,   /* avviare lo spegnimento pulito (adb reboot -p) */
-    CHIUSURA_ATTENDI,  /* uno spegnimento e' gia' in corso: non fare nulla */
-    CHIUSURA_DURA      /* nessuno spegnimento pulito e' possibile: uccidere */
+    CHIUSURA_SPEGNI,   /* start clean shutdown (adb reboot -p) */
+    CHIUSURA_ATTENDI,  /* shutdown already running: do nothing */
+    CHIUSURA_DURA      /* no clean shutdown possible: kill */
 } AzioneChiusura;
 
-/* Decide l'azione. ESTRATTA da main.c apposta: prima era un "if" a due rami
- * inline nel gestore di WM_APP+1, e nessuna prova poteva raggiungerla. E'
- * la decisione dietro il Bloccante Critico "chiudere due volte stacca la
- * corrente al guest": un secondo clic durante VM_SPEGNIMENTO finiva nello
- * stesso ramo di uscita dura di oggi, uccidendo QEMU a meta' di un
- * reboot -p su data.img montato cache=writeback. Vedi vm.c per la ragione
- * di ogni singolo stato. */
+/* Decides the action. EXTRACTED from main.c on purpose: it used to be a
+ * two-branch inline "if" in the WM_APP+1 handler that no test could reach. It
+ * is the decision behind the Critical Blocker "closing twice cuts power to the
+ * guest": a second click during VM_SPEGNIMENTO fell into the same hard-exit
+ * branch as before, killing QEMU mid reboot -p on cache=writeback data.img.
+ * See vm.c for the rationale of every single state. */
 AzioneChiusura vm_azione_chiusura(VmStato s);
 
-/* Quante righe di seriale sono arrivate dalla dichiarazione precedente dei due
- * minuti, mentre si aspetta sys.boot_completed. `dette` e' il totale
- * all'ultima dichiarazione, -1 se non ce n'e' stata ancora nessuna.
+/* How many serial lines arrived since the previous two-minute report while
+ * waiting for sys.boot_completed. `dette` is the total at the last report, -1
+ * if none has been logged yet.
  *
- * ESTRATTA per la stessa ragione di vm_azione_chiusura: prima era una
- * sottrazione dentro il gestore dello stato e nessuna prova poteva
- * raggiungerla. E' la decisione fra due messaggi opposti -- "vivo e lento" e
- * "l'avvio si e' fermato" -- e sbagliarla e' gia' costato: il messaggio unico
- * di prima ha mandato a cercare dove si era fermato un avvio che stava
- * procedendo, 51 volte di fila, su una sessione che poi e' riuscita. */
+ * EXTRACTED for the same reason as vm_azione_chiusura: it used to be a
+ * subtraction inside the state handler that no test could reach. It decides
+ * between two opposite messages -- "alive and slow" vs. "boot stalled" -- and
+ * getting it wrong already cost us: the old single message sent people looking
+ * for where a progressing boot had stalled, 51 times in a row, on a session
+ * that then succeeded. */
 int vm_righe_nuove(int totali, int dette);
 
 /* --- window.c -------------------------------------------------------- */
@@ -399,51 +382,49 @@ int vm_righe_nuove(int totali, int dette);
 
 bool finestra_apri(const Config *c);
 
-/* Da chiamare dal timer: riversa le righe nuove del registro nel pannello. */
+/* Call from the timer: flushes new log lines into the panel. */
 void finestra_passo(void);
 HWND finestra_handle(void);
 void finestra_schermo(int width, int height);
-/* Tab/Shift+Tab e Invio: solo i controlli del guscio, prima del dispatch. */
+/* Tab/Shift+Tab and Enter: shell controls only, before dispatch. */
 bool finestra_tastiera(const MSG *msg);
 void finestra_fase(const char *nome, const char *esito);
 void finestra_avviso(const char *text,bool capturing);
 void finestra_bottoni(bool attivi);
 void finestra_bottone_variante(bool attivo);
 
-/* Aggiorna SOLO l'etichetta del bottone "tasti" (tasti / tasti ON). Lo
- * stato acceso/spento vive in main.c e in nessun altro posto (vedi il
- * commento su ID_HOTKEY_TASTI in main.c): qui si scrive soltanto il testo
- * che main.c ha gia' deciso, stesso principio di finestra_fase, che riceve
- * l'esito gia' deciso invece di calcolarlo. */
+/* Updates ONLY the "Keys" button label (Keys / Keys On). The on/off state
+ * lives in main.c and nowhere else (see the comment on ID_HOTKEY_TASTI in
+ * main.c): this only writes the text main.c already chose, same principle as
+ * finestra_fase, which receives the decided outcome instead of computing it. */
 void finestra_bottone_tasti(bool accesa);
 
-/* I MESSAGGI DEL GUSCIO (WM_APP+1 chiusura, WM_APP+2 bottoni, i tre
- * GUSCIO_MSG_* piu' sotto) e chi li esegue: main.c registra qui la propria
- * funzione, e fin_wndproc gliela chiama.
+/* SHELL MESSAGES (WM_APP+1 close, WM_APP+2 buttons, the three GUSCIO_MSG_*
+ * below) and who handles them: main.c registers its handler here, and
+ * fin_wndproc calls it.
  *
- * PERCHE' NON BASTA GUARDARLI NEL CICLO DEI MESSAGGI, dove stavano. Sono
- * messaggi POSTATI A UNA FINESTRA: il ciclo di main() li vedeva perche'
- * controllava msg.message prima di DispatchMessage, ma quel ciclo non e'
- * l'unico a pompare. Ogni MessageBoxA e ogni TrackPopupMenu ne fa girare uno
- * PROPRIO, dentro USER32, che di quel controllo non sa nulla: si limita a
- * consegnarli a fin_wndproc, dove cadevano in DefWindowProcA e SPARIVANO.
+ * WHY WATCHING THEM IN THE MESSAGE LOOP (where they used to be) IS NOT
+ * ENOUGH. They are POSTED TO A WINDOW: main()'s loop saw them because it
+ * checked msg.message before DispatchMessage, but that loop is not the only
+ * one pumping. Every MessageBoxA and TrackPopupMenu runs its OWN loop inside
+ * USER32, which knows nothing about that check: it just hands them to
+ * fin_wndproc, where they fell into DefWindowProcA and VANISHED.
  *
- * COSA SI ROMPEVA, e non era un caso di scuola: WM_QUERYENDSESSION arriva
- * anche a finestra disabilitata da una modale, posta WM_APP+1, e quel WM_APP+1
- * veniva buttato -- durante un ARRESTO DI WINDOWS lo spegnimento pulito della
- * VM non partiva mai, e Android moriva di corrente staccata con data.img
- * montata cache=writeback. Stesso destino per un WM_CLOSE dal Gestione
- * attivita' e per un GUSCIO_MSG_VARIANTE_PRONTA arrivato mentre l'utente
- * guardava una conferma. La finestra di perdita si e' aperta quando la
- * conferma del cambio variante e' passata sul thread della finestra: prima la
- * modale girava altrove e il ciclo di main() continuava a pompare.
+ * WHAT BROKE, and not theoretically: WM_QUERYENDSESSION arrives even at a
+ * window disabled by a modal, posts WM_APP+1, and that WM_APP+1 was dropped
+ * -- during a WINDOWS SHUTDOWN the VM's clean shutdown never started, and
+ * Android died from power loss with cache=writeback data.img mounted. Same
+ * fate for WM_CLOSE from Task Manager and GUSCIO_MSG_VARIANTE_PRONTA arriving
+ * while the user viewed a confirmation. The loss window opened when the
+ * variant-switch confirmation moved onto the window thread: before, the modal
+ * ran elsewhere and main()'s loop kept pumping.
  *
- * Consegnarli dal wndproc li rende immuni: il wndproc lo chiamano TUTTI i
- * cicli, annidati compresi. */
+ * Dispatching them from wndproc makes them immune: ALL loops call wndproc,
+ * nested ones included. */
 typedef void (*FinMsgGuscio)(UINT msg, WPARAM wp, LPARAM lp);
 void finestra_messaggi_guscio(FinMsgGuscio f);
 
-/* Identificativi dei bottoni, usati anche da main.c per il cablaggio. */
+/* Button IDs, also used by main.c for wiring. */
 #define ID_POWER    1001
 #define ID_VOL_SU   1002
 #define ID_VOL_GIU  1003
@@ -463,7 +444,7 @@ void finestra_messaggi_guscio(FinMsgGuscio f);
 
 /* --- pipe.c -------------------------------------------------------------- */
 
-/* Prova A1: intenzioni UI asincrone e sessione legata al processo QEMU. */
+/* Test A1: async UI intents and session bound to the QEMU process. */
 bool sessione_avvia(HWND parent);
 void sessione_qemu(DWORD pid);
 void sessione_area(int width, int height);
@@ -473,478 +454,450 @@ bool sessione_ferma(void);
 bool tubo_risoluzione(int w, int h);
 bool tubo_risoluzione_ruotata(int w, int h, unsigned rotazione);
 
-/* Le tre funzioni della mappa dei tasti, modellate su tubo_risoluzione:
- * aprono il tubo, scrivono un comando, chiudono. Il fallimento (tubo
- * assente o occupato) e' gia' diagnosticato dentro pipe.c: chi chiama vede
- * solo true/false e decide se aggiornare il proprio stato.
+/* The three keymap functions, modeled on tubo_risoluzione: open the pipe,
+ * write a command, close. Failures (missing or busy pipe) are already
+ * diagnosed inside pipe.c: callers see only true/false and decide whether to
+ * update their state.
  *
- * tubo_mappa_impara manda "mappa impara %s %s\n" con TIPO ("tocco" oppure
- * "joystick") E percorso, NON solo percorso: il piano di questo task
- * diceva "mappa impara <percorso>", ma mandarlo al prodotto vivo ha
- * risposto `comando "mappa impara" malformato` -- winq si aspetta il tipo
- * prima del percorso, perche' senza saperlo non distingue se aspettarsi un
- * tasto piu' un clic (tocco) oppure due clic (joystick). percorso e' tutto
- * cio' che segue il primo spazio dopo tipo e non si spezza a campi, perche'
- * puo' contenere spazi. */
+ * tubo_mappa_impara sends "mappa impara %s %s\n" with TYPE ("touch" or
+ * "joystick") AND path, NOT path alone: this task's plan said
+ * "mappa impara <percorso>", but sending that to the live product answered
+ * `comando "mappa impara" malformato` -- winq expects the type before the
+ * path, because without it it cannot tell whether to expect one key plus a
+ * click (touch) or two clicks (joystick). path is everything after the first
+ * space following type and is not split on whitespace, since it may contain
+ * spaces. */
 bool tubo_mappa_carica(const char *percorso);
 bool tubo_mappa_spegni(void);
 bool tubo_mappa_impara(const char *tipo, const char *percorso);
 
 /* --- dpi.c --------------------------------------------------------------- */
 
-/* Dichiara al sistema che questo processo conosce il DPI. DA CHIAMARE COME
- * PRIMA ISTRUZIONE DI main(), prima di qualunque finestra: la dichiarazione NON
- * ha effetto retroattivo su una finestra gia' creata, quindi "presto" non basta
- * -- serve "prima". */
+/* Declares to the OS that this process is DPI-aware. MUST BE CALLED AS THE
+ * FIRST STATEMENT OF main(), before any window: the declaration is NOT
+ * retroactive on an already-created window, so "early" is not enough --
+ * "first" is required. */
 void dpi_dichiara(void);
 
-/* Una riga che dice cosa e' stato dichiarato, da versare nel registro DOPO
- * registro_apri(). Esiste perche' dpi_dichiara() gira prima che il registro
- * esista, e una dichiarazione fallita in silenzio sarebbe indistinguibile da
- * una riuscita: il sintomo (finestra sfocata) e' identico a quello di ieri.
- * Mai NULL. */
+/* A line saying what was declared, to log AFTER registro_apri(). Exists
+ * because dpi_dichiara() runs before the log exists, and a silently failed
+ * declaration would be indistinguishable from a successful one: the symptom
+ * (blurry window) is identical to before. Never NULL. */
 const char *dpi_esito(void);
 
-/* Il DPI della finestra. Ritorna 96 -- il riferimento di Win32 -- quando non si
- * puo' sapere, cosi' chi chiama non deve distinguere il caso. */
+/* Window DPI. Returns 96 -- Win32's reference -- when unknown, so callers do
+ * not need a separate case. */
 UINT dpi_di_finestra(HWND h);
 
-/* Il DPI dello schermo primario. Serve dove una finestra non c'e' ancora, come
- * nei modi --argomenti e --config, che non ne aprono nessuna. Ritorna 96 quando
- * non si puo' sapere. */
+/* Primary screen DPI. Used where no window exists yet, as in --argomenti and
+ * --config modes, which open none. Returns 96 when unknown. */
 UINT dpi_di_sistema(void);
 
-/* Scala un valore in pixel da 96 DPI al DPI dato, arrotondando al piu' vicino.
- * Funzione PURA, ed e' l'unica parte di dpi.c che si prova: il resto e' Win32 e
- * si verifica dall'esterno con qemu/scripts/verifica-dpi.ps1. Un dpi di 0
- * viene trattato come 96, o ogni controllo uscirebbe di dimensione zero. */
+/* Scales a pixel value from 96 DPI to the given DPI, rounding to nearest.
+ * PURE function, and the only part of dpi.c unit-tested: the rest is Win32
+ * verified externally with qemu/scripts/verifica-dpi.ps1. A dpi of 0 is
+ * treated as 96, or every control would come out zero-sized. */
 int dpi_scala(int valore, UINT dpi);
 
-/* Moltiplica larghezza e altezza di c per la scala, se c->scala_guest e' accesa.
- * Funzione PURA -- il DPI si passa invece di leggerlo -- cosi' si prova senza
- * aprire una finestra. Rifiuta INTERO l'aumento se una delle due dimensioni
- * superasse 8192, lo stesso tetto che config_carica impone alle due chiavi:
- * limitarne una sola cambierebbe le proporzioni del guest. Scrive nel registro
- * sia cio' che ha fatto sia cio' che ha rifiutato. */
+/* Multiplies c's width and height by the scale if c->scala_guest is on. PURE
+ * function -- DPI is passed in rather than read -- so it is testable without
+ * opening a window. Rejects the ENTIRE upscale if either side would exceed
+ * 8192, the same cap config_carica imposes on both keys: clamping only one side
+ * would change the guest's aspect ratio. Logs both what it did and what it
+ * refused. */
 void dpi_applica_scala_guest(Config *c, UINT dpi);
 
-/* La geometria del framebuffer da chiedere a QEMU per un dato VERSO.
+/* Framebuffer geometry to ask QEMU for, given a target ORIENTATION.
  *
- * PERCHE' NON BASTA SCAMBIARE w e h, ed e' il difetto che questa funzione chiude:
- * la rotazione chiedeva "scambia cio' che dice wm size", e wm size in questo QEMU
- * NON CAMBIA MAI. MISURATO il 04/08/2026 nel registro del prodotto -- tre
- * pressioni, tre volte lo stesso bersaglio (2560x1600 -> 1600x2560) mentre il
- * verso alternava correttamente. Effetto: dopo la prima pressione il framebuffer
- * restava verticale per sempre, e quando Android tornava orizzontale il contenuto
- * finiva scalato dentro le bande.
+ * WHY SWAPPING w AND h IS NOT ENOUGH (the bug this closes): rotation used to
+ * say "swap what wm size reports", and wm size in this QEMU NEVER CHANGES.
+ * MEASURED on 04/08/2026 in the product log -- three presses, three times the
+ * same target (2560x1600 -> 1600x2560) while orientation toggled properly.
+ * Effect: after the first press the framebuffer stayed portrait forever, and
+ * when Android went back to landscape content ended up scaled inside bands.
  *
- * Qui il bersaglio dipende SOLO dal verso: orizzontale = lato lungo in larghezza,
- * verticale = lato corto in larghezza, qualunque sia il verso di partenza. w e h
- * servono solo per le due MISURE, non per decidere. Con una geometria non valida
- * (zero o negativa) azzera il bersaglio, perche' mandare a QEMU una risoluzione
- * assurda e' peggio che non mandare niente. */
+ * Here the target depends ONLY on orientation: landscape = long side wide,
+ * portrait = short side wide, whatever the starting orientation. w and h only
+ * supply the two DIMENSIONS, not the decision. Invalid geometry (<= 0) zeroes
+ * the target, because sending QEMU an absurd resolution is worse than sending
+ * nothing. */
 void dpi_ruota(int w, int h, bool verso_orizzontale, int *bw, int *bh);
 
-/* --- archive.c: conservare le prove del giro precedente ----------------- */
+/* --- archive.c: preserve evidence from the previous run ----------------- */
 
-/* Quanti archivi si tengono per ciascuno dei due file. Dieci perche' il difetto
- * che ha reso necessario questo modulo (system_server che muore) si e' presentato
- * tre volte in quattro giorni: dieci avvii coprono la finestra in cui e'
- * ragionevole aspettarsi la prossima occorrenza, senza far crescere la cartella
- * senza fine. Un tetto a 0 disattiva l'archiviazione e ripristina il
- * comportamento di prima di questo modulo. */
+/* How many archives are kept for each of the two files. Ten because the bug
+ * that made this module necessary (system_server dying) happened three times in
+ * four days: ten boots cover the window where the next occurrence is likely,
+ * without growing the folder forever. Setting the cap to 0 disables archiving
+ * and restores pre-module behavior. */
 #define ARCH_QUANTI 10
 
-/* La cartella dove finiscono, accanto ai log che archivia. */
+/* Folder where they go, next to the logs it archives. */
 #define ARCH_CARTELLA "guest/logs/archive"
 
-/* "<cartella>\<prefisso>-AAAAMMGG-hhmmss.log", con gli zeri davanti perche'
- * l'ordine alfabetico deve essere quello cronologico: la potatura cancella i
- * primi, e senza gli zeri "9" verrebbe dopo "10". L'ora arriva come parametro e
- * non si legge qui: cosi' il nome e' una decisione PURA e si prova con un valore
- * noto invece di cambiare risposta a ogni secondo. Ritorna 0 e azzera dest se non
- * ci sta. */
+/* "<cartella>\<prefisso>-YYYYMMDD-hhmmss.log", zero-padded so alphabetical
+ * order equals chronological order: pruning deletes the first entries, and
+ * without leading zeros "9" would sort after "10". Time arrives as a parameter
+ * instead of being read here, keeping the name PURE and testable with a known
+ * timestamp instead of changing every second. Returns 0 and clears dest if it
+ * does not fit. */
 int archivio_nome(char *dest, int max, const char *cartella,
                   const char *prefisso, const SYSTEMTIME *ora);
 
-/* Sposta `percorso` dentro `cartella` con un nome datato, poi cancella i piu'
- * vecchi finche' non ne restano al massimo `quanti`.
+/* Moves `percorso` into `cartella` under a dated name, then deletes the oldest
+ * until at most `quanti` remain.
  *
- * true = il file di prima e' stato conservato. false = non c'era niente da
- * conservare (primo avvio), oppure non si e' potuto conservarlo -- e in quel caso
- * il file attivo viene CANCELLATO comunque, perche' un file che sopravvive
- * all'avvio e' la trappola del "boot_completed di due ore prima" che vm.c evita
- * per costruzione: perdere una prova e' meno grave che leggere dati vecchi
- * credendoli nuovi. */
+ * true = previous file was preserved. false = nothing to preserve (first
+ * launch), or could not preserve -- in which case the active file is still
+ * DELETED, because a file surviving startup is the "two-hour-old
+ * boot_completed" trap vm.c avoids by construction: losing evidence is less
+ * bad than reading stale data as fresh. */
 bool archivio_ruota(const char *percorso, const char *cartella,
                     const char *prefisso, int quanti, const SYSTEMTIME *ora);
 
-/* Toglie a un file gia' aperto il diritto di essere ereditato dai processi
- * figli. Da chiamare SUBITO DOPO la fopen, su ogni file che il guscio tiene
- * aperto a lungo.
+/* Strips inheritability from an already-open file. Call RIGHT AFTER fopen on
+ * every file the shell keeps open long-term.
  *
- * PERCHE' ESISTE, e non e' zelo. Il guscio lancia QEMU (vm.c) e adb (adb.c)
- * con bInheritHandles a TRUE, perche' a entrambi serve passare un tubo. Su
- * Windows quel flag e' TUTTO O NIENTE: il figlio riceve una copia di OGNI
- * handle ereditabile che il padre possiede in quel momento, e gli handle di
- * fopen lo sono di nascita.
+ * WHY IT EXISTS, and not out of zeal. The shell launches QEMU (vm.c) and adb
+ * (adb.c) with bInheritHandles = TRUE because both need a pipe passed. On
+ * Windows that flag is ALL OR NOTHING: the child inherits a copy of EVERY
+ * inheritable handle the parent holds at that moment, and fopen handles are
+ * born inheritable.
  *
- * MISURATO, e la stessa classe di guasto si e' presentata tre volte in un
- * giorno solo:
- *  - il socket degli appunti finiva in QEMU, e dopo la morte del guscio netstat
- *    mostrava la porta in ascolto col PID di un morto;
- *  - guest/logs/serial.log finiva in ADB, e li' e' peggio, perche' il
- *    server di adb si stacca e sopravvive al guscio: la sessione dopo non
- *    riusciva ne' a ruotare ne' a cancellare quel file. Provato uccidendo il
- *    solo adb.exe rimasto (avviato 16 minuti prima, dalla sessione precedente):
- *    il file e' tornato spostabile all'istante;
- *  - lo stesso vale per il registro, che resta aperto per tutta la sessione.
+ * MEASURED: this same failure class showed up three times in one single day:
+ *  - the clipboard socket leaked into QEMU, and after the shell died netstat
+ *    showed the port listening under a dead PID;
+ *  - guest/logs/serial.log leaked into ADB, which is worse because the adb
+ *    server detaches and outlives the shell: the next session could neither
+ *    rotate nor delete that file. Proven by killing only the leftover adb.exe
+ *    (started 16 minutes earlier by the previous session): the file became
+ *    movable immediately;
+ *  - the same applies to the shell log, kept open for the whole session.
  *
- * Il difetto non assomiglia mai alla causa: si vede un file che non si sposta,
- * o una porta occupata, e si va a cercare il processo sbagliato. */
+ * The symptom never resembles the cause: you see an unmovable file or a busy
+ * port, and go hunting the wrong process. */
 void archivio_non_ereditare(FILE *f);
 
-/* --- apk.c: installare un APK trascinato -------------------------------- */
+/* --- apk.c: installing a dropped APK ------------------------------------ */
 
-/* Vero se il nome finisce per ".apk", senza distinguere le maiuscole (Windows
- * non le distingue). Guarda solo il NOME: l'esistenza del file la scopre adb, e
- * un controllo in piu' qui sarebbe una seconda verita' da tenere allineata. */
+/* True if the name ends in ".apk", case-insensitively (Windows is
+ * case-insensitive). Checks ONLY the name: adb discovers whether the file
+ * exists, and checking here too would be a second truth to keep in sync. */
 bool apk_e_apk(const char *percorso);
 
-/* Costruisce "install -r \"<percorso>\"". Ritorna la lunghezza, 0 se non ci sta
- * (e dest resta vuota). Nessuna fuga di caratteri: un percorso di Windows non
- * puo' contenere una virgoletta doppia. */
+/* Builds "install -r \"<percorso>\"". Returns length, 0 if it does not fit
+ * (leaving dest empty). No escaping: a Windows path cannot contain a double
+ * quote. */
 int apk_comando(char *dest, int max, const char *percorso);
 
-/* --- drop.c: l'orchestrazione del trascinamento --------------------- */
+/* --- drop.c: drag-and-drop orchestration -------------------------------- */
 
-/* Voci trascinate in un colpo. Sedici come per gli APK: oltre, il rilascio si
- * rifiuta INTERO invece di farne una parte e tacere sul resto. */
+/* Entries dropped at once. Sixteen, same as APKs: beyond that, the entire drop
+ * is refused instead of processing part and ignoring the rest. */
 #define RIL_MAX_VOCI   16
 
-/* File dentro le cartelle trascinate.
+/* Files inside dropped folders.
  *
- * Il conteggio avviene dentro il wndproc -- serve per dichiarare "214 file,
- * 1,3 GB" nel dialogo, e per dirlo bisogna averlo contato -- quindi un albero
- * enorme congelerebbe la finestra proprio mentre deve raccontare cosa sta
- * facendo. MISURATO il 04/08/2026 (test-rilascio, che stampa il tempo):
- * duemila file percorsi in 0,5 ms, contro il battito da 500 ms della finestra e
- * i 5 ms della pompa dell'input. Il margine e' di tre ordini di grandezza.
+ * Counting runs inside wndproc -- needed to announce "214 files, 1.3 GB" in
+ * the dialog -- so a huge tree would freeze the window while it tries to say
+ * what it is about to do. MEASURED on 04/08/2026 (test-rilascio, which prints
+ * elapsed time): two thousand files walked in 0.5 ms, vs. the 500 ms window
+ * tick and 5 ms input pump. Three orders of magnitude of margin.
  *
- * RISERVA sulla misura: l'albero era stato creato dalla prova un istante prima,
- * quindi i metadati NTFS erano caldi. Su un albero freddo, o su una cartella di
- * rete, costerebbe di piu' -- e resta comunque il tetto a fermarlo. */
+ * Measurement caveat: the tree was created by the test a moment earlier, so
+ * NTFS metadata was warm. On a cold tree or network share it would cost more
+ * -- the cap still stops it. */
 #define RIL_MAX_ALBERO 2000
 
-/* L'avviso che il dialogo porta SEMPRE quando si copiano file.
+/* Warning the dialog ALWAYS carries when copying files.
  *
- * Dice "rimosso" e non "sostituito" per una ragione MISURATA il 04/08/2026: un
- * file era stato copiato (44 byte, verificati), il secondo tentativo sullo stesso
- * nome e' fallito con "remote couldn't create file", e nel guest non e' rimasto
- * NIENTE -- ne' il nuovo ne' il vecchio. adb apre il file remoto prima di sapere
- * se riuscira', quindi la promessa "verranno sostituiti" descrive solo l'esito
- * buono. Sostituire riesce nel caso normale (provato piu' volte), ma chi conferma
- * deve sapere che il file di prima e' comunque perduto.
+ * Says "removed" instead of "replaced" for a reason MEASURED on 04/08/2026: a
+ * file had been copied (44 bytes, verified), the second attempt with the same
+ * name failed with "remote couldn't create file", and NOTHING remained in the
+ * guest -- neither new nor old. adb opens the remote file before knowing
+ * whether it will succeed, so promising "will be replaced" describes only the
+ * happy path. Replacing succeeds normally (tested several times), but whoever
+ * confirms must know the previous file is lost either way.
  *
- * Controllare le collisioni prima costerebbe un adb dentro il percorso della UI,
- * che bloccherebbe la finestra fino alla propria scadenza: si dichiara invece di
- * controllare. */
+ * Checking collisions beforehand would cost an adb call inside the UI path,
+ * blocking the window until its timeout: state it instead of checking. */
 #define RIL_AVVISO "An existing file with the same name is removed. If copying " \
                    "fails, the removed file cannot be recovered."
 
 typedef struct {
     int voci_apk;
-    int voci_file;                     /* file singoli + cartelle */
-    int file_totali;                   /* dopo aver percorso gli alberi */
-    long long byte;                    /* somma, per dichiararla nel dialogo */
+    int voci_file;                     /* single files + folders */
+    int file_totali;                   /* after walking trees */
+    long long byte;                    /* sum, shown in the dialog */
     char apk[RIL_MAX_VOCI][MAX_PATH];
     char file[RIL_MAX_VOCI][MAX_PATH];
-    /* La dimensione di OGNI voce, non solo la somma: la scadenza di adb si
-     * calcola per trasferimento, e usare il totale per ognuno concederebbe a un
-     * file da 1 MB il tempo di tutto il rilascio. Il totale serve al dialogo,
-     * questi alla scadenza: due usi diversi, due numeri diversi. */
+    /* Per-entry size, not just the sum: adb timeout is computed per transfer,
+     * and using the total for each would grant a 1 MB file the time of the
+     * whole drop. The total is for the dialog, these for timeouts: two uses,
+     * two numbers. */
     long long byte_apk[RIL_MAX_VOCI];
     long long byte_file[RIL_MAX_VOCI];
-    /* Quanti file contiene ogni voce: 1 per un file, il conteggio dell'albero
-     * per una cartella. Serve alla scadenza insieme ai byte, perche' una cartella
-     * di file piccoli costa tempo per FILE e byte quasi zero -- misurato. */
+    /* Files in each entry: 1 for a file, tree count for a folder. Used for the
+     * timeout together with bytes, because a folder of small files costs time
+     * per FILE and almost zero bytes -- measured. */
     int file_voce[RIL_MAX_VOCI];
 } Piano;
 
-/* Vero se il rilascio va rifiutato INTERO. I confini sono provati, non un valore
- * centrale: sul divieto della porta adb questo errore e' gia' stato fatto. */
+/* True if the drop must be refused WHOLE. Boundaries are tested, not a
+ * mid-range value: that mistake was already made on the adb port ban. */
 bool rilascio_tetto_superato(int voci, int file_totali);
 
-/* La taglia in italiano: "1,3 GB", "740 MB", "980 byte". Una cifra decimale
- * sola, perche' chi legge deve decidere se e' tanto, non fare i conti. */
+/* Human-readable size: "1.3 GB", "740 MB", "980 bytes". One decimal digit
+ * only: readers need to judge whether it is big, not do math. */
 int  rilascio_taglia(char *dest, int max, long long byte);
 
-/* Il testo del dialogo. PURA, cosi' singolari, plurali e numeri si provano senza
- * aprire una finestra. Ritorna 0 (e dest vuota) se non c'e' niente da chiedere:
- * un dialogo che chiede il permesso di non fare niente non si mostra. */
+/* Dialog text. PURE, so singulars, plurals, and numbers are testable without
+ * opening a window. Returns 0 (empty dest) if there is nothing to ask: a
+ * dialog asking permission to do nothing is not shown. */
 int  rilascio_messaggio(char *dest, int max, const Piano *p);
 
-/* Tre esiti di una percorrenza, e sono tre perche' "contati tutti" e "il
- * conteggio non e' affidabile" hanno conseguenze diverse: il primo procede, il
- * secondo deve rifiutare il rilascio. Un bool li avrebbe fusi, ed e' quello che
- * faceva la prima versione. */
+/* Three traversal outcomes, three because "counted all" and "count is
+ * unreliable" have different consequences: the first proceeds, the second
+ * must refuse the drop. A bool would merge them, which v1 did. */
 typedef enum {
-    RIL_ALBERO_COMPLETO,   /* contati tutti i file dell'albero */
-    RIL_ALBERO_TETTO,      /* fermata: oltre il tetto, e il rilascio si rifiuta */
-    RIL_ALBERO_INCERTO     /* il conteggio NON e' affidabile: vedi sotto */
+    RIL_ALBERO_COMPLETO,   /* every file in the tree was counted */
+    RIL_ALBERO_TETTO,      /* stopped: over the cap, drop is refused */
+    RIL_ALBERO_INCERTO     /* count is NOT reliable: see below */
 } RilAlbero;
 
-/* Percorre una cartella sommando file e byte, ricorsivamente.
+/* Recursively walks a folder summing files and bytes.
  *
- * RIL_ALBERO_TETTO: si e' fermata perche' oltre il tetto il rilascio viene
- * rifiutato comunque, e continuare a contare costerebbe tempo nel wndproc.
+ * RIL_ALBERO_TETTO: stopped because past the cap the drop is refused anyway,
+ * and counting further would waste wndproc time.
  *
- * RIL_ALBERO_INCERTO: la cartella non si e' potuta leggere, oppure l'albero e'
- * piu' profondo di RIL_PROFONDITA, oppure un percorso sfonda MAX_PATH. PERCHE'
- * CONTA, e perche' non e' "zero file": `adb push` e' ricorsivo per conto suo e
- * NON conosce i nostri limiti, quindi copierebbe piu' di quanto abbiamo contato
- * -- e su un conteggio piccolo si calcolano una scadenza troppo corta (il
- * trasferimento sano viene ucciso) e un dialogo che dichiara all'utente meno di
- * cio' che sta per fare. Chi chiama deve rifiutare, non procedere.
+ * RIL_ALBERO_INCERTO: folder could not be read, tree deeper than
+ * RIL_PROFONDITA, or a path exceeded MAX_PATH. WHY IT MATTERS, and why it is
+ * not "zero files": `adb push` recurses on its own and does NOT know our
+ * limits, so it would copy more than we counted -- and a small count computes
+ * too short a timeout (killing a healthy transfer) and a dialog promising less
+ * than it does. Callers must refuse, not proceed.
  *
- * I collegamenti (reparse point) si saltano, perche' una giunzione che punta a un
- * antenato farebbe girare la ricorsione per sempre; ogni salto finisce nel
- * registro, perche' cosa faccia `adb push` con un reparse point NON e' misurato e
- * il conteggio potrebbe restare sotto anche per quella via. */
+ * Links (reparse points) are skipped, because a junction pointing to an
+ * ancestor would recurse forever; every skip is logged, because what
+ * `adb push` does with a reparse point is UNMEASURED and the count could
+ * under-report that way too. */
 RilAlbero rilascio_percorri(const wchar_t *cartella, int tetto,
                             int *file, long long *byte);
 
-/* Classifica un rilascio e misura gli alberi. Niente UI, niente adb.
+/* Classifies a drop and measures trees. No UI, no adb.
  *
- * Il Piano lo alloca il chiamante: ~8,6 KB, che stanno sulla pila del wndproc
- * senza malloc. false = niente da fare (nessuna voce valida, oppure il rilascio
- * e' stato rifiutato INTERO perche' sfonda un tetto): la ragione e' gia' nel
- * registro, e il chiamante non deve aggiungerne una seconda. */
+ * Caller allocates Piano: ~8.6 KB, fits on wndproc's stack without malloc.
+ * false = nothing to do (no valid entries, or WHOLE drop refused for hitting a
+ * cap): the reason is already logged, so the caller must not add a second line. */
 bool rilascio_prepara(HDROP h, Piano *p);
 
-/* Esegue: install prima, push dopo, su un thread, uno per volta.
+/* Executes: install first, push after, on a thread, one at a time.
  *
- * Lo stato ARRIVA come parametro invece di essere letto con vm_stato(): cosi'
- * questo modulo non dipende da vm.c, il guardiano si prova senza linkare la
- * macchina a stati, e il modulo resta "gli si dice in che stato siamo" invece di
- * "va a cercarlo". Chi chiama e' window.c, che la conosce gia'. */
+ * State ARRIVES as a parameter instead of calling vm_stato(): this module does
+ * not depend on vm.c, the guard is tested without linking the state machine,
+ * and the module stays "told what state we are in" rather than "goes looking".
+ * window.c calls it, and already knows the state. */
 bool rilascio_avvia(const Config *c, const Piano *p, VmStato stato);
 
-/* --- file.c: copiare un file trascinato nel guest ----------------------- */
+/* --- file.c: copying a dropped file into the guest ---------------------- */
 
-/* Vero se il nome sopravvive alla conversione nella tabella ANSI di questa
- * macchina senza sostituzioni.
+/* True if the name survives conversion to this machine's ANSI codepage without
+ * substitutions.
  *
- * Serve perche' tutto il guscio usa le API ...A: un nome accentato passa (sulla
- * 1252 ha byte propri, e Windows lo riconverte in UTF-16 per il processo
- * figlio), uno cirillico o con emoji no -- DragQueryFileA lo restituisce gia'
- * rovinato. Meglio saltare quella voce dicendolo che copiarla con un nome
- * diverso da quello che l'utente vede. */
+ * Needed because the whole shell uses ...A APIs: an accented name passes (on
+ * 1252 it has its own bytes and Windows converts it back to UTF-16 for the
+ * child), Cyrillic or emoji does not -- DragQueryFileA returns it already
+ * mangled. Better to skip that entry and say so than copy it under a
+ * different name than the user sees. */
 bool file_nome_trasportabile(const wchar_t *nome);
 
-/* Costruisce "push \"<percorso>\" \"/sdcard/Download/\"". Ritorna la lunghezza,
- * 0 se non ci sta (e dest resta vuota).
+/* Builds "push \"<percorso>\" \"/sdcard/Download/\"". Returns length, 0 if it
+ * does not fit (dest left empty).
  *
- * La barra finale del bersaglio non e' cosmetica: senza, adb crea un FILE di
- * nome Download quando la cartella non esiste. */
+ * The target's trailing slash is not cosmetic: without it, adb creates a FILE
+ * named Download when the folder does not exist. */
 int file_comando_push(char *dest, int max, const char *percorso);
 
-/* --- data.c: creare il /data vuoto quando manca ------------------------- */
+/* --- data.c: creating empty /data when missing -------------------------- */
 
-/* Il comando "tar.exe" per estrarre archivio dentro cartella_temp.
+/* The "tar.exe" command to extract archivio into cartella_temp.
  *
- * PURA, ed e' la parte che si sbaglia in silenzio: le virgolette attorno ai
- * due percorsi non sono ornamento, sia l'archivio (dentro "runtime\") sia la
- * cartella temporanea (accanto a percorso_dati, vedi dati_cartella_temp)
- * possono avere spazi. Ritorna la lunghezza scritta, 0 se non ci sta (e dest
- * resta vuota) -- un comando troncato e' un comando DIVERSO, non un comando
- * mancante. */
+ * PURE, and the part that fails silently: quotes around both paths are not
+ * ornament; both the archive (inside "runtime\") and the temp folder (next to
+ * percorso_dati, see dati_cartella_temp) may contain spaces. Returns length
+ * written, 0 if it does not fit (dest left empty) -- a truncated command is a
+ * DIFFERENT command, not a missing one. */
 int dati_comando_estrai(char *dest, int max, const char *archivio,
                         const char *cartella_temp);
 
-/* Costruisce in dest la cartella temporanea dove estrarre l'archivio,
- * ACCANTO a percorso_dati (stessa cartella madre) -- MAI sotto %TEMP%.
+/* Builds in dest the temp folder where the archive is extracted, NEXT TO
+ * percorso_dati (same parent folder) -- NEVER under %TEMP%.
  *
- * PERCHE' NON %TEMP%, nominando il caso che questa funzione chiude: la
- * cartella del prodotto puo' stare su un volume DIVERSO da %TEMP%, perche'
- * chi installa puo' scegliere un altro disco e niente lo impedisce. Estraendo
- * la' e poi spostando il risultato su percorso_dati con MoveFileA, un salto
- * fra due volumi non e' una rinomina: e' una COPIA di 4 GiB seguita da una
- * cancellazione, che dura secondi interi. Uno spegnimento forzato o un crash
- * a meta' di quella copia lascia un data.img TRONCATO gia' al percorso
- * definitivo -- e la guardia di dati_crea_se_manca (il controllo
- * GetFileAttributesA sul file di destinazione) e' un semplice controllo di
- * ESISTENZA: quel file mutilato verrebbe creduto "gia' a posto" PER SEMPRE,
- * senza mai ritentare, e l'initramfs lo monterebbe cosi' pur di avviare.
+ * WHY NOT %TEMP%, naming the bug this closes: the product folder can live on
+ * a DIFFERENT volume than %TEMP%, because installers can choose another drive
+ * and nothing forbids it. Extracting there and moving onto percorso_dati with
+ * MoveFileA across volumes is not a rename: it is a 4 GiB COPY followed by
+ * delete, taking whole seconds. A forced shutdown or crash mid-copy leaves a
+ * TRUNCATED data.img already at the final path -- and dati_crea_se_manca's
+ * guard (GetFileAttributesA on the destination) is a plain EXISTENCE check:
+ * that mutilated file would be trusted as "already fine" FOREVER, never
+ * retried, and the initramfs would mount it just to boot.
  *
- * Estraendo invece nella STESSA cartella di percorso_dati, i due percorsi
- * sono sullo stesso volume per costruzione (non serve interrogare Windows per
- * saperlo), e MoveFileA torna una rinomina atomica del filesystem: o il file
- * arriva intero al percorso finale, o non arriva affatto. Il caso sopra non
- * puo' piu' esistere.
+ * Extracting in the SAME folder as percorso_dati guarantees both paths share a
+ * volume by construction (no need to ask Windows), and MoveFileA stays an
+ * atomic filesystem rename: either the full file lands at the final path or it
+ * does not land at all. The bug above can no longer exist.
  *
- * PURA -- nessuna chiamata Win32, solo costruzione di stringa -- si prova
- * senza toccare il disco. Ritorna la lunghezza scritta, 0 se non ci sta (e
- * dest resta vuota), stesso principio di dati_comando_estrai. */
+ * PURE -- no Win32 calls, string building only -- testable without touching
+ * disk. Returns length written, 0 if it does not fit (dest left empty), same
+ * principle as dati_comando_estrai. */
 int dati_cartella_temp(char *dest, int max, const char *percorso_dati);
 
-/* Vero se l'errore Win32 di uno spostamento fallito (MoveFileA/MoveFileExA)
- * puo' essere TRANSITORIO -- il genere che un antivirus o un indicizzatore
- * causano tenendo per un istante un file appena scritto, e che percio' vale
- * la pena riprovare invece di arrendersi subito: ERROR_ACCESS_DENIED (5) ed
- * ERROR_SHARING_VIOLATION (32). Vedi dati_sposta_con_riprova qui sotto per
- * la misura sul prodotto vivo che giustifica l'elenco.
+/* True if a failed move's Win32 error (MoveFileA/MoveFileExA) may be
+ * TRANSIENT -- the kind an antivirus or indexer causes by briefly holding a
+ * freshly written file, hence worth retrying instead of giving up right away:
+ * ERROR_ACCESS_DENIED (5) and ERROR_SHARING_VIOLATION (32). See
+ * dati_sposta_con_riprova below for the live-product measurement justifying
+ * the list.
  *
- * PURA -- nessuna chiamata Win32, solo un confronto -- ed e' la sola
- * decisione di questo schema che si possa sbagliare in silenzio senza un
- * test: il resto tocca il disco davvero e si verifica a mano. */
+ * PURE -- no Win32 calls, just a comparison -- and the only decision in this
+ * scheme that could fail silently without a test: the rest touches real disk
+ * and is verified manually. */
 bool dati_sposta_errore_e_transitorio(DWORD errore);
 
-/* Sposta origine su destinazione con MoveFileExA(flag_move), riprovando fino
- * a cinque volte IN PIU' (sei tentativi in tutto) quando l'errore e'
- * dati_sposta_errore_e_transitorio, con pause crescenti di 200, 400, 800,
- * 1600 e 3200 ms fra un tentativo e il successivo -- poco piu' di sei
- * secondi in tutto. Ogni altro errore fa uscire al primo tentativo, senza
- * aspettare su un guasto che il tempo non cambia.
+/* Moves origine onto destinazione with MoveFileExA(flag_move), retrying up to
+ * five EXTRA times (six attempts total) when the error matches
+ * dati_sposta_errore_e_transitorio, with growing delays of 200, 400, 800,
+ * 1600, and 3200 ms between attempts -- a bit over six seconds total. Any
+ * other error exits on the first attempt without waiting on a failure time
+ * cannot fix.
  *
- * NON E' UN'IPOTESI. Sul prodotto vivo, dopo aver scaricato e verificato
- * 1,17 GB della GAPPS (...system.zip), l'estrazione e' riuscita ma questa
- * stessa MoveFileExA e' fallita con ERROR_ACCESS_DENIED (5) spostando
- * system.img sulla destinazione finale -- che NON era di sola lettura
- * (attributi: solo Archive). Misurando il blocco su quel file a intervalli
- * dopo un avvio: BLOCCATO a 3 s (mentre se ne calcola l'impronta
- * all'avvio), LIBERO a 15 s e a 45 s -- a regime nessuno lo tiene.
- * Riprovando A MANO lo stesso identico cambio pochi minuti dopo -- senza
- * riscaricare, perche' l'archivio verificato era rimasto sul disco -- E'
- * RIUSCITO. Il candidato piu' probabile e' un antivirus che si sveglia sui
- * 2,6 GB appena scritti; non lo controlliamo, ma un conflitto di
- * condivisione su Windows E' transitorio per natura, e riprovarlo e' il
- * modo corretto di gestirlo -- buttare via 1,17 GB scaricati e verificati
- * al primo no e' IL DIFETTO, non il blocco stesso.
+ * THIS IS NOT A HYPOTHESIS. On the live product, after downloading and
+ * verifying 1.17 GB of GAPPS (...system.zip), extraction succeeded yet this
+ * same MoveFileExA failed with ERROR_ACCESS_DENIED (5) moving system.img to
+ * its final destination -- which was NOT read-only (attributes: Archive only).
+ * Measuring the lock on that file at intervals after boot: LOCKED at 3 s
+ * (while hashed at startup), FREE at 15 s and 45 s -- at steady state nobody
+ * holds it. Retrying the exact same switch BY HAND a few minutes later --
+ * without re-downloading, since the verified archive stayed on disk --
+ * SUCCEEDED. Most likely culprit: antivirus waking up on 2.6 GB just written;
+ * we do not control that, but a Windows sharing conflict IS transient by
+ * nature, and retrying is the right way to handle it -- throwing away 1.17 GB
+ * downloaded and verified on the first "no" IS the bug, not the lock itself.
  *
- * fase entra in ogni riga di registro scritta qui dentro ("immagine" per
- * variante_estrai_immagine, "/data" per dati_crea_se_manca): cosi' due
- * spostamenti che riprovano nello stesso momento non lascerebbero righe
- * indistinguibili.
+ * fase enters every log line written here ("image" for
+ * variante_estrai_immagine, "/data" for dati_crea_se_manca): so two moves
+ * retrying at the same time never leave indistinguishable lines.
  *
- * true al primo tentativo che riesce, con una riga di registro SOLO se non
- * e' stato il primo (dice a quale tentativo): il caso comune -- riuscito
- * subito -- non deve costare una riga in piu' a ogni singolo spostamento
- * del prodotto. Ogni tentativo fallito e riprovato scrive la propria riga
- * PRIMA di aspettare, cosi' il registro dice da solo quanti se ne sono
- * fatti e con quali pause, invece di doverlo dedurre.
+ * true on the first succeeding attempt, logging ONLY if it was not the first
+ * (says which attempt): the common case -- instant success -- must not cost
+ * an extra log line per move. Every failed-and-retried attempt logs BEFORE
+ * sleeping, so the log itself shows how many attempts and delays happened
+ * instead of forcing deduction.
  *
- * false se anche l'ultimo tentativo fallisce: *ultimo_errore riceve il
- * codice Win32 di QUELL'ultimo tentativo, *tentativi_fatti quanti se ne
- * sono fatti in tutto. Non compone nessun messaggio per l'utente: lo fa chi
- * chiama, che conosce origine e destinazione con tutto il loro significato
- * (un'immagine di sistema o il /data, un archivio scaricato che resta sul
- * disco o no) -- questa funzione conosce solo la meccanica dello
- * spostamento. */
+ * false if even the last attempt fails: *ultimo_errore gets THAT last
+ * attempt's Win32 code, *tentativi_fatti gets total attempts made. Builds no
+ * user-facing message: the caller does, knowing origine and destinazione and
+ * what they mean (a system image or /data, whether a downloaded archive stays
+ * on disk) -- this function knows only the move mechanics. */
 bool dati_sposta_con_riprova(const char *origine, const char *destinazione,
                              DWORD flag_move, const char *fase,
                              DWORD *ultimo_errore, int *tentativi_fatti);
 
-/* Crea percorso_dati estraendo archivio, se percorso_dati non c'e' gia'.
+/* Creates percorso_dati by extracting archivio if percorso_dati does not yet
+ * exist.
  *
- * Se il file c'e' gia' (il caso comune, e anche quello di ogni riavvio dopo
- * il primo), non fa NIENTE e ritorna true senza toccare il disco oltre a
- * quel controllo: creato, se non NULL, resta false. Se manca, cerca
- * "tar.exe" nel PATH -- quello che Windows 11 spedisce di serie -- estrae
- * archivio in una cartella temporanea ACCANTO a percorso_dati (vedi
- * dati_cartella_temp per il perche' non e' %TEMP%; tar.exe -xf non lascia
- * comunque scegliere il nome in uscita, quindi non si puo' estrarre
- * direttamente su percorso_dati) e sposta il "data.img" che ne esce su
- * percorso_dati CON dati_sposta_con_riprova (stesso rischio di conflitto di
- * condivisione transitorio dell'immagine di sistema, su un file da 4 GiB
- * invece che da 1,6-2,6 GB), mettendo *creato a true. La cartella temporanea viene
- * cancellata sia sul successo sia su ogni fallimento successivo alla sua
- * creazione, cosi' un tentativo andato storto non abbandona 4 GiB sul disco.
+ * If the file already exists (common case, and every restart after the first),
+ * does NOTHING and returns true without touching disk beyond that check:
+ * *creato, if non-NULL, stays false. If missing, searches PATH for "tar.exe"
+ * -- shipped with Windows 11 -- extracts archivio into a temp folder NEXT TO
+ * percorso_dati (see dati_cartella_temp for why not %TEMP%; tar.exe -xf does
+ * not let you choose the output filename anyway, so direct extraction onto
+ * percorso_dati is impossible) and moves the resulting "data.img" onto
+ * percorso_dati WITH dati_sposta_con_riprova (same transient sharing-conflict
+ * risk as the system image, on a 4 GiB file rather than 1.6-2.6 GB), setting
+ * *creato to true. The temp folder is deleted both on success and on every
+ * failure after its creation, so a failed attempt does not abandon 4 GiB on
+ * disk.
  *
- * false con errore riempito su ogni fallimento: tar.exe assente (nominato per
- * nome, insieme a Windows 11, invece di un errore di processo che non
- * spiega niente), la cartella temporanea non creabile (con la ragione di
- * Windows, distinta dal caso "esiste gia'" che invece va bene), l'avvio o
- * l'uscita di tar.exe, lo spostamento finale. */
+ * false with errore filled on every failure: missing tar.exe (named directly
+ * alongside Windows 11, rather than a process error explaining nothing), temp
+ * folder uncreatable (with Windows' reason, distinct from "already exists"
+ * which is fine), tar.exe launch or exit code, final move. */
 bool dati_crea_se_manca(const char *archivio, const char *percorso_dati,
                         bool *creato, char *errore, size_t errore_n);
 
-/* --- clipboard.c: gli appunti condivisi con il guest ---------------------- */
+/* --- clipboard.c: shared clipboard with the guest ----------------------- */
 
-/* I TRE MESSAGGI hanno un nome, mentre WM_APP+1 (chiusura) e WM_APP+2
- * (bottoni) stanno scritti a numero nudo dove nascono e dove si consumano. La
- * differenza non e' gusto: quei due li manda window.c a main.c, due file che
- * chi legge apre insieme; questi li manda un THREAD (il server degli appunti,
- * lo scaricatore delle varianti), e un "WM_APP + 4" sparso in due file lontani
- * e' esattamente il numero che un giorno qualcuno riusa per un altro messaggio
- * -- con l'effetto di far incollare negli appunti la pressione di un bottone. */
+/* THESE THREE MESSAGES are named, while WM_APP+1 (close) and WM_APP+2
+ * (buttons) are bare numbers where they are sent and consumed. Not a matter of
+ * taste: those two go from window.c to main.c, two files opened together;
+ * these come from a THREAD (clipboard server, variant downloader), and a bare
+ * "WM_APP + 4" scattered across two distant files is the exact number someone
+ * later reuses for another message -- pasting text when a button is pressed. */
 #define GUSCIO_MSG_APPUNTI_HOST   (WM_APP + 3)   /* fin_wndproc -> main.c */
-#define GUSCIO_MSG_APPUNTI_GUEST  (WM_APP + 4)   /* thread server -> main.c */
-/* Il cambio di variante e' pronto per essere applicato (scaricato, estratto,
- * verificato, scritto in variants.txt). Sta QUI e non piu' dentro main.c
- * perche' adesso lo conosce anche window.c: e' fin_wndproc a consegnarlo,
- * vedi finestra_messaggi_guscio. */
-#define GUSCIO_MSG_VARIANTE_PRONTA (WM_APP + 5)  /* thread varianti -> main.c */
+#define GUSCIO_MSG_APPUNTI_GUEST  (WM_APP + 4)   /* server thread -> main.c */
+/* Variant switch is ready to apply (downloaded, extracted, verified, written
+ * to variants.txt). Lives HERE rather than inside main.c because window.c
+ * knows it now too: fin_wndproc delivers it, see finestra_messaggi_guscio. */
+#define GUSCIO_MSG_VARIANTE_PRONTA (WM_APP + 5)  /* variant thread -> main.c */
 
-/* Mette il guscio in ascolto su 127.0.0.1:porta e avvia il thread del server.
+/* Starts listening on 127.0.0.1:porta and launches the server thread.
  *
- * false = gli appunti condivisi non funzioneranno, e la ragione e' gia' nel
- * registro. NON e' un motivo per non avviare il guscio: e' una funzione in piu',
- * e la sua assenza non tocca nient'altro. Va chiamata DOPO finestra_apri: il
- * thread consegna cio' che riceve alla finestra, e senza finestra non c'e' un
- * posto dove consegnarlo. */
+ * false = shared clipboard will not work, reason already logged. NOT a reason
+ * to abort shell startup: it is an extra feature, and its absence touches
+ * nothing else. Call AFTER finestra_apri: the thread delivers received data
+ * to the window, and without a window there is nowhere to deliver it. */
 bool appunti_avvia(int porta);
 
-/* Ferma il thread e chiude tutto. Va chiamata PRIMA di registro_chiudi: il
- * thread scrive nel registro, e chiuderlo sotto di lui sarebbe una scrittura su
- * un FILE gia' chiuso.
+/* Stops the thread and closes everything. Call BEFORE registro_chiudi: the
+ * thread writes to the log, and closing it underneath would write to a closed
+ * FILE.
  *
- * false = l'attesa e' SCADUTA e il thread e' ancora vivo. Chi chiama deve
- * allora saltare registro_chiudi: quel thread puo' essere dentro registro_riga
- * oltre il controllo "if (!reg_aperto) return;", che sta fuori dal lucchetto,
- * e distruggere la sezione critica sotto di lui e' comportamento non definito.
- * Il registro svuota a ogni riga, quindi non chiuderlo non perde niente.
- * Stessa forma e stessa ragione in variante_ferma (main.c). */
+ * false = wait TIMED OUT and the thread is still alive. Caller must then skip
+ * registro_chiudi: that thread may be inside registro_riga past the
+ * "if (!reg_aperto) return;" check outside the lock, and destroying the
+ * critical section underneath is undefined behavior. The log flushes every
+ * line, so skipping close loses nothing. Same shape and reason in
+ * variante_ferma (main.c). */
 bool appunti_ferma(void);
 
-/* Gli appunti di Windows sono cambiati: da chiamare sul thread della finestra
- * quando arriva GUSCIO_MSG_APPUNTI_HOST. Legge, converte in UTF-8 e lascia il
- * testo al thread del server -- che lo manda al giro dopo, perche' una send
- * lenta sul thread della finestra congelerebbe il pannello del registro.
+/* Windows clipboard changed: call on the window thread when
+ * GUSCIO_MSG_APPUNTI_HOST arrives. Reads, converts to UTF-8, and hands text to
+ * the server thread -- which sends it on the next turn, because a slow send on
+ * the window thread would freeze the log panel.
  *
- * Un formato non testuale si ignora IN SILENZIO (succede a ogni copia di
- * un'immagine); l'assenza del guest costa una riga di registro e nient'altro. */
+ * Non-text formats are SILENTLY ignored (happens on every image copy); a
+ * missing guest costs one log line and nothing else. */
 void appunti_host_cambiati(void);
 
-/* E' arrivato del testo dal guest: da chiamare sul thread della finestra quando
- * arriva GUSCIO_MSG_APPUNTI_GUEST, che il thread del server posta appunto
- * perche' SetClipboardData vuole il thread che possiede la finestra.
+/* Text arrived from the guest: call on the window thread when
+ * GUSCIO_MSG_APPUNTI_GUEST arrives, posted by the server thread precisely
+ * because SetClipboardData requires the window-owning thread.
  *
- * QUARTA funzione oltre alle tre del piano, e la ragione e' che le altre tre non
- * bastavano: il verso guest -> Windows deve attraversare i due thread, e il
- * salto ha bisogno di un punto in cui main.c lo faccia atterrare -- come gia'
- * fa per i bottoni con WM_APP+2. L'alternativa (una finestra nascosta tutta di
- * questo modulo) avrebbe evitato la riga in main.c introducendo un secondo
- * wndproc nel guscio: piu' codice per meno cablaggio visibile. */
+ * FOURTH function beyond the plan's three, because the other three were not
+ * enough: guest -> Windows must cross the two threads, and the jump needs a
+ * landing spot in main.c -- just like WM_APP+2 for buttons. The alternative
+ * (a hidden window private to this module) would avoid the line in main.c by
+ * adding a second wndproc to the shell: more code for less visible wiring. */
 void appunti_guest_arrivato(void);
 
-/* Il thread e il lucchetto NON stanno piu' qui: se ne e' andati in drop.c,
- * dove un lucchetto SOLO copre install e push insieme. Due adb in parallelo sullo
- * stesso dispositivo non danno un errore chiaro, ne danno uno confuso, e con due
- * lucchetti separati quel caso sarebbe stato raggiungibile. APK_MAX_FILE e'
- * diventata RIL_MAX_VOCI, perche' il limite e' del rilascio e non degli APK. */
+/* Thread and lock NO LONGER live here: they moved to drop.c, where ONE lock
+ * covers install and push together. Two parallel adb runs against the same
+ * device give a confusing error instead of a clear one, and with two separate
+ * locks that case would have been reachable. APK_MAX_FILE became RIL_MAX_VOCI,
+ * because the limit belongs to drops rather than APKs. */
 
-/* --- l'hypervisor di Windows -------------------------------------------
+/* --- Windows hypervisor -------------------------------------------------
  *
- * QEMU gira con -accel whpx. Se la funzionalita' "Piattaforma hypervisor
- * Windows" non e' attiva, QEMU esce SUBITO e chi installa vede un errore di
- * QEMU senza nessuna riga che nomini la causa vera.
+ * QEMU runs with -accel whpx. If the "Windows Hypervisor Platform" feature is
+ * not enabled, QEMU exits IMMEDIATELY and the installer sees a QEMU error with
+ * no line naming the real cause.
  *
- * TRE esiti e non due, ed e' la decisione di disegno che conta: "non sono
- * riuscito a chiederlo" NON e' "non c'e'". Solo HYPERV_NO ferma l'avvio; se una
- * versione di Windows che non conosciamo, o un antivirus, impedisse la
- * chiamata, fermare sarebbe peggio che provarci. Vedi hyperv_deve_fermare, che
- * e' separata proprio per poter essere provata. */
+ * THREE outcomes instead of two, the design decision that counts: "could not
+ * ask" is NOT "not present". Only HYPERV_NO stops startup; if an unknown
+ * Windows version or antivirus blocks the call, stopping would be worse than
+ * trying. See hyperv_deve_fermare, split out specifically so it is testable. */
 typedef enum {
     HYPERV_SI,
     HYPERV_NO,

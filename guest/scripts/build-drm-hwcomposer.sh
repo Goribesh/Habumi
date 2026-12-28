@@ -1,38 +1,38 @@
 #!/bin/bash
-# Costruisce hwcomposer.drm.so per Android 13 arm64.
+# Builds hwcomposer.drm.so for Android 13 arm64.
 #
-# **Va eseguito su una macchina Linux x86_64**, non su questo PC. Il manifest di
-# android-13 ha solo prebuilts/clang/host/darwin-x86 e linux-x86, e zero
-# riferimenti a host arm64: AOSP 13 si costruisce solo su host x86_64, e la WSL
-# di questa macchina e' arm64, quindi non puo' eseguire quei binari.
+# **Must run on an x86_64 Linux machine**, not this PC. The android-13 manifest
+# only has prebuilts/clang/host/darwin-x86 and linux-x86, with zero arm64 host
+# references: AOSP 13 builds only on x86_64 hosts, and WSL on this machine is
+# arm64 so it cannot run those binaries.
 #
-# Cosa produce, e perche' serve. L'immagine Android che usiamo ha il percorso di
-# rendering giusto — vulkan.virtio.so (Venus), libEGL_mesa.so, gralloc.gbm.so —
-# ma il suo unico compositor hardware e' hwcomposer.waydroid.so, che consegna i
-# frame a un server Wayland. Per l'applicazione Windows serve invece che Android
-# faccia scanout su /dev/dri/card0: il kernel guest emette SET_SCANOUT via
-# virtio-gpu, il ponte riceve la texture e la finestra la presenta.
+# What it produces and why it is needed. Our Android image has the right
+# rendering path -- vulkan.virtio.so (Venus), libEGL_mesa.so, gralloc.gbm.so --
+# but its only hardware compositor is hwcomposer.waydroid.so, which sends
+# frames to a Wayland server. The Windows app instead needs Android to scan out
+# to /dev/dri/card0: the guest kernel issues SET_SCANOUT over virtio-gpu, the
+# bridge receives the texture, and the window presents it.
 #
-# Il vendor dichiara android.hardware.graphics.composer@2.1::IComposer in
-# passthrough, quindi il servizio generico carica
-# hwcomposer.<ro.hardware.hwcomposer>.so: sostituire il compositor e' previsto
-# dal meccanismo, basta aggiungere il .so e cambiare quella proprieta'.
+# vendor declares android.hardware.graphics.composer@2.1::IComposer as
+# passthrough, so the generic service loads
+# hwcomposer.<ro.hardware.hwcomposer>.so: swapping the compositor is built into
+# the mechanism -- just add the .so and change that property.
 #
-# Spazio e tempo, misurati su un albero android-13 con --depth=1:
-#   ~100 GB di disco, sincronizzazione di ore su gigabit, poi la prima
-#   compilazione impegna tutti i core per un'oretta. Con 32 core e 32 GB di RAM
-#   conviene tenere -j24: soong e' avido di memoria e a -j32 rischia l'OOM.
+# Disk and time, measured on an android-13 tree with --depth=1:
+#   ~100 GB disk, hours to sync on gigabit, then the first build saturates all
+#   cores for about an hour. With 32 cores and 32 GB RAM keep -j24: soong is
+#   memory-hungry and risks OOM at -j32.
 
 set -euo pipefail
 
 TAG="${AOSP_TAG:-android-13.0.0_r84}"
 TREE="${AOSP_TREE:-$HOME/aosp-13}"
 JOBS="${JOBS:-24}"
-# Separato da JOBS di proposito: vedi il commento sul 429 piu' sotto.
+# Kept separate from JOBS on purpose: see the 429 comment below.
 SYNC_JOBS="${SYNC_JOBS:-8}"
-# Il target di Cuttlefish e' un device completo, quindi la configurazione
-# include il vendor. Un target GSI come aosp_arm64 costruisce il solo system e
-# puo' escludere i moduli vendor.
+# The Cuttlefish target is a full device, so the config includes vendor.
+# A GSI target like aosp_arm64 builds only system and can exclude vendor
+# modules.
 LUNCH="${LUNCH:-aosp_cf_arm64_only_phone-userdebug}"
 
 if [ "$(uname -m)" != "x86_64" ]; then
@@ -40,15 +40,15 @@ if [ "$(uname -m)" != "x86_64" ]; then
     exit 1
 fi
 
-# --- WSL2: due trappole che costano ore ------------------------------------
+# --- WSL2: two traps that cost hours ----------------------------------------
 if grep -qi microsoft /proc/version 2>/dev/null; then
     echo "=== rilevato WSL2"
 
-    # 1. L'albero non puo' stare su /mnt/c. Il filesystem di Windows non e'
-    #    case sensitive, e AOSP contiene file che differiscono solo per il
-    #    maiuscolo: la sincronizzazione sembra riuscire e la compilazione
-    #    fallisce piu' tardi con errori incomprensibili. E ogni accesso
-    #    attraversa 9p, che su milioni di file piccoli e' lentissimo.
+    # 1. The tree cannot live on /mnt/c. Windows' filesystem is not
+    #    case-sensitive, and AOSP contains files differing only by case: sync
+    #    appears to succeed and the build fails later with cryptic errors.
+    #    Every access also crosses 9p, which is very slow on millions of small
+    #    files.
     case "$TREE" in
         /mnt/*)
             echo "FERMO: \$AOSP_TREE e' su $TREE, cioe' un disco Windows."
@@ -59,8 +59,9 @@ if grep -qi microsoft /proc/version 2>/dev/null; then
             ;;
     esac
 
-    # 2. WSL2 per default concede alla VM metà della RAM. Su 32 GB sono 16, e
-    #    soong con -j24 ne chiede di piu': l'OOM killer arriva a build avanzata.
+    # 2. By default WSL2 gives the VM half of host RAM. On 32 GB that is 16 GB,
+    #    and soong with -j24 wants more: the OOM killer strikes deep into the
+    #    build.
     mem_gb=$(awk '/MemTotal/{printf "%d", $2/1048576}' /proc/meminfo)
     echo "    RAM disponibile alla WSL: ${mem_gb} GB"
     if [ "$mem_gb" -lt 20 ]; then
@@ -79,9 +80,8 @@ EOF
     fi
 fi
 
-# Lo spazio va verificato prima, non a sincronizzazione avviata: l'albero piu'
-# la directory out arrivano intorno ai 250 GB, e in WSL2 crescono dentro il
-# vhdx, quindi consumano spazio sul disco Windows.
+# Check disk space up front, not mid-sync: the tree plus out/ reach roughly
+# 250 GB, and in WSL2 they grow inside the vhdx, consuming Windows disk space.
 avail_gb=$(df -BG --output=avail "$(dirname "$TREE")" 2>/dev/null | tail -1 | tr -dc '0-9')
 echo "=== spazio disponibile: ${avail_gb:-?} GB (servono ~250)"
 if [ -n "$avail_gb" ] && [ "$avail_gb" -lt 250 ]; then
@@ -116,52 +116,50 @@ echo "=== albero $TAG in $TREE"
 mkdir -p "$TREE"
 cd "$TREE"
 if [ ! -d .repo ]; then
-    # --depth=1 e --no-tags: serve il contenuto, non la storia. Fa la
-    # differenza fra ~100 GB e diverse centinaia.
+    # --depth=1 and --no-tags: we need content, not history. That is the
+    # difference between ~100 GB and several hundred.
     #
-    # Niente --partial-clone con --clone-filter=blob:limit=10M, provato e
-    # scartato: quel filtro rimanda al checkout i blob oltre i 10 MB, e il
-    # checkout li richiede al server uno per uno, in serie. Sui quattro
-    # repository con i blob piu' grossi — external/tensorflow,
-    # prebuilts/clang/host/linux-x86, prebuilts/module_sdk/art,
-    # external/fonttools — la sincronizzazione moriva ogni volta con
+    # NO --partial-clone with --clone-filter=blob:limit=10M (tried and dropped):
+    # that filter defers blobs >10 MB to checkout, and checkout fetches them
+    # from the server one by one, serially. On the four repos with the largest
+    # blobs -- external/tensorflow, prebuilts/clang/host/linux-x86,
+    # prebuilts/module_sdk/art, external/fonttools -- sync died every time on
     #   platform/external/tensorflow checkout c8c3848d...
-    # Risparmiare banda nel fetch per poi perdere il checkout non e' un
-    # affare: la banda qui non e' il collo di bottiglia, il limite di
-    # richieste del server lo e'.
+    # Saving fetch bandwidth only to lose checkout is a bad trade: bandwidth is
+    # not the bottleneck here, server rate limiting is.
     repo init -u https://android.googlesource.com/platform/manifest \
         -b "$TAG" --depth=1 --no-tags
 fi
 
-# Riparazione di un albero inizializzato in precedenza col filtro sui blob. Il
-# filtro NON sta nei singoli project-objects: repo lo tiene in manifests.git e
-# lo passa ai fetch dei progetti, quindi e' li' che va togliexto. (Cercarlo nei
-# project-objects e' inutile: verificato, zero occorrenze.)
+# Repair a tree previously initialized with the blob filter. The filter does
+# NOT live in individual project-objects: repo stores it in manifests.git and
+# passes it to project fetches, so it must be unset there. (Searching
+# project-objects is pointless: verified, zero occurrences.)
 if [ -d .repo/manifests.git ]; then
     for k in repo.partialclone repo.clonefilter remote.origin.partialclonefilter; do
         git --git-dir=.repo/manifests.git config --unset-all "$k" 2>/dev/null || true
     done
     echo "=== filtro sui blob disattivato per i fetch successivi"
 fi
-# Niente --fail-fast: la sincronizzazione tira giu' migliaia di repository per
-# ore, e un singolo fetch che inciampa e' normale. Con --fail-fast quel singolo
-# inciampo butta via tutto il lavoro fatto fino a quel punto — ed e' esattamente
-# come e' morto il primo tentativo, senza nemmeno lasciare l'errore nel log.
-# --force-sync ripara gli alberi rimasti a metà dal tentativo precedente.
-# Il parallelismo della sincronizzazione non e' quello della compilazione, e
-# confonderli costa ore. Con -j24 i server git di Google rispondono
+# NO --fail-fast: sync pulls thousands of repositories for hours, and an
+# occasional hiccup is normal. With --fail-fast that single hiccup throws away
+# all work done so far -- exactly how the first attempt died, without even
+# leaving the error in the log.
+# --force-sync repairs trees left half-synced by a previous attempt.
+# Sync parallelism is not build parallelism, and confusing them costs hours.
+# At -j24 Google's git servers return
 #   error: RPC failed; HTTP 429
-# cioe' limitano le richieste, e il sync fallisce a raffica lasciando alberi di
-# lavoro a metà ("Cannot initialize work tree"). Otto e' la soglia pratica.
-# --force-sync ripara quelli rimasti rotti dai tentativi precedenti.
+# i.e. they rate-limit requests, and sync fails in bursts leaving half-baked
+# work trees ("Cannot initialize work tree"). Eight is the practical threshold.
+# --force-sync repairs the ones left broken by previous runs.
 #
-# Niente --optimized-fetch, ed e' la lezione piu' costosa di questa build.
-# Quell'opzione salta il fetch di un progetto la cui revisione sembra gia'
-# presente. Dopo che il 429 aveva troncato quattro fetch — external/tensorflow,
-# external/fonttools, prebuilts/clang/host/linux-x86, prebuilts/module_sdk/art —
-# il ref c'era ma gli oggetti no: ogni tentativo successivo li scavalcava e
-# moriva sul checkout in trenta secondi, senza scaricare nulla. Il ciclo di
-# ritentativi girava a vuoto perche' l'ottimizzazione gli impediva di riparare.
+# NO --optimized-fetch -- the most expensive lesson of this build. That flag
+# skips fetching a project whose revision appears to already be present. After
+# 429 truncated four fetches -- external/tensorflow, external/fonttools,
+# prebuilts/clang/host/linux-x86, prebuilts/module_sdk/art -- the ref existed
+# but the objects did not: every later retry skipped them and died on checkout
+# in thirty seconds without downloading anything. The retry loop spun uselessly
+# because the optimization prevented it from repairing.
 tries=0
 until repo sync -c -j"$SYNC_JOBS" --no-tags --force-sync; do
     tries=$((tries + 1))
@@ -174,21 +172,21 @@ until repo sync -c -j"$SYNC_JOBS" --no-tags --force-sync; do
 done
 
 echo "=== configurazione: $LUNCH"
-# set -u resta spento da qui alla fine, e non va rimesso. envsetup.sh e le
-# funzioni che installa — lunch, m, gettop — leggono variabili non definite, e
-# con set -u attivo la prima lettura le uccide:
+# Keep set -u off from here to the end, and do not turn it back on. envsetup.sh
+# and the functions it installs -- lunch, m, gettop -- read unset variables,
+# and with set -u enabled the first read kills them:
 #   build/envsetup.sh: line 935: TOP: unbound variable
 #   Couldn't locate the top of the tree. Try setting TOP.
-# Il messaggio inganna: TOP non serve impostarlo, e' set -u il problema. Le
-# funzioni ne leggono diverse altre, quindi esportare TOP a mano sposterebbe
-# solo l'errore alla successiva.
+# The message is misleading: TOP does not need to be set, set -u is the issue.
+# Those functions read several others too, so exporting TOP manually would just
+# shift the error to the next one.
 set +u
 source build/envsetup.sh
 lunch "$LUNCH"
 
-# Solo il modulo che ci serve. Un `m` senza argomenti costruirebbe l'immagine
-# intera, che qui non interessa: il prodotto e' un singolo .so da innestare in
-# un vendor esistente.
+# Only the module we need. Running bare `m` would build the entire image,
+# which we do not want here: the deliverable is a single .so to inject into an
+# existing vendor.
 echo "=== compilazione di hwcomposer.drm"
 m -j"$JOBS" hwcomposer.drm
 

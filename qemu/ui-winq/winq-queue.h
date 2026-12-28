@@ -2,33 +2,33 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
-/* winq-queue.h -- la coda fra il thread della finestra e il ciclo principale.
+/* winq-queue.h -- the queue between the window thread and the main loop.
  *
- * PERCHE' ESISTE. La pompa dei messaggi viveva dentro un timer del ciclo
- * principale di QEMU, quindi un ciclo modale di Windows -- tenere il bordo,
- * spostare la finestra -- fermava il ciclo principale e con lui la macchina
- * virtuale: MISURATO il 04/08/2026, un buco di 23.848 ms tenendo il bordo
- * contro zero buchi a riposo. La finestra e' passata su un thread proprio, e
- * questo modulo e' il confine fra i due.
+ * WHY IT EXISTS. The message pump lived inside a QEMU main-loop timer, so a
+ * Windows modal loop -- holding the border, dragging the window -- stopped the
+ * main loop and with it the virtual machine: MEASURED on 04/08/2026, a
+ * 23,848 ms stall while holding the border versus zero stalls at rest. The
+ * window moved to its own thread, and this module is the boundary between the
+ * two.
  *
- * LA REGOLA CHE QUESTO MODULO FA RISPETTARE: il wndproc non chiama NIENTE di
- * QEMU. Traduce ogni messaggio in un record e lo accoda; il ciclo principale
- * drena e chiama. Un wndproc che prendesse il BQL e poi entrasse in
- * DefWindowProc ricostruirebbe il guasto, in silenzio.
+ * THE RULE THIS MODULE ENFORCES: the wndproc calls NOTHING in QEMU. It
+ * translates every message into a record and enqueues it; the main loop drains
+ * and calls. A wndproc that took the BQL and then entered DefWindowProc would
+ * recreate the bug silently.
  *
- * NIENTE QEMU QUI DENTRO, ed e' verificabile invece che promesso:
- * qemu/scripts/test-coda.sh compila winq-queue.c DA SOLO, senza l'albero di
- * QEMU e senza nessun altro sorgente di winq. Se un giorno questo modulo
- * cominciasse a chiamare QEMU, quella prova non compilerebbe piu'.
+ * NO QEMU IN HERE, and it is verifiable rather than promised:
+ * qemu/scripts/test-coda.sh compiles winq-queue.c STANDALONE, without the QEMU
+ * tree and without any other winq source. If this module ever starts calling
+ * QEMU, that test stops compiling.
  *
- * windows.h invece si include, per la CRITICAL_SECTION. Il confine che conta e'
- * QEMU: tenere Win32 dentro fa si' che la prova eserciti LO STESSO codice del
- * prodotto, invece di una variante compilata apposta per essere provata --
- * che e' un modo di provare qualcos'altro.
+ * windows.h IS included, for CRITICAL_SECTION. The boundary that matters is
+ * QEMU: keeping Win32 inside means the test exercises THE SAME code as the
+ * product, instead of a variant compiled just to be tested -- which is a way
+ * of testing something else.
  */
 #ifndef WINQ_CODA_H
 #define WINQ_CODA_H
@@ -36,15 +36,15 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Quanti record ci stanno.
+/* How many records fit.
  *
- * Il digitalizzatore produce a 120 Hz, cioe' un evento ogni 8,3 ms: 256 record
- * sono circa DUE SECONDI di input continuo, mentre il consumatore drena a ogni
- * sveglia e comunque a ogni battito da 5 ms. E' un dimensionamento, non una
- * misura, e sta in un posto solo perche' cambiarlo resti una riga. */
+ * The digitizer produces at 120 Hz, i.e. one event every 8.3 ms: 256 records
+ * are roughly TWO SECONDS of continuous input, while the consumer drains on
+ * every wakeup and in any case on every 5 ms tick. This is a sizing choice,
+ * not a measurement, kept in one place so changing it stays a one-line edit. */
 #define WINQ_CODA_QUANTI 256
 
-/* I tipi di record. Coprono tutto cio' che il wndproc faceva da se'. */
+/* Record types. Cover everything the wndproc used to do itself. */
 enum {
     WINQ_REC_PUNTATORE = 1,
     WINQ_REC_TASTO,
@@ -56,33 +56,33 @@ enum {
     WINQ_REC_HOST_RESUME
 };
 
-/* Il tipo di evento del puntatore.
+/* Pointer event type.
  *
- * I tre numeri sono ricopiati da InputMultiTouchType di QEMU invece di
- * includere l'enum, perche' includerlo porterebbe dentro QEMU e ucciderebbe la
- * proprieta' scritta in cima a questo file. Il rischio -- che un giorno QEMU li
- * rinumeri e nessuno se ne accorga -- e' chiuso in winq-loop.c da tre
- * QEMU_BUILD_BUG_ON: se divergono, la compilazione si ferma. */
+ * The three numbers are copied from QEMU's InputMultiTouchType instead of
+ * including the enum, because including it would pull in QEMU and destroy the
+ * property written at the top of this file. The risk -- that QEMU someday
+ * renumbers them and nobody notices -- is closed in winq-loop.c by three
+ * QEMU_BUILD_BUG_ON checks: if they diverge, the build stops. */
 enum {
     WINQ_TOCCO_BEGIN  = 0,
     WINQ_TOCCO_UPDATE = 1,
     WINQ_TOCCO_END    = 2
 };
 
-/* Un record.
+/* A record.
  *
- * PIATTO E NON UNION, di proposito: sono una cinquantina di byte, la coda ne
- * tiene 256, e una union vorrebbe una disciplina sul campo discriminante che
- * qui non comprerebbe niente. Con un record piatto un campo letto per il tipo
- * sbagliato vale zero, non spazzatura. */
+ * FLAT, NOT A UNION, on purpose: each is about fifty bytes, the queue holds
+ * 256, and a union would require discriminant discipline that buys nothing
+ * here. With a flat record, reading a field for the wrong type yields zero,
+ * not garbage. */
 typedef struct WinqRec {
     int32_t  tipo;        /* WINQ_REC_* */
 
     /* WINQ_REC_PUNTATORE */
-    uint32_t id;          /* l'identificativo di Windows, o WINQ_MOUSE_ID */
-    int32_t  x, y;        /* coordinate dell'area CLIENTE */
+    uint32_t id;          /* Windows pointer ID, or WINQ_MOUSE_ID */
+    int32_t  x, y;        /* CLIENT area coordinates */
     int32_t  tocco;       /* WINQ_TOCCO_* */
-    bool     pos_valida;  /* false: il consumatore riusa l'ultima posizione nota */
+    bool     pos_valida;  /* false: consumer reuses the last known position */
 
     /* WINQ_REC_TASTO */
     uint64_t vk;          /* wParam */
@@ -97,27 +97,27 @@ typedef struct WinqRec {
 
     /* WINQ_REC_CHIUSURA */
     bool     guscio_ha_risposto;
-    bool     inatteso;    /* il ciclo dei messaggi e' finito da solo: guasto */
+    bool     inatteso;    /* message loop exited on its own: fault */
 
     /* HOST_SUSPEND: duplicated event handle owned by the consumer. */
     uint64_t power_ack;
 } WinqRec;
 
-/* Da chiamare una volta, prima di qualunque altra: inizializza il lucchetto. */
+/* Must be called once before anything else: initializes the lock. */
 void winq_coda_init(void);
 
-/* Il produttore, cioe' il thread della finestra. Ritorna false se la coda e'
- * PIENA: la politica di attesa NON e' qui, sta nel chiamante, perche'
- * aspettare e' una decisione di prodotto e questa e' una struttura dati. */
+/* Producer, i.e. the window thread. Returns false if the queue is FULL: the
+ * wait policy is NOT here, it belongs in the caller, because waiting is a
+ * product decision and this is a data structure. */
 bool winq_coda_metti(const WinqRec *r);
 
-/* Il consumatore, cioe' il ciclo principale. Ritorna false quando non c'e'
- * piu' niente, e in quel caso NON tocca *r. */
+/* Consumer, i.e. the main loop. Returns false when nothing is left, and in
+ * that case leaves *r untouched. */
 bool winq_coda_prendi(WinqRec *r);
 
-/* Quanti record il produttore ha buttato perche' la coda era piena e la sua
- * attesa e' scaduta. Contati e non taciuti: uno scarto silenzioso e' il modo
- * in cui questo codice si e' gia' fatto male piu' volte. */
+/* How many records the producer dropped because the queue was full and its
+ * wait timed out. Counted, not silenced: silent drops are how this code has
+ * already hurt itself several times. */
 void winq_coda_conta_scarto(void);
 unsigned long winq_coda_scartati(void);
 

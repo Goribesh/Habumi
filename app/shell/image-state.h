@@ -8,9 +8,9 @@
 #include "download.h"
 #include "variants.h"
 
-/* Produce una copia della voce del manifesto con l'impronta dell'immagine
- * estratta. Nome e byte restano quelli dell'archivio ZIP; *fuori cambia solo
- * dopo che l'immagine e' stata letta e hashata con successo. */
+/* Produces a copy of the manifest entry with the hash of the extracted image.
+ * Filename and byte count stay those of the ZIP archive; *fuori changes only
+ * after the image has been read and hashed successfully. */
 static inline bool immagine_stato_voce(const VarVoce *archivio,
                                        const char *percorso_immagine,
                                        VarVoce *fuori,

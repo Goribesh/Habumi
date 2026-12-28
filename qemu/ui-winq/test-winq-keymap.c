@@ -2,11 +2,11 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
-/* test-winq-keymap.c -- le prove del modulo puro della mappa, senza VM. */
+/* test-winq-keymap.c -- tests for the pure key-map module, without a VM. */
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -21,8 +21,8 @@ static int falliti;
     }                                                                     \
 } while (0)
 
-/* Scrive un file temporaneo e ne ritorna il nome. Sempre lo stesso nome:
- * le prove sono sequenziali e non c'e' concorrenza. */
+/* Writes a temporary file and returns its name. Always the same name: tests
+ * run sequentially with no concurrency. */
 static const char *scrivi(const char *contenuto)
 {
     static const char *nome = "test-mappa-tmp.txt";
@@ -61,8 +61,8 @@ static void prova_solo_commenti(void)
     mappa_distruggi(m);
 }
 
-/* Ogni caso cattivo verifica ANCHE il numero di riga: un lettore che fallisce
- * senza dire dove costringe a cercare a mano in un file di trenta righe. */
+/* Every bad case checks the line number TOO: a parser that fails without
+ * saying where forces manual searching through a thirty-line file. */
 static void prova_caso_cattivo(const char *contenuto, int riga_attesa)
 {
     Mappa *m = mappa_crea();
@@ -85,7 +85,7 @@ static void prova_file_inesistente(void)
     mappa_distruggi(m);
 }
 
-/* La mappa usata da tutte le prove della traduzione. */
+/* The map used by all translation tests. */
 static Mappa *mappa_di_prova(void)
 {
     Mappa *m = mappa_crea();
@@ -107,12 +107,12 @@ static void prova_tocco(void)
     n = mappa_tasto(m, 'Q', true, false, az, MAPPA_AZIONI_MAX);
     CHECK(n == 1);
     CHECK(az[0].tipo == MAPPA_AZ_BEGIN);
-    /* Q e' il tocco in posizione 0 in mappa_di_prova: un indice scambiato
-     * con E (posizione 1) farebbe muovere il dito sbagliato nel guest. */
+    /* Q is the touch at slot 0 in mappa_di_prova: swapping the index with E
+     * (slot 1) would move the wrong finger in the guest. */
     CHECK(az[0].id == MAPPA_ID_TOCCO(0));
     CHECK(az[0].x_pm == 250 && az[0].y_pm == 700);
 
-    /* La ripetizione automatica non produce niente. */
+    /* Auto-repeat produces nothing. */
     n = mappa_tasto(m, 'Q', true, true, az, MAPPA_AZIONI_MAX);
     CHECK(n == 0);
 
@@ -121,7 +121,7 @@ static void prova_tocco(void)
     CHECK(az[0].tipo == MAPPA_AZ_END);
     CHECK(az[0].id == MAPPA_ID_TOCCO(0));
 
-    /* Un tasto non mappato ritorna zero: il chiamante lo manda al guest. */
+    /* An unmapped key returns zero: caller forwards it to the guest. */
     n = mappa_tasto(m, 'Z', true, false, az, MAPPA_AZIONI_MAX);
     CHECK(n == 0);
 
@@ -134,9 +134,9 @@ static void prova_joystick(void)
     MappaAzione az[MAPPA_AZIONI_MAX];
     int n;
 
-    /* Primo tasto: BEGIN al CENTRO, poi UPDATE alla posizione. Due azioni,
-     * perche' diversi giochi accettano lo stick solo se il dito scende dentro
-     * la sua area e poi si trascina. */
+    /* First key: BEGIN at CENTER, then UPDATE to target position. Two actions,
+     * because several games accept the stick only if the finger touches down
+     * inside its area and then drags. */
     n = mappa_tasto(m, 'W', true, false, az, MAPPA_AZIONI_MAX);
     CHECK(n == 2);
     CHECK(az[0].tipo == MAPPA_AZ_BEGIN);
@@ -144,25 +144,25 @@ static void prova_joystick(void)
     CHECK(az[0].x_pm == 200 && az[0].y_pm == 750);
     CHECK(az[1].tipo == MAPPA_AZ_UPDATE);
     CHECK(az[1].id == MAPPA_ID_JOYSTICK);
-    CHECK(az[1].x_pm == 200 && az[1].y_pm == 650);   /* su: y - raggio */
+    CHECK(az[1].x_pm == 200 && az[1].y_pm == 650);   /* up: y - radius */
 
-    /* Secondo tasto: solo UPDATE, MAI un secondo BEGIN. */
+    /* Second key: UPDATE only, NEVER a second BEGIN. */
     n = mappa_tasto(m, 'D', true, false, az, MAPPA_AZIONI_MAX);
     CHECK(n == 1);
     CHECK(az[0].tipo == MAPPA_AZ_UPDATE);
     CHECK(az[0].id == MAPPA_ID_JOYSTICK);
-    /* Diagonale normalizzata: 100 * 707 / 1000 = 71, entro +-1 permille. */
+    /* Normalized diagonal: 100 * 707 / 1000 = 71, within +-1 per mille. */
     CHECK(az[0].x_pm >= 200 + 70 && az[0].x_pm <= 200 + 72);
     CHECK(az[0].y_pm >= 750 - 72 && az[0].y_pm <= 750 - 70);
 
-    /* Rilasciato uno dei due, l'altro resta: UPDATE, non END. */
+    /* One released while the other stays held: UPDATE, not END. */
     n = mappa_tasto(m, 'W', false, false, az, MAPPA_AZIONI_MAX);
     CHECK(n == 1);
     CHECK(az[0].tipo == MAPPA_AZ_UPDATE);
     CHECK(az[0].id == MAPPA_ID_JOYSTICK);
-    CHECK(az[0].x_pm == 300 && az[0].y_pm == 750);   /* destra: x + raggio */
+    CHECK(az[0].x_pm == 300 && az[0].y_pm == 750);   /* right: x + radius */
 
-    /* Ultimo rilasciato: END. */
+    /* Last key released: END. */
     n = mappa_tasto(m, 'D', false, false, az, MAPPA_AZIONI_MAX);
     CHECK(n == 1);
     CHECK(az[0].tipo == MAPPA_AZ_END);
@@ -178,7 +178,7 @@ static void prova_joystick_opposti(void)
     int n;
 
     mappa_tasto(m, 'W', true, false, az, MAPPA_AZIONI_MAX);
-    /* W+S insieme: direzione nulla, il dito torna al centro e resta giu'. */
+    /* W+S together: zero direction, finger returns to center and stays down. */
     n = mappa_tasto(m, 'S', true, false, az, MAPPA_AZIONI_MAX);
     CHECK(n == 1);
     CHECK(az[0].tipo == MAPPA_AZ_UPDATE);
@@ -188,33 +188,30 @@ static void prova_joystick_opposti(void)
     mappa_distruggi(m);
 }
 
-/* Rilievo 1: nella versione rivista, m->joy_premuto[i] veniva scritto PRIMA
- * dei controlli su az_max. Un az_max insufficiente faceva ritornare zero
- * azioni ma lasciava lo stato interno gia' cambiato: sul ramo BEGIN il
- * tasto successivo del joystick trovava "qualcuno gia' premuto" e produceva
- * un secondo BEGIN spurio; sul ramo END il tasto risultava rilasciato ma
- * joy_giu restava vero, quindi l'END non usciva mai piu' -- il dito
- * incollato nel guest, il difetto peggiore descritto nel rilievo. La prova
- * non ispeziona lo stato interno (e' opaco fuori da questo file): lo
- * dimostra mostrando che una chiamata successiva con az_max pieno si
- * comporta ESATTAMENTE come se le chiamate con az_max insufficiente non
- * fossero mai avvenute. */
+/* Finding 1: in the reviewed version, m->joy_premuto[i] was written BEFORE
+ * the az_max checks. An insufficient az_max returned zero actions yet left
+ * internal state already mutated: on the BEGIN branch the next joystick key
+ * saw "someone already pressed" and emitted a spurious second BEGIN; on the END
+ * branch the key looked released while joy_giu stayed true, so END never came
+ * out again -- stuck finger in the guest, the worst bug described in the
+ * finding. The test does not inspect internal state (opaque outside this file):
+ * it proves it by showing that a later call with full az_max behaves EXACTLY
+ * as if the insufficient-az_max calls had never happened. */
 static void prova_joystick_az_max_insufficiente(void)
 {
     Mappa *m = mappa_di_prova();
     MappaAzione az[MAPPA_AZIONI_MAX];
     int n;
 
-    /* Ramo BEGIN: servono 2 azioni (BEGIN+UPDATE). Con 0 o 1 non deve
-     * scrivere niente. */
+    /* BEGIN branch: needs 2 actions (BEGIN+UPDATE). With 0 or 1, write nothing. */
     n = mappa_tasto(m, 'W', true, false, az, 0);
     CHECK(n == 0);
     n = mappa_tasto(m, 'W', true, false, az, 1);
     CHECK(n == 0);
 
-    /* Se una delle chiamate sopra avesse gia' segnato W come premuto senza
-     * completare il BEGIN, qui il joystick sembrerebbe "gia' giu'" e questa
-     * chiamata produrrebbe solo un UPDATE invece del BEGIN+UPDATE intero. */
+    /* If either call above had already marked W pressed without completing
+     * BEGIN, the joystick would look "already down" here and this call would
+     * emit only UPDATE instead of the full BEGIN+UPDATE. */
     n = mappa_tasto(m, 'W', true, false, az, MAPPA_AZIONI_MAX);
     CHECK(n == 2);
     CHECK(az[0].tipo == MAPPA_AZ_BEGIN);
@@ -222,17 +219,16 @@ static void prova_joystick_az_max_insufficiente(void)
     CHECK(az[1].tipo == MAPPA_AZ_UPDATE);
     CHECK(az[1].id == MAPPA_ID_JOYSTICK);
 
-    /* Ramo END, il caso peggiore: il joystick e' adesso davvero giu'.
-     * Rilasciare con az_max 0 non deve scrivere niente. Se lo stato fosse
-     * mutato lo stesso, joy_giu diventerebbe falso senza che l'END sia mai
-     * arrivato al chiamante: il dito resterebbe incollato nel guest, perche'
-     * nessuno gli ha mai detto di sollevarlo. */
+    /* END branch, the worst case: the joystick is now truly down. Releasing
+     * with az_max 0 must write nothing. If state mutated anyway, joy_giu would
+     * turn false without END ever reaching the caller: the finger would stay
+     * stuck in the guest, because nobody ever told it to lift. */
     n = mappa_tasto(m, 'W', false, false, az, 0);
     CHECK(n == 0);
 
-    /* La chiamata piena deve produrre un END vero. Se la chiamata da zero
-     * avesse gia' rilasciato W, questa tornerebbe 0 ("niente e' cambiato")
-     * invece dell'END: quel 0 e' proprio il sintomo del dito incollato. */
+    /* The full call must emit a real END. If the zero-sized call had already
+     * released W, this would return 0 ("nothing changed") instead of END: that
+     * 0 is the exact symptom of the stuck finger. */
     n = mappa_tasto(m, 'W', false, false, az, MAPPA_AZIONI_MAX);
     CHECK(n == 1);
     CHECK(az[0].tipo == MAPPA_AZ_END);
@@ -252,35 +248,33 @@ static void prova_tasto_e_mio(void)
     mappa_distruggi(m);
 }
 
-/* Rilievo C1 della revisione d'insieme: IL TASTO INCOLLATO NEL GUEST QUANDO LA
- * MAPPA SI ACCENDE.
+/* Finding C1 from the overall review: KEY STUCK IN THE GUEST WHEN THE MAP
+ * TURNS ON.
  *
- * La sequenza: mappa spenta, l'utente tiene premuto W (il guest riceve KEY_W
- * DOWN come tasto normale), poi la mappa si accende -- fine di un modo impara,
- * o scelta di un profilo dal menu. L'utente rilascia W.
+ * Sequence: map off, user holds W (guest receives KEY_W DOWN as a normal key),
+ * then the map turns on -- end of learn mode, or choosing a profile from the
+ * menu. User releases W.
  *
- * Il chiamante sopprime un tasto quando mappa_tasto non ha prodotto azioni ma
- * mappa_tasto_e_mio dice che e' suo. Questa prova fissa le due risposte che
- * quella regola deve distinguere: su un RILASCIO a zero azioni il KEYUP va
- * consegnato al guest (altrimenti il guest resta con W premuto per sempre),
- * mentre su una PRESSIONE a zero azioni -- la ripetizione automatica -- va
- * soppresso (altrimenti tenere premuto W scrive "wwwww" nel gioco). */
+ * The caller suppresses a key when mappa_tasto produces no actions but
+ * mappa_tasto_e_mio says it belongs to the map. This test pins the two answers
+ * that rule must distinguish: on a zero-action RELEASE, KEYUP must reach the
+ * guest (otherwise the guest keeps W held forever), whereas on a zero-action
+ * PRESS -- auto-repeat -- it must be suppressed (otherwise holding W types
+ * "wwwww" into the game). */
 static void prova_rilascio_dopo_accensione_a_tasto_gia_giu(void)
 {
     Mappa *m = mappa_di_prova();
     MappaAzione az[MAPPA_AZIONI_MAX];
 
-    /* La mappa e' appena stata caricata: per lei W non e' mai stato premuto,
-     * anche se l'utente lo sta tenendo giu' da prima. Il rilascio non ha
-     * dunque niente da fare... */
+    /* The map was just loaded: as far as it knows W was never pressed, even
+     * though the user has been holding it down. So release has nothing to do... */
     CHECK(mappa_tasto(m, 'W', false, false, az, MAPPA_AZIONI_MAX) == 0);
-    /* ...ma W E' un tasto della mappa: e' questa coppia di risposte che il
-     * chiamante NON deve leggere come "sopprimi", o l'UP non arriva mai. */
+    /* ...yet W IS a mapped key: this pair of answers is what the caller must
+     * NOT read as "suppress", or UP never arrives. */
     CHECK(mappa_tasto_e_mio(m, 'W') == true);
 
-    /* Il caso opposto, quello per cui la soppressione esiste: la ripetizione
-     * automatica e' sempre una PRESSIONE, e li' zero azioni vuol dire davvero
-     * "mio, ma niente da fare". */
+    /* Opposite case, the reason suppression exists: auto-repeat is always a
+     * PRESS, where zero actions truly means "mine, nothing to do". */
     CHECK(mappa_tasto(m, 'W', true, false, az, MAPPA_AZIONI_MAX) == 2);
     CHECK(mappa_tasto(m, 'W', true, true, az, MAPPA_AZIONI_MAX) == 0);
     CHECK(mappa_tasto_e_mio(m, 'W') == true);
@@ -288,19 +282,18 @@ static void prova_rilascio_dopo_accensione_a_tasto_gia_giu(void)
     mappa_distruggi(m);
 }
 
-/* Misura IN PIXEL lo spostamento del dito nelle quattro direzioni pure e
- * verifica che sia atteso_px in tutte e quattro.
+/* Measures the finger displacement IN PIXELS in the four cardinal directions
+ * and checks it equals atteso_px in all four.
  *
- * I PIXEL SONO L'UNITA' IN CUI IL DIFETTO SI VEDE: in permille i numeri dei due
- * assi sono diversi anche quando tutto e' giusto, quindi confrontarli li' non
- * distingue uno stick rotondo da un'ellisse. La tolleranza di +-2 e'
- * l'arrotondamento delle due conversioni intere in fila, non un margine di
- * comodo. */
+ * PIXELS ARE THE UNIT WHERE THE BUG SHOWS: in per mille the two axes' numbers
+ * differ even when everything is right, so comparing them there does not
+ * distinguish a round stick from an ellipse. The +-2 tolerance is rounding from
+ * the two consecutive integer conversions, not a fudge factor. */
 static void verifica_stick_rotondo(Mappa *m, int larghezza, int altezza,
                                    int cx_pm, int cy_pm, int atteso_px)
 {
     MappaAzione az[MAPPA_AZIONI_MAX];
-    /* su, sinistra, giu', destra */
+    /* up, left, down, right */
     static const char dir[4] = { 'W', 'A', 'S', 'D' };
     int cx_px = mappa_pm_a_px(cx_pm, larghezza);
     int cy_px = mappa_pm_a_px(cy_pm, altezza);
@@ -310,11 +303,11 @@ static void verifica_stick_rotondo(Mappa *m, int larghezza, int altezza,
         int x_px, y_px, scarto;
         int n = mappa_tasto(m, dir[i], true, false, az, MAPPA_AZIONI_MAX);
 
-        CHECK(n == 2);                       /* BEGIN al centro, poi UPDATE */
+        CHECK(n == 2);                       /* BEGIN at center, then UPDATE */
         x_px = mappa_pm_a_px(az[1].x_pm, larghezza);
         y_px = mappa_pm_a_px(az[1].y_pm, altezza);
-        /* Una direzione pura muove un asse solo: lo scarto e' la somma dei due
-         * moduli, e l'altro vale zero. */
+        /* A cardinal direction moves only one axis: displacement is the sum of
+         * both magnitudes, with the other equal to zero. */
         scarto = (x_px > cx_px ? x_px - cx_px : cx_px - x_px)
                + (y_px > cy_px ? y_px - cy_px : cy_px - y_px);
         CHECK(scarto >= atteso_px - 2 && scarto <= atteso_px + 2);
@@ -322,13 +315,13 @@ static void verifica_stick_rotondo(Mappa *m, int larghezza, int altezza,
     }
 }
 
-/* Rilievo I1: LO STICK ERA UN'ELLISSE.
+/* Finding I1: THE STICK WAS AN ELLIPSE.
  *
- * Il raggio e' in permille del LATO CORTO (spec sezione 4) proprio perche' lo
- * spostamento in PIXEL sia lo stesso nelle quattro direzioni. Senza
- * mappa_imposta_proporzioni il modulo sommava il raggio tale e quale sia a cx
- * (permille di larghezza) sia a cy (permille di altezza): su 1600x900 con
- * raggio 200, "destra" spostava 320 px e "su" 180. */
+ * Radius is in per mille of the SHORT SIDE (spec section 4) specifically so
+ * displacement in PIXELS matches in all four directions. Without
+ * mappa_imposta_proporzioni, the module added the radius verbatim to both cx
+ * (per mille of width) and cy (per mille of height): on 1600x900 with radius
+ * 200, "right" moved 320 px and "up" moved 180. */
 static void prova_joystick_rotondo_su_area_non_quadrata(void)
 {
     Mappa *m = mappa_crea();
@@ -339,24 +332,23 @@ static void prova_joystick_rotondo_su_area_non_quadrata(void)
                        err, sizeof(err), &riga) == true);
     mappa_imposta_proporzioni(m, 1600, 900);
 
-    /* 200 permille del lato corto (900 px) sono 180 px. */
+    /* 200 per mille of the short side (900 px) is 180 px. */
     verifica_stick_rotondo(m, 1600, 900, 500, 500, 180);
 
     mappa_distruggi(m);
 }
 
-/* Rilievo N4a: LE PROPORZIONI DEVONO SOPRAVVIVERE A mappa_carica.
+/* Finding N4a: ASPECT DIMENSIONS MUST SURVIVE mappa_carica.
  *
- * mappa_carica azzera la struttura, e le proporzioni non vengono dal file:
- * salvarle e rimetterle e' l'unica ragione per cui SCEGLIERE UN PROFILO DAL
- * MENU non riapre l'ellisse fino al primo ridimensionamento -- un guasto che
- * comparirebbe e sparirebbe senza motivo apparente. Nessuna prova lo
- * verificava, perche' tutte le altre impostano le proporzioni DOPO il
- * caricamento: togliendo quelle righe la suite passava lo stesso.
+ * mappa_carica zeroes the struct, and dimensions do not come from the file:
+ * saving and restoring them is the only reason PICKING A PROFILE FROM THE MENU
+ * does not reopen the ellipse until the next resize -- a bug appearing and
+ * vanishing for no apparent reason. No test checked it, because all others set
+ * dimensions AFTER loading: deleting those lines still passed the suite.
  *
- * Qui le proporzioni si impostano UNA VOLTA SOLA, PRIMA, e non si toccano mai
- * piu'. Si coprono ENTRAMBI i punti in cui mappa_carica le salva e le rimette:
- * quello del caricamento riuscito e quello del ramo di errore. */
+ * Here dimensions are set ONCE, BEFORE, and never touched again. Both places
+ * where mappa_carica saves and restores them are covered: successful load and
+ * the error branch. */
 static void prova_proporzioni_sopravvivono_al_caricamento(void)
 {
     Mappa *m = mappa_crea();
@@ -369,9 +361,9 @@ static void prova_proporzioni_sopravvivono_al_caricamento(void)
                        err, sizeof(err), &riga) == true);
     verifica_stick_rotondo(m, 1600, 900, 500, 500, 180);
 
-    /* Anche un caricamento FALLITO azzera la struttura, e anche li' le
-     * proporzioni vanno rimesse: perdendole, il profilo caricato subito dopo
-     * sarebbe ellittico e nessuno collegherebbe le due cose. */
+    /* A FAILED load also zeroes the struct, and dimensions must be restored
+     * there too: losing them would make the profile loaded right after
+     * elliptical, with nobody connecting the two events. */
     CHECK(mappa_carica(m, scrivi("touch NONESISTE 1 1\n"),
                        err, sizeof(err), &riga) == false);
     CHECK(mappa_carica(m, scrivi("joystick WASD 500 500 200\n"),
@@ -381,14 +373,13 @@ static void prova_proporzioni_sopravvivono_al_caricamento(void)
     mappa_distruggi(m);
 }
 
-/* Rilievo N3, una REGRESSIONE: il cerchio si valida PER ASSE.
+/* Finding N3, a REGRESSION: the circle is validated PER AXIS.
  *
- * La verifica confrontava il raggio -- permille del LATO CORTO -- con cx e cy,
- * che sono permille dei rispettivi assi. Su 1600x900
- * "joystick WASD 150 500 200" veniva RIFIUTATO con "il joystick esce
- * dall'area", ma premendo A il dito finisce a 150 - 113 = 37 permille, cioe'
- * ben dentro: un profilo scritto a mano e valido smetteva di caricarsi PER
- * INTERO, e il messaggio non era vero. */
+ * The check compared the radius -- per mille of the SHORT SIDE -- against cx
+ * and cy, which are per mille of their respective axes. On 1600x900
+ * "joystick WASD 150 500 200" was REJECTED as extending outside the area, yet
+ * pressing A puts the finger at 150 - 113 = 37 per mille, well inside: a valid
+ * hand-written profile stopped loading ENTIRELY, and the message was untrue. */
 static void prova_joystick_stretto_valido_su_area_non_quadrata(void)
 {
     Mappa *m = mappa_crea(), *quadrata = mappa_crea(), *fuori = mappa_crea();
@@ -399,24 +390,24 @@ static void prova_joystick_stretto_valido_su_area_non_quadrata(void)
     mappa_imposta_proporzioni(m, 1600, 900);
     CHECK(mappa_carica(m, scrivi("joystick WASD 150 500 200\n"),
                        err, sizeof(err), &riga) == true);
-    /* E il dito ci sta davvero: 200 permille del lato corto (900) valgono 113
-     * permille di 1600, quindi "sinistra" lo porta a 37 e non a -50. */
+    /* And the finger really fits: 200 per mille of the short side (900) is 113
+     * per mille of 1600, so "left" puts it at 37 rather than -50. */
     CHECK(mappa_tasto(m, 'A', true, false, az, MAPPA_AZIONI_MAX) == 2);
     CHECK(az[1].x_pm >= 36 && az[1].x_pm <= 38);
     CHECK(az[1].y_pm == 500);
 
-    /* LO STESSO FILE su un'area QUADRATA (proporzioni mai impostate) resta
-     * rifiutato, ed e' giusto: li' 150 - 200 sarebbe davvero -50. E' questa
-     * coppia a dimostrare che la validazione GUARDA le proporzioni: una
-     * verifica che le ignorasse darebbe la stessa risposta a entrambe. */
+    /* THE SAME FILE on a SQUARE area (dimensions never set) stays rejected,
+     * rightly: there 150 - 200 really would be -50. This pair proves validation
+     * INSPECTS dimensions: a check ignoring them would give the same answer to
+     * both. */
     CHECK(mappa_carica(quadrata, scrivi("joystick WASD 150 500 200\n"),
                        err, sizeof(err), &riga) == false);
     CHECK(riga == 1);
 
-    /* E sulla stessa area non quadrata si rifiuta cio' che esce DAVVERO: qui il
-     * lato corto e' l'altezza, quindi sull'asse y il raggio vale 200 permille
-     * pieni e 100 - 200 e' fuori. Senza questa meta', una validazione che
-     * accettasse tutto passerebbe la prova qui sopra. */
+    /* And on the same non-square area we reject what ACTUALLY goes outside:
+     * here the short side is height, so on the y axis the radius is a full 200
+     * per mille and 100 - 200 is outside. Without this half, a validator that
+     * accepted everything would pass the test above. */
     mappa_imposta_proporzioni(fuori, 1600, 900);
     CHECK(mappa_carica(fuori, scrivi("joystick WASD 500 100 200\n"),
                        err, sizeof(err), &riga) == false);
@@ -428,13 +419,12 @@ static void prova_joystick_stretto_valido_su_area_non_quadrata(void)
     mappa_distruggi(fuori);
 }
 
-/* Rilievi N1 e N4b: LA RIDUZIONE DEL RAGGIO NON ERA NE' PROVATA NE' DETTA.
+/* Findings N1 and N4b: RADIUS CLAMPING WAS NEITHER TESTED NOR REPORTED.
  *
- * raggio_dentro_area non veniva fatta scattare da nessuna prova. Il caso
- * frequente non e' vistoso: lo stick di un gioco sta in un ANGOLO, li' il
- * massimo consentito e' piccolo, quindi lo stick funziona ma "tira" a una
- * distanza diversa da quella appena tracciata col mouse, e non c'era niente da
- * cui capirlo. */
+ * No test triggered raggio_dentro_area. The common case is subtle: a game's
+ * stick sits in a CORNER where the allowed max is small, so the stick works
+ * yet "pulls" a different distance than just traced with the mouse, with
+ * nothing explaining it. */
 static void prova_impara_raggio_ridotto(void)
 {
     Mappa *m = mappa_crea(), *m2 = mappa_crea();
@@ -444,12 +434,12 @@ static void prova_impara_raggio_ridotto(void)
 
     CHECK(mappa_carica(m, scrivi("# vuota\n"), err, sizeof(err), &riga));
 
-    /* Proporzioni non impostate: area quadrata. Centro a 100 dal bordo
-     * sinistro, bordo cliccato a 300 di distanza: il massimo consentito e' 100. */
+    /* Dimensions unset: square area. Center 100 from the left edge, clicked
+     * edge 300 away: allowed max is 100. */
     CHECK(mappa_impara_inizia(m, MAPPA_IMPARA_JOYSTICK) == true);
-    /* Prima che un apprendimento si concluda non c'e' niente da riportare: un
-     * numero vecchio riportato come nuovo farebbe scrivere "raggio ridotto" su
-     * un gesto che non ha ridotto niente. */
+    /* Before a learn session completes there is nothing to report: returning a
+     * stale number as new would log "radius reduced" on a gesture that reduced
+     * nothing. */
     CHECK(mappa_impara_raggio(m, &misurato, &usato) == false);
     CHECK(mappa_impara_punto(m, 100, 500) == MAPPA_ESITO_ANCORA);
     CHECK(mappa_impara_punto(m, 400, 500) == MAPPA_ESITO_FATTO);
@@ -458,21 +448,21 @@ static void prova_impara_raggio_ridotto(void)
     CHECK(misurato == 300);
     CHECK(usato == 100);
 
-    /* Ed e' il raggio RIDOTTO a essere finito nella mappa: A porta il dito
-     * esattamente a zero, non fuori. */
+    /* And the CLAMPED radius is what landed in the map: A takes the finger to
+     * exactly zero, not outside. */
     CHECK(mappa_tasto(m, 'A', true, false, az, MAPPA_AZIONI_MAX) == 2);
     CHECK(az[1].x_pm == 0 && az[1].y_pm == 500);
     mappa_rilascia_tutto(m, az, MAPPA_AZIONI_MAX);
 
-    /* Il motivo per cui la riduzione esiste: cio' che si scrive si rilegge. */
+    /* Why clamping exists: what is written can be read back. */
     CHECK(mappa_salva(m, "test-mappa-ridotta.txt", err, sizeof(err)) == true);
     CHECK(mappa_carica(m2, "test-mappa-ridotta.txt", err, sizeof(err), &riga)
           == true);
     remove("test-mappa-ridotta.txt");
 
-    /* Un gesto che NON sfora non deve risultare ridotto, o il chiamante
-     * scriverebbe quella riga a ogni apprendimento e smetterebbe di essere
-     * un'informazione. */
+    /* A gesture that does NOT exceed the area must not look clamped, or the
+     * caller would log that line on every learn session and it would stop
+     * being informative. */
     CHECK(mappa_impara_inizia(m, MAPPA_IMPARA_JOYSTICK) == true);
     CHECK(mappa_impara_punto(m, 500, 500) == MAPPA_ESITO_ANCORA);
     CHECK(mappa_impara_punto(m, 600, 500) == MAPPA_ESITO_FATTO);
@@ -483,12 +473,12 @@ static void prova_impara_raggio_ridotto(void)
     mappa_distruggi(m2);
 }
 
-/* La riduzione si calcola PER ASSE, come la validazione del lettore.
+/* Clamping is computed PER AXIS, like reader validation.
  *
- * Su 1600x900 il margine di 100 permille di LARGHEZZA vale 178 permille del
- * lato corto, non 100: un massimo preso senza convertire ridurrebbe a 100, e lo
- * stick verrebbe quasi la meta' di quello che ci starebbe -- piccolo in
- * silenzio, che e' lo stesso guasto del rilievo N1 con un altro numero. */
+ * On 1600x900 a margin of 100 per mille of WIDTH is 178 per mille of the short
+ * side, not 100: a max computed without converting would clamp to 100, making
+ * the stick nearly half as large as it could be -- silently small, the same
+ * bug as finding N1 with a different number. */
 static void prova_impara_raggio_ridotto_per_asse(void)
 {
     Mappa *m = mappa_crea(), *m2 = mappa_crea();
@@ -504,16 +494,16 @@ static void prova_impara_raggio_ridotto_per_asse(void)
     CHECK(mappa_impara_punto(m, 100, 500) == MAPPA_ESITO_ANCORA);
     CHECK(mappa_impara_punto(m, 400, 500) == MAPPA_ESITO_FATTO);
     CHECK(mappa_impara_raggio(m, &misurato, &usato) == true);
-    CHECK(misurato == 533);   /* 300 permille di 1600 px, in permille di 900 */
-    CHECK(usato == 178);      /* 100 permille di 1600 px, idem */
+    CHECK(misurato == 533);   /* 300 per mille of 1600 px, in per mille of 900 */
+    CHECK(usato == 178);      /* 100 per mille of 1600 px, same */
 
-    /* Il dito arriva esattamente sul bordo dell'area, non prima e non dopo. */
+    /* The finger lands right on the area edge, neither short nor past it. */
     CHECK(mappa_tasto(m, 'A', true, false, az, MAPPA_AZIONI_MAX) == 2);
     CHECK(az[1].x_pm == 0);
     mappa_rilascia_tutto(m, az, MAPPA_AZIONI_MAX);
 
-    /* E il file scritto si rilegge CON LE STESSE PROPORZIONI: e' li' che un
-     * raggio piu' grande di un permille verrebbe rifiutato dal lettore. */
+    /* And the written file reloads WITH THE SAME DIMENSIONS: that is where a
+     * radius one per mille too big would be rejected by the reader. */
     CHECK(mappa_salva(m, "test-mappa-ridotta-asse.txt", err, sizeof(err))
           == true);
     CHECK(mappa_carica(m2, "test-mappa-ridotta-asse.txt", err, sizeof(err),
@@ -524,12 +514,12 @@ static void prova_impara_raggio_ridotto_per_asse(void)
     mappa_distruggi(m2);
 }
 
-/* Rilievo N1: IL RAGGIO ZERO NON SI SCRIVE.
+/* Finding N1: ZERO RADIUS IS NOT WRITTEN.
  *
- * Con centro a (0,500) -- lo stick disegnato a filo del bordo sinistro -- il
- * massimo consentito e' zero, e il modulo scriveva "joystick WASD 0 500 0": un
- * file che si rilegge senza un errore e uno stick MORTO, con BEGIN e UPDATE
- * nello stesso punto, nessuna direzione e nessuna riga che lo dica. */
+ * With center at (0,500) -- stick drawn flush against the left edge -- the
+ * allowed max is zero, and the module used to write "joystick WASD 0 500 0": a
+ * file that reloads without error and a DEAD stick, with BEGIN and UPDATE at
+ * the same point, no direction, and no log line saying so. */
 static void prova_impara_raggio_zero_rifiutato(void)
 {
     Mappa *m = mappa_crea();
@@ -542,20 +532,19 @@ static void prova_impara_raggio_zero_rifiutato(void)
     CHECK(mappa_impara_inizia(m, MAPPA_IMPARA_JOYSTICK) == true);
     CHECK(mappa_impara_punto(m, 0, 500) == MAPPA_ESITO_ANCORA);
     CHECK(mappa_impara_punto(m, 200, 500) == MAPPA_ESITO_FALLITO);
-    /* Il chiamante puo' dire PERCHE': il gesto misurava 200 e non ne restava
-     * niente. */
+    /* Caller can explain WHY: the gesture measured 200 and nothing remained. */
     CHECK(mappa_impara_raggio(m, &misurato, &usato) == true);
     CHECK(misurato == 200 && usato == 0);
-    /* E NIENTE e' stato scritto. Uno stick morto avrebbe preso W, A, S e D
-     * togliendoli al guest senza dare niente in cambio. */
+    /* And NOTHING was written. A dead stick would have stolen W, A, S, D from
+     * the guest while giving nothing in return. */
     CHECK(mappa_tasto(m, 'W', true, false, az, MAPPA_AZIONI_MAX) == 0);
     CHECK(mappa_tasto_e_mio(m, 'W') == false);
-    /* Il modo impara e' CHIUSO, come per ogni MAPPA_ESITO_FALLITO: il clic
-     * successivo non trova piu' niente. */
+    /* Learn mode is CLOSED, as for every MAPPA_ESITO_FALLITO: the next click
+     * finds nothing active. */
     CHECK(mappa_impara_punto(m, 500, 500) == MAPPA_ESITO_FALLITO);
 
-    /* Stesso rifiuto coi due clic nello stesso punto: il raggio misurato e'
-     * zero e lo stick sarebbe morto allo stesso modo. */
+    /* Same rejection when both clicks hit the same point: measured radius is
+     * zero and the stick would be just as dead. */
     CHECK(mappa_impara_inizia(m, MAPPA_IMPARA_JOYSTICK) == true);
     CHECK(mappa_impara_punto(m, 500, 500) == MAPPA_ESITO_ANCORA);
     CHECK(mappa_impara_punto(m, 500, 500) == MAPPA_ESITO_FALLITO);
@@ -566,13 +555,12 @@ static void prova_impara_raggio_zero_rifiutato(void)
     mappa_distruggi(m);
 }
 
-/* Rilievo N4c: PROPORZIONI MAI IMPOSTATE, O A ZERO.
+/* Finding N4c: DIMENSIONS NEVER SET, OR ZERO.
  *
- * E' il modulo appena creato e la finestra ridotta a icona. Il contratto
- * (winq-keymap.h) dice che allora ci si comporta come su un'area QUADRATA -- il
- * raggio si somma tale e quale -- e soprattutto che non si divide per zero: le
- * conversioni per asse hanno il lato corto al denominatore, e nessuna prova
- * fissava questo caso. */
+ * That covers a freshly created module and a minimized window. The contract
+ * (winq-keymap.h) says it then behaves like a SQUARE area -- radius added
+ * verbatim -- and above all does not divide by zero: per-axis conversions put
+ * the short side in the denominator, and no test pinned this case. */
 static void prova_proporzioni_non_impostate_o_a_zero(void)
 {
     Mappa *m = mappa_crea();
@@ -581,9 +569,9 @@ static void prova_proporzioni_non_impostate_o_a_zero(void)
     int riga = -1, misurato = -1, usato = -1, k;
 
     for (k = 0; k < 4; k++) {
-        /* k == 0: mai impostate. Poi le tre forme di area vuota, ognuna dopo
-         * proporzioni VERE: il ritorno a zero deve CANCELLARLE e non lasciare
-         * in piedi le ultime buone (vedi mappa_imposta_proporzioni). */
+        /* k == 0: never set. Then the three empty-area forms, each after REAL
+         * dimensions: returning to zero must CLEAR them instead of leaving
+         * the last good values active (see mappa_imposta_proporzioni). */
         if (k > 0) mappa_imposta_proporzioni(m, 1600, 900);
         if (k == 1) mappa_imposta_proporzioni(m, 0, 0);
         if (k == 2) mappa_imposta_proporzioni(m, 1600, 0);
@@ -591,8 +579,8 @@ static void prova_proporzioni_non_impostate_o_a_zero(void)
 
         CHECK(mappa_carica(m, scrivi("joystick WASD 500 500 200\n"),
                            err, sizeof(err), &riga) == true);
-        /* Comportamento QUADRATO: il raggio si somma tale e quale a entrambi
-         * gli assi, in permille, senza conversioni e senza divisioni. */
+        /* SQUARE behavior: radius is added verbatim to both axes, in per
+         * mille, with no conversions and no divisions. */
         CHECK(mappa_tasto(m, 'W', true, false, az, MAPPA_AZIONI_MAX) == 2);
         CHECK(az[1].x_pm == 500 && az[1].y_pm == 300);
         mappa_rilascia_tutto(m, az, MAPPA_AZIONI_MAX);
@@ -600,7 +588,7 @@ static void prova_proporzioni_non_impostate_o_a_zero(void)
         CHECK(az[1].x_pm == 700 && az[1].y_pm == 500);
         mappa_rilascia_tutto(m, az, MAPPA_AZIONI_MAX);
 
-        /* E il modo impara misura in permille senza dividere per zero. */
+        /* And learn mode measures in per mille without dividing by zero. */
         CHECK(mappa_impara_inizia(m, MAPPA_IMPARA_JOYSTICK) == true);
         CHECK(mappa_impara_punto(m, 400, 500) == MAPPA_ESITO_ANCORA);
         CHECK(mappa_impara_punto(m, 400, 350) == MAPPA_ESITO_FATTO);
@@ -611,10 +599,10 @@ static void prova_proporzioni_non_impostate_o_a_zero(void)
     mappa_distruggi(m);
 }
 
-/* Lo stesso vizio nel verso opposto: il modo impara misurava il raggio
- * sommando permille-di-larghezza e permille-di-altezza, quindi lo stesso gesto
- * visivo dava raggi quasi doppi a seconda della direzione -- 113 verso destra
- * contro 200 verso l'alto, sulla stessa distanza in pixel. */
+/* Same defect in reverse: learn mode measured the radius by summing
+ * width-per-mille and height-per-mille, so the same visual gesture produced
+ * nearly double the radius depending on direction -- 113 to the right versus
+ * 200 upward, over the same pixel distance. */
 static void prova_impara_raggio_uguale_in_ogni_direzione(void)
 {
     Mappa *m = mappa_crea(), *m2 = mappa_crea();
@@ -630,7 +618,7 @@ static void prova_impara_raggio_uguale_in_ogni_direzione(void)
     mappa_imposta_proporzioni(m, larghezza, altezza);
     mappa_imposta_proporzioni(m2, larghezza, altezza);
 
-    /* Centro, poi un bordo a 180 px A DESTRA. */
+    /* Center, then an edge point 180 px RIGHT. */
     mappa_impara_inizia(m, MAPPA_IMPARA_JOYSTICK);
     CHECK(mappa_impara_punto(m, mappa_px_a_pm(cx_px, larghezza),
                              mappa_px_a_pm(cy_px, altezza))
@@ -639,7 +627,7 @@ static void prova_impara_raggio_uguale_in_ogni_direzione(void)
                              mappa_px_a_pm(cy_px, altezza))
           == MAPPA_ESITO_FATTO);
 
-    /* Centro, poi un bordo a 180 px SOPRA: stessa distanza in pixel. */
+    /* Center, then an edge point 180 px UP: same pixel distance. */
     mappa_impara_inizia(m2, MAPPA_IMPARA_JOYSTICK);
     CHECK(mappa_impara_punto(m2, mappa_px_a_pm(cx_px, larghezza),
                              mappa_px_a_pm(cy_px, altezza))
@@ -648,27 +636,27 @@ static void prova_impara_raggio_uguale_in_ogni_direzione(void)
                              mappa_px_a_pm(cy_px - raggio_px, altezza))
           == MAPPA_ESITO_FATTO);
 
-    /* Il raggio non e' osservabile direttamente (la struttura e' opaca): lo si
-     * legge dallo spostamento verticale prodotto da W, che e' in permille di
-     * altezza in entrambe le mappe e quindi confrontabile. */
+    /* Radius is not directly observable (struct is opaque): read it from the
+     * vertical displacement produced by W, which is in per mille of height in
+     * both maps and therefore comparable. */
     CHECK(mappa_tasto(m, 'W', true, false, az, MAPPA_AZIONI_MAX) == 2);
     r_destra = 500 - az[1].y_pm;
     CHECK(mappa_tasto(m2, 'W', true, false, az, MAPPA_AZIONI_MAX) == 2);
     r_sopra = 500 - az[1].y_pm;
 
     CHECK(r_destra >= r_sopra - 2 && r_destra <= r_sopra + 2);
-    /* E il valore giusto: 180 px su un'altezza di 900 sono 200 permille. */
+    /* And the right value: 180 px on a height of 900 is 200 per mille. */
     CHECK(r_sopra >= 198 && r_sopra <= 202);
 
     mappa_distruggi(m);
     mappa_distruggi(m2);
 }
 
-/* Rilievo I6: la spec (sezione 13) pretende che pixel->permille->pixel torni al
- * punto di partenza entro un pixel, e nessuno l'aveva mai provato -- era falsa,
- * perche' entrambe le conversioni troncavano: su 2880 px, 2879 diventava 999
- * permille e tornava 2877. Si arrotonda nei due versi, e qui si prova su ogni
- * pixel di alcune larghezze reali. */
+/* Finding I6: the spec (section 13) requires pixel->permille->pixel to return
+ * within one pixel, and nobody had tested it -- it was false because both
+ * conversions truncated: on 2880 px, 2879 became 999 per mille and returned
+ * 2877. Both directions now round, tested here on every pixel of several real
+ * widths. */
 static void prova_giro_pixel_permille_pixel(void)
 {
     static const int lati[] = { 1, 2, 3, 720, 900, 1600, 2880 };
@@ -683,22 +671,21 @@ static void prova_giro_pixel_permille_pixel(void)
             int scarto = ritorno > px ? ritorno - px : px - ritorno;
 
             if (scarto > peggiore) peggiore = scarto;
-            /* Fuori da 0..1000 il permille non sarebbe nemmeno scrivibile nel
-             * file: il giro deve restare dentro il formato. */
+            /* Outside 0..1000 per mille would not even be writable to the
+             * file: the round trip must stay within the format. */
             CHECK(pm >= 0 && pm <= 1000);
         }
         CHECK(peggiore <= 1);
     }
 
-    /* La saturazione (rilievo I3b): 1000 permille e' legale e deve indicare
-     * l'ULTIMO pixel. Senza, "touch SPAZIO 500 1000" dava un pixel FUORI
-     * dall'area cliente e il tocco veniva rifiutato a valle -- non scattava
-     * mai, in silenzio. */
+    /* Clamping (finding I3b): 1000 per mille is legal and must denote the LAST
+     * pixel. Without it, "touch SPAZIO 500 1000" produced a pixel OUTSIDE the
+     * client area and the touch was rejected downstream -- never firing,
+     * silently. */
     CHECK(mappa_pm_a_px(1000, 1600) == 1599);
     CHECK(mappa_pm_a_px(1000, 900) == 899);
     CHECK(mappa_pm_a_px(0, 1600) == 0);
-    /* Area cliente vuota (finestra ridotta a icona): zero, non una divisione
-     * per zero. */
+    /* Empty client area (minimized window): zero, not division by zero. */
     CHECK(mappa_pm_a_px(500, 0) == 0);
     CHECK(mappa_px_a_pm(100, 0) == 0);
 }
@@ -718,25 +705,24 @@ static void prova_rilascia_tutto(void)
     CHECK(az[0].tipo == MAPPA_AZ_END);
     CHECK(az[0].id == MAPPA_ID_JOYSTICK);
     CHECK(az[1].tipo == MAPPA_AZ_END);
-    CHECK(az[1].id == MAPPA_ID_TOCCO(0));   /* Q, tocco in posizione 0 */
+    CHECK(az[1].id == MAPPA_ID_TOCCO(0));   /* Q, touch at index 0 */
     CHECK(az[2].tipo == MAPPA_AZ_END);
-    CHECK(az[2].id == MAPPA_ID_TOCCO(1));   /* E, tocco in posizione 1 */
+    CHECK(az[2].id == MAPPA_ID_TOCCO(1));   /* E, touch at index 1 */
 
-    /* Chiamata due volte di fila, la seconda non produce niente. */
+    /* Called twice in a row, the second call produces nothing. */
     n = mappa_rilascia_tutto(m, az, MAPPA_AZIONI_MAX);
     CHECK(n == 0);
 
     mappa_distruggi(m);
 }
 
-/* Il caso che dimensiona MAPPA_AZIONI_MAX: tutti i tocchi piu' il joystick giu'
- * insieme, cioe' 33 END in una chiamata sola.
+/* The case that sizes MAPPA_AZIONI_MAX: all touches plus the joystick down
+ * together, i.e. 33 ENDs in one call.
  *
- * I 32 tasti sono scelti in modo da NON contenere W, A, S, D: se li
- * contenessero, quei quattro apparterrebbero sia al joystick sia ai tocchi e il
- * conto atteso diventerebbe ambiguo -- e una prova con un'asserzione sfocata su
- * un numero non prova il numero. Le lettere disponibili sono 26 meno quelle
- * quattro, cioe' 22, piu' le dieci cifre: esattamente 32. */
+ * The 32 keys deliberately EXCLUDE W, A, S, D: if they included them, those
+ * four would belong to both joystick and touches and the expected count would
+ * become ambiguous -- and a test with a fuzzy count assertion does not prove
+ * the count. There are 26 - 4 = 22 letters plus 10 digits: exactly 32. */
 static const char TASTI_32[] = "BCEFGHIJKLMNOPQRTUVXYZ0123456789";
 
 static void prova_rilascia_tutto_al_massimo(void)
@@ -760,12 +746,12 @@ static void prova_rilascia_tutto_al_massimo(void)
         mappa_tasto(m, TASTI_32[i], true, false, az, MAPPA_AZIONI_MAX);
     }
     n = mappa_rilascia_tutto(m, az, MAPPA_AZIONI_MAX);
-    CHECK(n == MAPPA_TOCCHI_MAX + 1);   /* 33: nessun troncamento */
+    CHECK(n == MAPPA_TOCCHI_MAX + 1);   /* 33: no truncation */
 
-    /* Il chiamante usa az[].id per assegnare gli slot del tocco multiplo nel
-     * guest: due diti con lo stesso identificativo si pesterebbero i piedi
-     * sullo stesso slot. Qui e' il caso peggiore, 33 identificativi in una
-     * volta sola, il posto giusto per accorgersi di una collisione. */
+    /* The caller uses az[].id to assign multi-touch slots in the guest: two
+     * fingers with the same ID would step on each other in the same slot.
+     * Here is the worst case, 33 IDs at once, the right place to catch a
+     * collision. */
     {
         bool tutti_diversi = true;
         int j;
@@ -792,7 +778,7 @@ static void prova_caricamento_fallito_svuota(void)
 
     CHECK(mappa_carica(m, scrivi("touch NONESISTE 1 1\n"),
                        err, sizeof(err), &riga) == false);
-    /* Q era nella mappa PRECEDENTE: dopo il fallimento non deve piu' esserci. */
+    /* Q was in the PREVIOUS map: after failure it must no longer exist. */
     CHECK(mappa_tasto(m, 'Q', true, false, az, MAPPA_AZIONI_MAX) == 0);
 
     mappa_distruggi(m);
@@ -807,7 +793,7 @@ static void prova_impara_tocco(void)
 
     CHECK(mappa_carica(m, scrivi("touch Q 250 700\n"), err, sizeof(err), &riga));
 
-    /* Un tasto nuovo si aggiunge. */
+    /* A new key is added. */
     mappa_impara_inizia(m, MAPPA_IMPARA_TOCCO);
     CHECK(mappa_impara_tasto(m, 'R') == true);
     CHECK(mappa_impara_punto(m, 400, 300) == MAPPA_ESITO_FATTO);
@@ -815,7 +801,7 @@ static void prova_impara_tocco(void)
     CHECK(az[0].x_pm == 400 && az[0].y_pm == 300);
     mappa_rilascia_tutto(m, az, MAPPA_AZIONI_MAX);
 
-    /* Un tasto gia' assegnato si SOSTITUISCE. */
+    /* An already-assigned key is REPLACED. */
     mappa_impara_inizia(m, MAPPA_IMPARA_TOCCO);
     CHECK(mappa_impara_tasto(m, 'Q') == true);
     CHECK(mappa_impara_punto(m, 111, 222) == MAPPA_ESITO_FATTO);
@@ -825,12 +811,11 @@ static void prova_impara_tocco(void)
     mappa_distruggi(m);
 }
 
-/* Rilievo I5: mappa_impara_punto ritornava false CON DUE SIGNIFICATI, e il
- * chiamante non poteva distinguerli. Con i tocchi gia' al tetto il modulo
- * chiudeva il modo impara e ritornava false; il chiamante leggeva "non ancora
- * completo" e restava con il proprio flag acceso, i due stati divergevano e da
- * li' in poi ogni clic cadeva nel vuoto senza una riga di registro. Qui si
- * provano ENTRAMBI i rami che prima erano lo stesso valore. */
+/* Finding I5: mappa_impara_punto returned false WITH TWO MEANINGS, and the
+ * caller could not tell them apart. At max touches the module closed learn
+ * mode and returned false; the caller read "incomplete" and kept its flag set,
+ * the two states diverged, and every subsequent click vanished without a log
+ * line. Here BOTH branches that used to share one value are tested. */
 static void prova_impara_punto_ancora_e_fallito(void)
 {
     Mappa *m = mappa_crea();
@@ -840,9 +825,8 @@ static void prova_impara_punto_ancora_e_fallito(void)
 
     CHECK(mappa_carica(m, scrivi("touch Q 250 700\n"), err, sizeof(err), &riga));
 
-    /* ANCORA: il clic e' arrivato prima del tasto. Il modo impara resta
-     * APERTO, e infatti il tasto si puo' ancora dare e l'assegnazione si
-     * conclude. */
+    /* ANCORA: the click arrived before the key. Learn mode stays OPEN, and
+     * indeed the key can still be supplied and the assignment completes. */
     CHECK(mappa_impara_inizia(m, MAPPA_IMPARA_TOCCO) == true);
     CHECK(mappa_impara_punto(m, 400, 300) == MAPPA_ESITO_ANCORA);
     CHECK(mappa_impara_tasto(m, 'R') == true);
@@ -850,8 +834,8 @@ static void prova_impara_punto_ancora_e_fallito(void)
     CHECK(mappa_tasto(m, 'R', true, false, az, MAPPA_AZIONI_MAX) == 1);
     mappa_rilascia_tutto(m, az, MAPPA_AZIONI_MAX);
 
-    /* FALLITO: mappa piena. Il modo impara si CHIUDE da se' senza scrivere
-     * niente, e il chiamante deve poterlo sapere. */
+    /* FALLITO: map full. Learn mode CLOSES on its own without writing
+     * anything, and the caller must be able to tell. */
     for (i = 0; i < MAPPA_TOCCHI_MAX; i++) {
         len += snprintf(testo + len, sizeof(testo) - len,
                         "touch %c %d %d\n", TASTI_32[i], 100 + i, 200);
@@ -859,22 +843,22 @@ static void prova_impara_punto_ancora_e_fallito(void)
     CHECK(mappa_carica(m, scrivi(testo), err, sizeof(err), &riga) == true);
 
     CHECK(mappa_impara_inizia(m, MAPPA_IMPARA_TOCCO) == true);
-    CHECK(mappa_impara_tasto(m, 'W') == true);   /* W non e' fra i 32 */
+    CHECK(mappa_impara_tasto(m, 'W') == true);   /* W is not among the 32 */
     CHECK(mappa_impara_punto(m, 400, 300) == MAPPA_ESITO_FALLITO);
-    /* Il modo impara e' davvero chiuso: un secondo clic non trova piu' niente
-     * (prima restava aperto solo nella testa del chiamante), e nemmeno il
-     * tasto si puo' piu' dare. */
+    /* Learn mode is truly closed: a second click finds nothing active (before
+     * it stayed open only in the caller's head), and no key can be given
+     * either. */
     CHECK(mappa_impara_punto(m, 400, 300) == MAPPA_ESITO_FALLITO);
     CHECK(mappa_impara_tasto(m, 'W') == false);
-    /* E niente e' stato scritto: W resta non mappato. */
+    /* And nothing was written: W remains unmapped. */
     CHECK(mappa_tasto(m, 'W', true, false, az, MAPPA_AZIONI_MAX) == 0);
 
     mappa_distruggi(m);
 }
 
-/* Rilievo I2: mappa_salva cancellava i commenti dell'utente. Il profilo che il
- * prodotto spedisce, runtime/keymaps/default.txt, ha sei righe di commento che
- * documentano il formato: il primo "impara un tasto" le faceva sparire. */
+/* Finding I2: mappa_salva wiped user comments. The shipped profile,
+ * runtime/keymaps/default.txt, has six comment lines documenting the format:
+ * the first "learn a key" made them disappear. */
 static void prova_salva_conserva_commenti_in_testa(void)
 {
     Mappa *m = mappa_crea(), *m2 = mappa_crea();
@@ -912,14 +896,14 @@ static void prova_salva_conserva_commenti_in_testa(void)
     CHECK(strstr(riletto, "# prima riga: il formato") != NULL);
     CHECK(strstr(riletto, "# seconda riga: annotazione dell'utente") != NULL);
     CHECK(strstr(riletto, "# terza, dopo una riga vuota") != NULL);
-    /* L'intestazione fissa NON si aggiunge sopra i commenti che c'erano: il
-     * file crescerebbe di due righe a ogni salvataggio. */
+    /* The fixed header is NOT prepended above existing comments: the file
+     * would grow by two lines on every save. */
     CHECK(strstr(riletto, "saved by learn mode") == NULL);
-    /* E cio' che si e' scritto si rilegge: i commenti conservati non devono
-     * poter rompere il lettore. */
+    /* And what was written reloads: preserved comments must not break the
+     * reader. */
     CHECK(mappa_carica(m2, nome, err, sizeof(err), &riga) == true);
 
-    /* Su un file che NON esiste si scrive l'intestazione fissa di sempre. */
+    /* On a file that does NOT exist, write the usual fixed header. */
     remove("test-mappa-senza-testa.txt");
     CHECK(mappa_salva(m, "test-mappa-senza-testa.txt", err, sizeof(err)) == true);
     f = fopen("test-mappa-senza-testa.txt", "rb");
@@ -937,13 +921,12 @@ static void prova_salva_conserva_commenti_in_testa(void)
     mappa_distruggi(m2);
 }
 
-/* Rilievo N5: UNA RIGA DI COMMENTO PIU' LUNGA DEL BUFFER CHIUDE LA TESTA.
+/* Finding N5: A COMMENT LINE LONGER THAN THE BUFFER CLOSES THE HEADER.
  *
- * Il commento diceva che si conservava intera; se ne conservava invece il primo
- * pezzo, con un '\n' appiccicato in fondo, e il resto andava perso. Il file che
- * ne usciva conteneva una riga lunga quanto tutto il buffer, cioe' proprio
- * quella che mappa_carica rifiuta con "riga troppo lunga": lo stesso modulo che
- * scrive un file che non sa rileggere. */
+ * The comment claimed it was preserved whole; instead only the first chunk was
+ * kept, with a '\n' slapped on the end, and the rest was lost. The output file
+ * contained a line as long as the whole buffer -- the exact line mappa_carica
+ * rejects as too long: the same module writing a file it cannot reload. */
 static void prova_salva_commento_troppo_lungo(void)
 {
     Mappa *m = mappa_crea(), *m2 = mappa_crea();
@@ -963,9 +946,9 @@ static void prova_salva_commento_troppo_lungo(void)
     fwrite(testo, 1, (size_t)len, f);
     fclose(f);
 
-    /* mappa_carica rifiuta questo file, ed e' giusto: il limite di riga vale
-     * anche per i commenti. Si arriva comunque a salvarci sopra perche' la
-     * riga lunga puo' comparire DOPO il caricamento, scritta a mano. */
+    /* mappa_carica rejects this file, rightly: the line limit applies to
+     * comments too. We still reach saving over it because the long line may
+     * appear AFTER loading, edited by hand. */
     CHECK(mappa_carica(m, nome, err, sizeof(err), &riga) == false);
     mappa_impara_inizia(m, MAPPA_IMPARA_TOCCO);
     CHECK(mappa_impara_tasto(m, 'R') == true);
@@ -979,17 +962,17 @@ static void prova_salva_commento_troppo_lungo(void)
     riletto[letti] = '\0';
     fclose(f);
 
-    /* Il commento corto che stava PRIMA si conserva; quello troppo lungo no,
-     * nemmeno a pezzi. */
+    /* The short comment BEFORE it is preserved; the overly long one is not,
+     * not even partially. */
     CHECK(strstr(riletto, "# corto e conservato") != NULL);
     CHECK(strstr(riletto, "xxxxxxxx") == NULL);
-    /* E cio' che conta davvero: il file riscritto si rilegge. Prima no. */
+    /* And what really matters: the rewritten file reloads. Before, it did not. */
     CHECK(mappa_carica(m2, nome, err, sizeof(err), &riga) == true);
 
-    /* L'ULTIMA riga di un file puo' legittimamente non avere il '\n', e quella
-     * non e' "troppo lunga": un commento cosi' va CONSERVATO. E' la meta' che
-     * un controllo sul solo '\n' mancante butterebbe via, ed e' il caso di un
-     * file di soli commenti scritto a mano. */
+    /* The LAST line of a file may legitimately omit '\n', and that is not
+     * "too long": such a comment must be PRESERVED. That is the half a check
+     * solely for missing '\n' would discard, and happens on a hand-written
+     * comment-only file. */
     f = fopen(nome, "wb");
     CHECK(f != NULL);
     if (!f) { mappa_distruggi(m); mappa_distruggi(m2); return; }
@@ -1002,7 +985,7 @@ static void prova_salva_commento_troppo_lungo(void)
         letti = fread(riletto, 1, sizeof(riletto) - 1, f);
         riletto[letti] = '\0';
         fclose(f);
-        /* Col '\n' aggiunto, o la prima riga di dati gli si attaccherebbe. */
+        /* With '\n' added, or the first data line would glue onto it. */
         CHECK(strstr(riletto, "# senza fine riga finale\ntouch R") != NULL);
     }
     CHECK(mappa_carica(m2, nome, err, sizeof(err), &riga) == true);
@@ -1012,11 +995,11 @@ static void prova_salva_commento_troppo_lungo(void)
     mappa_distruggi(m2);
 }
 
-/* Contatore di riga: mappa_carica incrementava a ogni fgets e non a ogni fine
- * riga vera. Una riga fisica piu' lunga del buffer non sfasava solo il numero
- * di riga: la sua CODA veniva analizzata come una riga a se', quindi un
- * COMMENTO lungo faceva rifiutare il file con "riga non riconosciuta" -- il
- * messaggio piu' fuorviante possibile su una riga che il formato ammette. */
+/* Line counter: mappa_carica incremented per fgets rather than per real line
+ * ending. A physical line longer than the buffer not only drifted line
+ * numbers: its TAIL was parsed as a separate line, so a long COMMENT made the
+ * file fail with "unrecognized line" -- the most misleading message possible
+ * for a line the format allows. */
 static void prova_riga_troppo_lunga(void)
 {
     Mappa *m = mappa_crea();
@@ -1031,8 +1014,8 @@ static void prova_riga_troppo_lunga(void)
     CHECK(riga == 2);
     CHECK(strstr(err, "too long") != NULL);
 
-    /* L'ULTIMA riga di un file puo' legittimamente non avere il '\n' finale:
-     * quello non e' "troppo lunga". */
+    /* The LAST line of a file may legitimately omit the trailing '\n':
+     * that is not "too long". */
     CHECK(mappa_carica(m, scrivi("touch Q 250 700"), err, sizeof(err), &riga)
           == true);
 
@@ -1049,9 +1032,9 @@ static void prova_impara_joystick(void)
     CHECK(mappa_carica(m, scrivi("# vuota\n"), err, sizeof(err), &riga));
 
     mappa_impara_inizia(m, MAPPA_IMPARA_JOYSTICK);
-    /* Primo clic: il centro. Non chiude ancora. */
+    /* First click: the center. Does not finish yet. */
     CHECK(mappa_impara_punto(m, 200, 750) == MAPPA_ESITO_ANCORA);
-    /* Secondo clic: un punto sul bordo, a 100 permille di distanza. */
+    /* Second click: a point on the edge, 100 per mille away. */
     CHECK(mappa_impara_punto(m, 300, 750) == MAPPA_ESITO_FATTO);
 
     CHECK(mappa_tasto(m, 'W', true, false, az, MAPPA_AZIONI_MAX) == 2);
@@ -1073,17 +1056,17 @@ static void prova_impara_annulla(void)
     CHECK(mappa_impara_tasto(m, 'R') == true);
     CHECK(mappa_impara_annulla(m) == true);
     CHECK(mappa_impara_annulla(m) == false);
-    /* R non deve essere finito nella mappa. */
+    /* R must not have landed in the map. */
     CHECK(mappa_tasto(m, 'R', true, false, az, MAPPA_AZIONI_MAX) == 0);
-    /* E Q deve essere rimasto. */
+    /* And Q must remain. */
     CHECK(mappa_tasto(m, 'Q', true, false, az, MAPPA_AZIONI_MAX) == 1);
 
     mappa_distruggi(m);
 }
 
-/* Vincolo: non si deve poter creare una mappa che mappa_carica rifiuta. Se un
- * joystick e' definito, il modo impara non puo' assegnare un tocco ai suoi
- * quattro tasti: quello che viene scritto non sarebbe rileggibile. */
+/* Constraint: must not be able to create a map that mappa_carica rejects. If a
+ * joystick is defined, learn mode cannot assign a touch to its four keys: what
+ * is written would not be reloadable. */
 static void prova_impara_rifiuta_joystick(void)
 {
     Mappa *m = mappa_crea();
@@ -1092,25 +1075,24 @@ static void prova_impara_rifiuta_joystick(void)
 
     CHECK(mappa_carica(m, scrivi("joystick WASD 200 750 100\n"), err, sizeof(err), &riga));
 
-    /* I quattro tasti del joystick (W, A, S, D) devono essere rifiutati. */
+    /* All four joystick keys (W, A, S, D) must be rejected. */
     mappa_impara_inizia(m, MAPPA_IMPARA_TOCCO);
     CHECK(mappa_impara_tasto(m, 'W') == false);
     CHECK(mappa_impara_tasto(m, 'A') == false);
     CHECK(mappa_impara_tasto(m, 'S') == false);
     CHECK(mappa_impara_tasto(m, 'D') == false);
-    /* Gli altri tasti vanno bene. */
+    /* Other keys are fine. */
     CHECK(mappa_impara_tasto(m, 'Q') == true);
 
     mappa_distruggi(m);
 }
 
-/* Rilievo 1 della revisione: il controllo va anche nel verso opposto. Prima
- * della correzione, mappa_impara_punto fissava i quattro tasti del joystick a
- * W/A/S/D senza guardare m->tocchi, quindi si poteva imparare un tocco su W e
- * poi imparare il joystick sopra: mappa_salva scriveva un file che
- * mappa_carica rifiutava subito dopo. Il joystick usa SEMPRE W, A, S, D, quindi
- * il conflitto si conosce gia' quando si chiede di entrare in modo impara, e
- * mappa_impara_inizia deve rifiutarsi di farlo. */
+/* Review finding 1: the check also works in reverse. Before the fix,
+ * mappa_impara_punto hardcoded the four joystick keys to W/A/S/D without
+ * checking m->tocchi, so you could learn a touch on W and then learn the
+ * joystick on top: mappa_salva wrote a file mappa_carica immediately rejected.
+ * The joystick ALWAYS uses W, A, S, D, so the conflict is already known when
+ * entering learn mode, and mappa_impara_inizia must refuse. */
 static void prova_impara_rifiuta_joystick_verso_opposto(void)
 {
     Mappa *m = mappa_crea();
@@ -1120,30 +1102,29 @@ static void prova_impara_rifiuta_joystick_verso_opposto(void)
 
     CHECK(mappa_carica(m, scrivi("# vuota\n"), err, sizeof(err), &riga));
 
-    /* Si impara un tocco su W su una mappa vuota: nessun joystick esiste
-     * ancora, quindi e' accettato. */
+    /* Learn a touch on W on an empty map: no joystick exists yet, so accepted. */
     CHECK(mappa_impara_inizia(m, MAPPA_IMPARA_TOCCO) == true);
     CHECK(mappa_impara_tasto(m, 'W') == true);
     CHECK(mappa_impara_punto(m, 250, 700) == MAPPA_ESITO_FATTO);
 
-    /* Adesso W e' un tocco: chiedere di imparare il joystick (che
-     * userebbe W come uno dei suoi quattro tasti) deve fallire subito. */
+    /* Now W is a touch: asking to learn the joystick (which would use W as one
+     * of its four keys) must fail immediately. */
     CHECK(mappa_impara_inizia(m, MAPPA_IMPARA_JOYSTICK) == false);
 
-    /* La mappa deve essere rimasta esattamente com'era prima del tentativo
-     * rifiutato: il tocco su W funziona ancora... */
+    /* The map must be unchanged after the rejected attempt: the touch on W
+     * still works... */
     CHECK(mappa_tasto(m, 'W', true, false, az, MAPPA_AZIONI_MAX) == 1);
     CHECK(az[0].x_pm == 250 && az[0].y_pm == 700);
     mappa_rilascia_tutto(m, az, MAPPA_AZIONI_MAX);
 
-    /* ...e nessun joystick e' stato definito: A non e' ne' un tocco ne' parte
-     * di un joystick, quindi deve restare non mappato. */
+    /* ...and no joystick was defined: A is neither a touch nor part of a
+     * joystick, so it must remain unmapped. */
     CHECK(mappa_tasto(m, 'A', true, false, az, MAPPA_AZIONI_MAX) == 0);
 
     mappa_distruggi(m);
 }
 
-/* La prova che conta: cio' che il modo impara scrive, il lettore lo rilegge. */
+/* The test that counts: what learn mode writes, the reader reads back. */
 static void prova_salva_e_rileggi(void)
 {
     Mappa *m = mappa_crea(), *m2 = mappa_crea();
@@ -1170,13 +1151,12 @@ static void prova_salva_e_rileggi(void)
     mappa_distruggi(m2);
 }
 
-/* Rilievo 3 della revisione: prova_salva_e_rileggi usa solo 'Q' e il
- * joystick, cioe' tasti che si scrivono e si leggono da se'. I tasti con nome
- * per esteso passano da vk_a_nome in scrittura e da nome_a_vk in lettura --
- * un giro diverso, mai provato da nessuna delle prove sopra. 0x20 e' il vk di
- * SPAZIO nella tabella tasti[] di winq-keymap.c: se vk_a_nome o nome_a_vk si
- * disallineassero su un nome per esteso, questa prova (e non solo quella con
- * 'Q') se ne accorgerebbe. */
+/* Review finding 3: prova_salva_e_rileggi only uses 'Q' and the joystick, i.e.
+ * keys that write and read themselves. Keys with long names go through
+ * vk_a_nome on write and nome_a_vk on read -- a different path, never tested
+ * above. 0x20 is the vk of SPACE in tasti[] in winq-keymap.c: if vk_a_nome or
+ * nome_a_vk drifted apart on a long name, this test (not just the 'Q' one)
+ * would catch it. */
 static void prova_salva_e_rileggi_nome_esteso(void)
 {
     Mappa *m = mappa_crea(), *m2 = mappa_crea();
@@ -1237,20 +1217,20 @@ int main(void)
     prova_caso_cattivo("touch Q 100 100\ntouch Q 200 200\n", 2);
     prova_caso_cattivo("joystick WASD 1 1 1\njoystick WASD 2 2 2\n", 2);
     prova_caso_cattivo("# commento\nrigaqualsiasi\n", 2);
-    /* Rilievo 2: un tasto in comune fra joystick e tocco si rifiuta, in
-     * entrambi gli ordini possibili di dichiarazione nel file. */
+    /* Finding 2: a key shared between joystick and touch is rejected, in
+     * either declaration order in the file. */
     prova_caso_cattivo("joystick WASD 200 750 100\n"
                        "touch W 100 100\n", 2);
     prova_caso_cattivo("touch W 100 100\n"
                        "joystick WASD 200 750 100\n", 2);
-    /* Rilievo M2: i quattro tasti del joystick devono essere tutti diversi, o
-     * tre indici su quattro sono morti senza che niente lo dica. */
+    /* Finding M2: all four joystick keys must be distinct, or three of four
+     * slots are dead with nothing saying so. */
     prova_caso_cattivo("joystick WWWW 200 750 120\n", 1);
     prova_caso_cattivo("joystick WASW 200 750 120\n", 1);
-    /* Rilievo I3a: i tre campi sono in intervallo ma il CERCHIO esce
-     * dall'area, e la direzione che esce non funziona in silenzio. Un caso
-     * per il bordo sinistro e uno per quello inferiore: sono controlli
-     * diversi, e uno solo dei due lascerebbe passare l'altro. */
+    /* Finding I3a: all three fields are in range but the CIRCLE extends
+     * outside the area, and the exiting direction silently fails. One case for
+     * the left edge and one for the bottom: separate checks, so testing only
+     * one would let the other slip through. */
     prova_caso_cattivo("joystick WASD 200 750 250\n", 1);
     prova_caso_cattivo("joystick WASD 500 900 150\n", 1);
     prova_file_inesistente();

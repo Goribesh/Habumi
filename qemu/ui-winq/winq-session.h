@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* Solo thread proprietario della finestra; niente BQL o contesto GL. */
+/* Window-owning thread only; no BQL or GL context. */
 #ifndef WINQ_SESSION_H
 #define WINQ_SESSION_H
 #include "habumi-session.h"
@@ -101,7 +101,7 @@ static void winq_session_apply(void)
                               SWP_NOZORDER | SWP_NOACTIVATE)) { status = HS_WINDOW_ERROR; }
         } else if (r->op == HS_FOCUS) {
             if (r->x) {
-                /* Un comando rimasto in coda non deve rubare il fuoco ad altre app. */
+                /* A queued command must not steal focus from other apps. */
                 if (GetAncestor(winq.hwnd, GA_ROOT) == GetForegroundWindow()) {
                     SetFocus(winq.hwnd);
                     if (GetFocus() != winq.hwnd) { status = HS_WINDOW_ERROR; }
@@ -124,7 +124,7 @@ static void winq_session_apply(void)
 
 static void winq_session_step(void)
 {
-    /* Un limite per giro lascia sempre spazio ai messaggi di input. */
+    /* A per-iteration cap always leaves room for input messages. */
     for (unsigned i = 0; i < 8 && WaitForSingleObject(winq_session.event, 0) == WAIT_OBJECT_0; i++) {
         DWORD bytes = 0;
         if (winq_session.stage != 1 &&

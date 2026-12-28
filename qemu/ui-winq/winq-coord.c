@@ -1,16 +1,16 @@
 /* winq-coord.c
- * Mappatura finestra -> guest, tenendo conto delle bande nere quando le
- * proporzioni non coincidono.
+ * Window -> guest mapping, accounting for black bars when aspect ratios do
+ * not match.
  *
- * I punti nelle bande si SCARTANO invece di saturarli al bordo: saturare
- * produrrebbe tocchi fantasma sul lato dello schermo, che nell'interfaccia di
- * Android aprono pannelli laterali senza che l'utente li abbia chiesti.
+ * Points in the bars are DROPPED instead of clamped to the edge: clamping
+ * would produce ghost touches on the side of the screen, which in Android's UI
+ * open side panels the user never asked for.
  *
- * Questa e' una PREVISIONE, non una misura: nessuno ha ancora visto il sintomo,
- * perche' con SDL il tocco non arrivava affatto al guest. Si scarta perche' e' la
- * scelta reversibile -- un tocco perso sul bordo si nota e si corregge, un
- * pannello che si apre da solo si attribuisce ad Android e si inseguono cause
- * sbagliate. Se una misura dice che saturare va bene, si cambia. */
+ * This is a PREDICTION, not a measurement: nobody has seen the symptom yet,
+ * because with SDL touch never reached the guest at all. We drop because it is
+ * the reversible choice -- a missed touch on the edge is noticed and fixed, a
+ * panel opening on its own gets blamed on Android and sends us chasing the
+ * wrong causes. If a measurement shows clamping is fine, we change it. */
 #include "winq-coord.h"
 
 void winq_rotation_source_uv(unsigned rotation, double u, double v,
@@ -39,8 +39,8 @@ bool winq_guest_rect(const WinqGeom *g, double *x, double *y,
         return false;
     }
 
-    /* Scala in virgola mobile: con l'aritmetica intera si perderebbe fino a un
-     * pixel per ogni fattore, e su un tocco si vede. */
+    /* Floating-point scale: integer arithmetic would lose up to a pixel per
+     * factor, and on a touch that shows up. */
     int display_w = (g->rotation & 1) ? g->guest_h : g->guest_w;
     int display_h = (g->rotation & 1) ? g->guest_w : g->guest_h;
     double sx = (double)g->win_w / display_w;
@@ -67,8 +67,8 @@ bool winq_win_to_guest(const WinqGeom *g, int wx, int wy, int *gx, int *gy)
     display_w = (g->rotation & 1) ? g->guest_h : g->guest_w;
     display_h = (g->rotation & 1) ? g->guest_w : g->guest_h;
 
-    /* La scala si ricava dal rettangolo invece di ricalcolarla: cosi' non
-     * esistono due espressioni della stessa cosa da tenere d'accordo. */
+    /* Scale is derived from the rectangle instead of recomputing it, so there
+     * are not two expressions for the same thing to keep in sync. */
     double s = usata_w / ((g->rotation & 1) ? g->guest_h : g->guest_w);
 
     double rx = (wx - banda_x) / s;
@@ -83,8 +83,8 @@ bool winq_win_to_guest(const WinqGeom *g, int wx, int wy, int *gx, int *gy)
     u = ((int)rx + 0.5) / display_w;
     v = ((int)ry + 0.5) / display_h;
     winq_rotation_source_uv(g->rotation, u, v, &su, &sv);
-    /* La conversione inversa puo' portare il bordo esatto a width/height.
-     * Clampa quel caso solo dopo aver escluso bande e punti esterni. */
+    /* The inverse conversion can put the exact edge at width/height.
+     * Clamp that case only after excluding bars and outside points. */
     int px = (int)(su * g->guest_w);
     int py = (int)(sv * g->guest_h);
     if (px >= g->guest_w) px = g->guest_w - 1;

@@ -2,32 +2,32 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
-/* winq-wheel.h -- da delta di Windows a scatti di rotella.
+/* winq-wheel.h -- from Windows delta to wheel detents.
  *
- * PERCHE' UN FILE A PARTE e non una funzione dentro winq-input.c: quel file
- * include windows.h e mezzo QEMU, quindi non si compila da solo, quindi la sua
- * logica non si prova senza avviare una VM -- e una VM costa due minuti per
- * ogni tentativo. Questo file non include niente, quindi si prova in un
- * secondo. E' la stessa ragione per cui esiste winq-coord.c.
+ * WHY A SEPARATE FILE rather than a function inside winq-input.c: that file
+ * includes windows.h and half of QEMU, so it cannot be compiled standalone, so
+ * its logic cannot be tested without booting a VM -- and a VM costs two minutes
+ * per attempt. This file includes nothing, so it can be tested in a second. It
+ * is the same reason winq-coord.c exists.
  */
 #ifndef WINQ_ROTELLA_H
 #define WINQ_ROTELLA_H
 
-/* Converte il delta di WM_MOUSEWHEEL in scatti interi con segno, tenendo in
- * *resto quello che non basta a farne uno.
+/* Converts the WM_MOUSEWHEEL delta into signed whole detents, keeping in
+ * *resto whatever is not enough to make one.
  *
- * PERCHE' SERVE UN RESTO: i touchpad di precisione mandano delta MINORI di 120
- * (WHEEL_DELTA), spesso 8 o 12 per movimento del dito. Scartarli farebbe
- * sembrare la rotella rotta proprio sul trackpad del Surface, cioe' sulla
- * macchina di sviluppo.
+ * WHY A REMAINDER IS NEEDED: precision touchpads send deltas SMALLER than 120
+ * (WHEEL_DELTA), often 8 or 12 per finger movement. Discarding them would make
+ * the wheel look broken on the Surface trackpad itself, i.e. on the
+ * development machine.
  *
- * CONTRATTO: resto non deve essere NULL, e deve essere lo stesso fra chiamate
- * successive (un solo mouse, un solo accumulo). Se e' NULL si torna 0 senza
- * scrivere niente. */
+ * CONTRACT: resto must not be NULL, and must be the same across successive
+ * calls (one mouse, one accumulator). If it is NULL, returns 0 without
+ * writing anything. */
 int winq_rotella_scatti(int delta, int *resto);
 
 #endif /* WINQ_ROTELLA_H */

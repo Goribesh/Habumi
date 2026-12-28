@@ -2,56 +2,56 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full text
+ * is in the LICENSE file at the root of this repository.
  */
 
-/* hyperv.c -- c'e' l'hypervisor di Windows?
+/* hyperv.c -- is the Windows hypervisor present?
  *
- * IL PROBLEMA CHE RISOLVE. QEMU gira con -accel whpx. Se sulla macchina la
- * funzionalita' "Piattaforma hypervisor Windows" non e' attiva, QEMU esce
- * SUBITO, tre volte di fila, e l'avvio fallisce. Chi ha appena scompattato il
- * pacchetto si trova davanti a un errore di QEMU e deve INDOVINARE che il
- * rimedio e' una funzionalita' di Windows: non c'e' nessuna riga che la nomini.
+ * THE PROBLEM IT SOLVES. QEMU runs with -accel whpx. If the "Windows Hypervisor
+ * Platform" feature is not enabled on the machine, QEMU exits IMMEDIATELY,
+ * three times in a row, and startup fails. Anyone who just unpacked the package
+ * sees a QEMU error and has to GUESS that the fix is a Windows feature: no line
+ * names it.
  *
- * PERCHE' NON SI CHIEDE A QEMU. Lanciarlo con una macchina vuota e leggere
- * l'errore proverebbe esattamente cio' che poi accadra', ed e' una virtu' vera.
- * Costa pero' un processo a ogni avvio, e soprattutto DEDUCE DA UNA STRINGA cio'
- * che qui si chiede a una funzione documentata: il testo dei messaggi di QEMU
- * cambia fra le versioni, il codice della capability no.
+ * WHY WE DO NOT ASK QEMU. Launching it with an empty machine and reading the
+ * error would test exactly what will happen next, which is a real virtue.
+ * However, it costs a process on every launch, and above all it INFERS FROM A
+ * STRING what is asked here of a documented function: QEMU's error text
+ * changes across versions, the capability code does not.
  *
- * PERCHE' NON Get-WindowsOptionalFeature: misurato, pretende privilegi
- * elevati. Un prodotto che promette di non chiedere l'amministratore non puo'
- * usarla nemmeno per controllare.
+ * WHY NOT Get-WindowsOptionalFeature: measured, it requires elevated
+ * privileges. A product that promises not to ask for administrator cannot use
+ * it even just to check.
  *
- * PERCHE' LA DLL SI CARICA A RUNTIME E NON SI COLLEGA. Su una macchina dove la
- * funzionalita' non e' installata WinHvPlatform.dll PUO' NON ESISTERE, e un
- * collegamento statico impedirebbe al programma di partire del tutto -- cioe'
- * proprio nel caso che questo file esiste per spiegare. Il caricamento a runtime
- * trasforma quell'assenza in una risposta invece che in un crash.
+ * WHY THE DLL IS LOADED AT RUNTIME INSTEAD OF LINKED. On a machine where the
+ * feature is not installed WinHvPlatform.dll MAY NOT EXIST, and a static link
+ * would prevent the program from starting at all -- right in the case this file
+ * exists to explain. Runtime loading turns that absence into an answer instead
+ * of a crash.
  *
- * MISURATO su questa macchina, con una sonda buttata via:
+ * MEASURED on this machine with a throwaway probe:
  *     LoadLibraryA(WinHvPlatform.dll) = 00007FFADF9C0000
  *     GetProcAddress(WHvGetCapability) = 00007FFADF9E6D80
  *     hr = 0x00000000  scritti = 4  presente = 1
- * Verificato anche che WinHvEmulation.dll NON c'e' mentre WinHvPlatform.dll si':
- * cercare la seconda darebbe un falso negativo su un computer che funziona. */
+ * Also verified that WinHvEmulation.dll is NOT present while WinHvPlatform.dll
+ * is: looking for the second would give a false negative on a working PC. */
 #include <stdio.h>
-#include <stdlib.h>   /* getenv, per la scorciatoia di prova */
-#include <string.h>   /* strcmp, idem */
+#include <stdlib.h>   /* getenv, for the test hook */
+#include <string.h>   /* strcmp, likewise */
 #include <windows.h>
 #include "shell.h"
 
-/* I tipi di WinHvPlatform.h non si includono: quell'intestazione puo' mancare
- * nel toolchain, e qui serve UN campo di UNA struttura.
- * WHvCapabilityCodeHypervisorPresent vale 0. */
+/* WinHvPlatform.h types are not included: that header may be missing from the
+ * toolchain, and only ONE field of ONE struct is needed here.
+ * WHvCapabilityCodeHypervisorPresent is 0. */
 #define HV_CAP_PRESENTE 0x00000000u
 
 typedef HRESULT (WINAPI *HvGetCap)(UINT32, void *, UINT32, UINT32 *);
 
-/* La regola intera, in una riga, e separata dal rilevamento apposta: e' l'unica
- * parte provabile senza una macchina senza hypervisor, ed e' quella dove un
- * errore farebbe danno. Vedi test-hyperv.c. */
+/* The whole rule, on one line, separated from detection on purpose: it is the
+ * only part testable without a hypervisor-less machine, and it is where a bug
+ * would do damage. See test-hyperv.c. */
 bool hyperv_deve_fermare(HypervEsito e)
 {
     return e == HYPERV_NO;
@@ -65,22 +65,21 @@ HypervEsito hyperv_presente(void)
     UINT32 scritti = 0;
     HRESULT hr;
 
-    /* UNA SCORCIATOIA PER PROVARE, e sta nel prodotto di proposito.
+    /* A TEST HOOK, intentionally left in the product.
      *
-     * Il percorso "hypervisor assente" non e' percorribile su questa macchina:
-     * qui c'e'. Senza questa variabile l'unica alternativa per provare il
-     * messaggio sarebbe spegnere la funzionalita' di Windows e riavviare, cioe'
-     * rendere inutilizzabile il computer di sviluppo per verificare un testo.
+     * The "hypervisor missing" path cannot be exercised on this machine: it is
+     * present here. Without this variable the only way to test the message
+     * would be disabling the Windows feature and rebooting, making the dev
+     * machine unusable just to verify text.
      *
-     * NON e' una porta di servizio: risponde solo a due valori esatti, non fa
-     * niente piu' che restituire un esito, non tocca nessun file, e chi la trova
-     * leggendo il codice legge anche perche' c'e'. Il caso peggiore in cui
-     * qualcuno la imposti e' che l'emulatore si rifiuti di partire dicendo il
-     * perche'.
+     * It is NOT a backdoor: it responds only to two exact values, does nothing
+     * beyond returning a status, touches no files, and anyone reading the code
+     * also reads why it exists. The worst case if someone sets it is that the
+     * emulator refuses to start and says why.
      *
-     * Resta nel prodotto e non dietro un #ifdef perche' serve proprio sul
-     * binario che si spedisce: e' li' che si vuole verificare cosa vede
-     * l'utente, non su una compilazione diversa. */
+     * It stays in the product instead of behind #ifdef because it is needed on
+     * the shipped binary itself: that is where we want to verify what the user
+     * sees, not on a different build. */
     {
         const char *finto = getenv("GUSCIO_HYPERV_FINTO");
 
@@ -92,7 +91,7 @@ HypervEsito hyperv_presente(void)
         }
     }
 
-    /* La DLL assente E' la risposta: la funzionalita' non e' installata. */
+    /* The missing DLL IS the answer: the feature is not installed. */
     dll = LoadLibraryA("WinHvPlatform.dll");
     if (!dll) {
         return HYPERV_NO;
@@ -100,8 +99,8 @@ HypervEsito hyperv_presente(void)
 
     get_cap = (HvGetCap)(void *)GetProcAddress(dll, "WHvGetCapability");
     if (!get_cap) {
-        /* La DLL c'e' ma non ha la funzione: e' una situazione che non sappiamo
-         * leggere, non una risposta negativa. Non si ferma nessuno per questo. */
+        /* The DLL exists but lacks the function: a situation we cannot
+         * interpret, not a negative answer. Do not block anyone over this. */
         FreeLibrary(dll);
         return HYPERV_NON_SO;
     }
@@ -109,10 +108,10 @@ HypervEsito hyperv_presente(void)
     hr = get_cap(HV_CAP_PRESENTE, &presente, (UINT32)sizeof(presente), &scritti);
     FreeLibrary(dll);
 
-    /* Si controlla anche quanti byte ha scritto: una chiamata che riesce ma
-     * riempie meno di quanto ci si aspetta lascerebbe "presente" al valore
-     * iniziale, cioe' 0, e verrebbe letta come "hypervisor assente". Sarebbe un
-     * falso negativo che ferma una macchina sana. */
+    /* Also check how many bytes were written: a call that succeeds while
+     * filling less than expected would leave "presente" at its initial 0,
+     * which would be read as "hypervisor missing" -- a false negative that
+     * blocks a healthy machine. */
     if (FAILED(hr) || scritti != sizeof(presente)) {
         return HYPERV_NON_SO;
     }

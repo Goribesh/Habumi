@@ -2,15 +2,15 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
-/* test-log.c -- si compila da solo, senza Win32 ne' QEMU.
+/* test-log.c -- compiles standalone, without Win32 or QEMU.
  *
- * Contatore invece di assert(): con assert() il primo fallimento interrompe il
- * programma e non si sa quali altri casi sarebbero passati. Stessa forma di
- * qemu/ui-winq/test-winq-coord.c. */
+ * Counter instead of assert(): with assert() the first failure aborts the
+ * program and you do not learn which other cases would have passed. Same
+ * pattern as qemu/ui-winq/test-winq-coord.c. */
 #include <stdio.h>
 #include <string.h>
 #include "shell.h"
@@ -63,9 +63,9 @@ static void cio_che_e_stato_consegnato_non_torna(void)
     registro_apri();
     registro_riga(REG_GUSCIO, "prima");
     CHECK(registro_nuove(buf, sizeof(buf)) > 0);
-    /* Senza righe nuove la seconda lettura deve dare zero: la finestra chiama
-     * questa funzione su un timer, e se ridesse tutto ogni volta il pannello
-     * crescerebbe all'infinito duplicando. */
+    /* Without new lines the second read must return zero: the window calls
+     * this function on a timer, and if it returned everything each time the
+     * panel would grow forever with duplicates. */
     CHECK(registro_nuove(buf, sizeof(buf)) == 0);
     registro_riga(REG_GUSCIO, "dopo");
     CHECK(registro_nuove(buf, sizeof(buf)) > 0);
@@ -83,29 +83,28 @@ static void il_registro_non_sfonda_col_troppo(void)
     for (i = 0; i < 5000; i++) {
         registro_riga(REG_QEMU, "riga numero %d con un po' di testo per fare volume", i);
     }
-    /* Un buffer piccolo deve ritornare cio' che ci sta, senza scrivere oltre,
-     * senza perdere il terminatore, e senza consumare cio' che non ci entra. */
+    /* A small buffer must return what fits, without writing out of bounds,
+     * without losing the terminator, and without consuming what does not fit. */
     n = registro_nuove(buf, sizeof(buf));
-    CHECK(n > 0);                      /* almeno una riga ci sta */
+    CHECK(n > 0);                      /* at least one line fits */
     CHECK(n < (int)sizeof(buf));
     CHECK(buf[n] == '\0');
-    /* Le righe che NON ci sono entrate non devono essere consumate: senza
-     * questa riga, un registro_nuove che scarta cio' che non riesce a
-     * copiare passerebbe la prova perdendo righe in silenzio. */
+    /* Lines that did NOT fit must not be consumed: without this line, a
+     * registro_nuove that discards what it cannot copy would pass the test
+     * while silently dropping lines. */
     CHECK(registro_nuove(buf, sizeof(buf)) > 0);
     registro_chiudi();
 }
 
-/* REG_LUNGHEZZA e' 256 in log.c, ma e' privata la' e non si vede da qui:
- * si usa una costante locale vicina, cosi' la riga occupa quasi tutto lo
- * spazio della riga nell'anello (prefisso compreso) senza dipendere da un
- * dettaglio interno del modulo. */
+/* REG_LUNGHEZZA is 256 in log.c, but it is private there and not visible here:
+ * use a nearby local constant so the line fills almost the entire ring line
+ * slot (including prefix) without depending on a module internal detail. */
 #define RIGA_LUNGA_TESTO 240
 
 static void una_riga_piu_grande_del_buffer_non_blocca(void)
 {
     char lunga[RIGA_LUNGA_TESTO + 1];
-    char area[65];   /* 64 per la chiamata, +1 di sentinella oltre max */
+    char area[65];   /* 64 for the call, +1 sentinel byte past max */
     char *buf = area;
     int i, n;
 
@@ -118,19 +117,17 @@ static void una_riga_piu_grande_del_buffer_non_blocca(void)
 
     area[64] = (char)0xAA;
     n = registro_nuove(buf, 64);
-    /* Prova di progresso: senza avanzare, questa e le prossime chiamate
-     * ritroverebbero la stessa riga e la stessa condizione per sempre --
-     * uno stallo silenzioso, non un ritardo. */
+    /* Progress check: without advancing, this and subsequent calls would hit
+     * the same line and condition forever -- a silent stall, not a delay. */
     CHECK(n > 0);
     CHECK(n < 64);
     CHECK(buf[n] == '\0');
-    CHECK(area[64] == (char)0xAA);           /* nulla scritto oltre max */
-    /* Il taglio deve vedersi: una riga tagliata in silenzio e' un'altra
-     * bugia. */
+    CHECK(area[64] == (char)0xAA);           /* nothing written past max */
+    /* Truncation must be visible: a silently truncated line is another lie. */
     CHECK(n >= 3 && strcmp(buf + n - 3, "...") == 0);
 
-    /* La riga lunga va CONSUMATA anche se troncata: una seconda chiamata deve
-     * portare la riga successiva, non ripresentare quella tagliata. */
+    /* The long line must be CONSUMED even if truncated: a second call must
+     * return the next line, not repeat the truncated one. */
     registro_riga(REG_GUSCIO, "dopo la riga lunga");
     n = registro_nuove(buf, 64);
     CHECK(n > 0);
@@ -139,13 +136,14 @@ static void una_riga_piu_grande_del_buffer_non_blocca(void)
     registro_chiudi();
 }
 
-/* IL FILE E' PER QUANDO IL PROCESSO MUORE, e la prova esiste per una ragione
- * misurata: QEMU e' morto durante una prova su Venus, e la ragione
- * era nel suo stderr -- che il guscio raccoglie nel registro, cioe' in un pannello
- * che si e' chiuso insieme al processo. L'informazione era stata catturata e persa.
+/* THE FILE IS FOR WHEN THE PROCESS DIES, and this test exists for a measured
+ * reason: QEMU died during a Venus test, and the reason was in its stderr --
+ * which the shell collects in the log, i.e. in a panel that closed along with
+ * the process. The information had been captured and lost.
  *
- * Si prova che la riga sia nel file SUBITO, non a fine sessione: senza lo svuotamento
- * a ogni riga, un crash porta via proprio le ultime righe -- quelle che dicono perche'. */
+ * Verify that the line is in the file IMMEDIATELY, not at session end: without
+ * flushing every line, a crash drops the very last lines -- the ones that say
+ * why. */
 static void ogni_riga_finisce_anche_nel_file_subito(void)
 {
     char buf[512];
@@ -153,13 +151,14 @@ static void ogni_riga_finisce_anche_nel_file_subito(void)
     long dimensione;
 
     remove("prova-registro.log");
-    /* La variabile esiste per poter provare questo senza scrivere nel percorso
-     * vero del prodotto, e come scappatoia per chi voglia il registro altrove. */
+    /* This env var exists so we can test this without writing to the real
+     * product path, and as an escape hatch for anyone wanting the log
+     * elsewhere. */
     _putenv("GUSCIO_REGISTRO_FILE=prova-registro.log");
     registro_apri();
     registro_riga(REG_QEMU, "morto per la ragione %d", 42);
 
-    /* Mentre il registro e' ANCORA APERTO: e' il caso del crash. */
+    /* While the log is STILL OPEN: the crash case. */
     f = fopen("prova-registro.log", "rb");
     CHECK(f != NULL);
     if (f) {
@@ -182,8 +181,8 @@ static void ogni_riga_finisce_anche_nel_file_subito(void)
     _putenv("GUSCIO_REGISTRO_FILE=");
 }
 
-/* Un percorso impossibile NON deve far cadere il registro: il log e' un aiuto, e
- * un aiuto che impedisce di avviare il prodotto e' peggio della sua assenza. */
+/* An impossible path must NOT break the log: logging is a helper, and a
+ * helper that prevents the product from starting is worse than having none. */
 static void un_file_che_non_si_apre_non_ferma_il_registro(void)
 {
     char buf[256];

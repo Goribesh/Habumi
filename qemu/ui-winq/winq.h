@@ -2,31 +2,29 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
-/* winq.h -- stato condiviso fra i moduli del backend -display winq.
+/* winq.h -- state shared across the modules of the -display winq backend.
  *
- * Include sia <windows.h> sia header di QEMU: e' una combinazione con
- * conflitti noti (windows.h definisce macro come "interface", "ERROR",
- * "min"/"max" che collidono con simboli usati altrove nei sorgenti QEMU).
- * La convenzione dell'albero per evitarlo, vista in
- * include/qemu/thread-win32.h e include/system/whpx-internal.h, non e'
- * "non includere mai windows.h in un header": e' che qemu/osdep.h, che
- * OGNI file .c di QEMU include per primo (regola di tutto l'albero, non
- * nostra), su _WIN32 include gia' <windows.h> (via
- * include/system/os-win32.h), dopo aver definito WIN32_LEAN_AND_MEAN.
- * Quando questo header viene raggiunto -- sempre dopo osdep.h, mai prima,
- * perche' winq-window.c include osdep.h come prima riga -- <windows.h> e'
- * gia' stato incluso: il #include qui sotto e' un no-op bloccato dalla sua
- * stessa guardia (_WINDOWS_), e nessuna macro di windows.h finisce a
- * scontrarsi con un header QEMU parsato prima, perche' non ce n'e' nessuno:
- * e' il primo. Stessa garanzia di cui gode ui/win32-kbd-hook.c, che infatti
- * non include windows.h da solo e usa "void *hwnd" invece di HWND nel
- * proprio header (include/ui/win32-kbd-hook.h) proprio per non impegnarsi
- * sull'ordine quando non serve. Qui HWND serve nello stato condiviso, quindi
- * si include, ma SEMPRE dopo osdep.h nel .c che lo consuma.
+ * Includes both <windows.h> and QEMU headers: a combination with known
+ * conflicts (windows.h defines macros such as "interface", "ERROR", and
+ * "min"/"max" that collide with symbols used elsewhere in QEMU sources).
+ * The tree's convention to avoid that, seen in include/qemu/thread-win32.h and
+ * include/system/whpx-internal.h, is not "never include windows.h in a
+ * header": it is that qemu/osdep.h -- which EVERY QEMU .c file includes first
+ * (tree-wide rule, not ours) -- already includes <windows.h> on _WIN32 (via
+ * include/system/os-win32.h) after defining WIN32_LEAN_AND_MEAN. When this
+ * header is reached -- always after osdep.h, never before, because
+ * winq-window.c includes osdep.h on its first line -- <windows.h> has already
+ * been included: the #include below is a no-op blocked by its own include
+ * guard (_WINDOWS_), and no windows.h macro collides with an earlier QEMU
+ * header because none precedes it. ui/win32-kbd-hook.c enjoys the same
+ * guarantee and does not include windows.h on its own, using "void *hwnd"
+ * instead of HWND in its header (include/ui/win32-kbd-hook.h) so it does not
+ * commit to include order where unnecessary. Here HWND is needed in the shared
+ * state, so it is included, ALWAYS after osdep.h in the consuming .c file.
  */
 #ifndef WINQ_H
 #define WINQ_H
@@ -36,172 +34,168 @@
 
 typedef struct WinqState {
     HWND hwnd;
-    WinqGeom geom;         /* aggiornata a ogni WM_SIZE e a ogni switch del guest */
+    WinqGeom geom;         /* updated on every WM_SIZE and guest switch */
     DisplayChangeListener dcl;
-    DisplayGLCtx dgc;      /* le quattro DisplayGLCtxOps: vedi winq-present.c */
+    DisplayGLCtx dgc;      /* the four DisplayGLCtxOps: see winq-present.c */
     QemuConsole *con;
-    /* La finestra ha ricevuto WM_SIZE o WM_PAINT: il contenuto corrente va
-     * ridisegnato anche se il guest non ha mandato aggiornamenti. Stesso ruolo
-     * di SDL_WINDOWEVENT_EXPOSED -> sdl2_redraw() in ui/sdl2.c. Senza,
-     * ridimensionare la finestra a guest fermo lascia l'immagine vecchia
-     * stiracchiata e sembra un guasto della presentazione. */
+    /* The window received WM_SIZE or WM_PAINT: the current contents must be
+     * redrawn even if the guest sent no updates. Same role as
+     * SDL_WINDOWEVENT_EXPOSED -> sdl2_redraw() in ui/sdl2.c. Without it,
+     * resizing the window while the guest is idle leaves the old image
+     * stretched and looks like a presentation bug. */
     bool expose;
 } WinqState;
 
-extern WinqState winq;                    /* una sola finestra nella v1 */
+extern WinqState winq;                    /* single window in v1 */
 
-/* Le operazioni del DisplayChangeListener di winq. Non e' static perche'
- * winq-present.c deve poterle confrontare in dpy_gl_ctx_is_compatible_dcl,
- * esattamente come ui/sdl2.c:832-835 confronta con &dcl_gl_ops. */
+/* winq's DisplayChangeListener operations. Not static because winq-present.c
+ * needs to compare against it in dpy_gl_ctx_is_compatible_dcl, just as
+ * ui/sdl2.c:832-835 compares against &dcl_gl_ops. */
 extern const DisplayChangeListenerOps winq_dcl_ops;
 
-/* Crea il thread della finestra e aspetta che la finestra esista. Ritorna
- * false se non e' stato possibile crearla, con la causa gia' riportata. Il
- * chiamante e' winq_init, sul ciclo principale, e non puo' proseguire prima:
- * winq_present_init ha bisogno dell'HWND. */
+/* Spawns the window thread and waits until the window exists. Returns false if
+ * creation failed, with the reason already reported. Caller is winq_init, on
+ * the main loop, and it cannot proceed earlier: winq_present_init needs the
+ * HWND. */
 bool winq_avvia_thread(int w, int h);
 
-/* Chiede al ciclo principale di drenare la coda appena puo'. Chiamata dal
- * thread della finestra, ed e' l'UNICA funzione di QEMU che quel thread
- * tocca: qemu_bh_schedule e' pensata per essere chiamata da qualunque thread
- * e non prende il BQL (include/qemu/aio.h). */
+/* Asks the main loop to drain the queue as soon as it can. Called from the
+ * window thread, and it is the ONLY QEMU function that thread touches:
+ * qemu_bh_schedule is designed to be called from any thread and does not take
+ * the BQL (include/qemu/aio.h). */
 void winq_sveglia(void);
 
-/* Sul ciclo principale: input, comandi e frame riattivano il battito rapido. */
+/* On the main loop: input, commands, and frames re-enable the fast tick. */
 void winq_segnala_attivita(void);
 
-/* Il messaggio con cui il ciclo principale chiede alla finestra di
- * ridimensionarsi. wParam = larghezza, lParam = altezza dell'area CLIENTE.
+/* Message by which the main loop asks the window to resize. wParam = width,
+ * lParam = height of the CLIENT area.
  *
- * ESISTE PER UNA RAGIONE PRECISA, e toglierlo riaprirebbe il difetto che
- * questo lavoro chiude. SetWindowPos consegna WM_SIZE in modo SINCRONO al
- * thread proprietario della finestra: chiamarla dal ciclo principale mentre
- * quel thread e' dentro un ciclo modale lo bloccherebbe ad aspettarlo, cioe'
- * fermerebbe la macchina virtuale -- dalla porta di servizio, e sul percorso
- * della rotazione, che nessuno sospetterebbe.
+ * EXISTS FOR A SPECIFIC REASON, and removing it would reopen the bug this work
+ * closes. SetWindowPos delivers WM_SIZE SYNCHRONOUSLY to the window's owning
+ * thread: calling it from the main loop while that thread is in a modal loop
+ * would block waiting on it, stopping the virtual machine -- through the back
+ * door, on the rotation path, where nobody would suspect it.
  *
- * LA REGOLA GENERALE: dal ciclo principale alla finestra si POSTA, non si
- * MANDA mai. Vale per SetWindowPos, per SendMessage e per qualunque API che
- * consegni un messaggio in modo sincrono. Le LETTURE non sono coinvolte --
- * GetClientRect, GetDpiForWindow e GetDC non passano dalla coda del thread
- * proprietario e non bloccano. */
+ * GENERAL RULE: from the main loop to the window, POST, never SEND. That
+ * applies to SetWindowPos, SendMessage, and any API that delivers a message
+ * synchronously. READS are unaffected -- GetClientRect, GetDpiForWindow, and
+ * GetDC do not go through the owning thread's queue and do not block. */
 #define WINQ_MSG_DIMENSIONA (WM_APP + 1)
 
-/* Comandi della mappa dei tasti, postati dal ciclo principale al thread della
- * finestra. SI POSTA, NON SI MANDA: un SendMessage da qui riaprirebbe
- * esattamente il blocco che il thread della finestra e' stato creato per
- * chiudere. Vedi WINQ_MSG_DIMENSIONA qui sopra per la ragione per esteso.
+/* Key-map commands, posted from the main loop to the window thread. POST,
+ * NEVER SEND: a SendMessage from here would recreate the exact deadlock the
+ * window thread was built to close. See WINQ_MSG_DIMENSIONA above for the full
+ * reason.
  *
- * WINQ_MSG_MAPPA_CARICA e WINQ_MSG_MAPPA_IMPARA portano in LPARAM una
- * stringa allocata con g_strdup da chi posta (winq-loop.c) e liberata con
- * g_free da chi riceve (winq-window.c). E' un passaggio di PROPRIETA', e va
- * rispettato anche nei rami di errore: dimenticarlo in un ramo perde memoria
- * a ogni comando che prende quella strada. WINQ_MSG_MAPPA_SPEGNI non porta
- * nessuna stringa, lParam vale 0. */
+ * WINQ_MSG_MAPPA_CARICA and WINQ_MSG_MAPPA_IMPARA carry in LPARAM a string
+ * allocated with g_strdup by the poster (winq-loop.c) and freed with g_free by
+ * the receiver (winq-window.c). This is an OWNERSHIP transfer and must be
+ * honored on error paths too: forgetting it leaks memory on every command that
+ * takes that path. WINQ_MSG_MAPPA_SPEGNI carries no string; lParam is 0. */
 #define WINQ_MSG_MAPPA_CARICA  (WM_APP + 2)
 #define WINQ_MSG_MAPPA_SPEGNI  (WM_APP + 3)
 #define WINQ_MSG_MAPPA_IMPARA  (WM_APP + 4)
 
-/* Cambia la risoluzione del guest e adegua la finestra. Chiamata dal tubo dei
- * comandi del guscio. */
+/* Changes guest resolution and fits the window. Called from the shell command
+ * pipe. */
 void winq_imposta_risoluzione(int w, int h);
 
-/* Crea la finestra topolivello, w x h client-area iniziali. Ritorna false
- * se RegisterClassEx o CreateWindowEx falliscono (errore gia' riportato
- * con error_report). */
+/* Creates the top-level window, initial client area w x h. Returns false if
+ * RegisterClassEx or CreateWindowEx fails (error already reported with
+ * error_report). */
 bool winq_create_window(int w, int h);
 
-/* --- le due funzioni che attraversano il confine fra i due file ---------
+/* --- the two functions that cross the boundary between the two files ----
  *
- * Sono le UNICHE: winq-window.c e winq-loop.c si parlano attraverso queste,
- * attraverso la coda (winq-queue.h) e attraverso la struttura winq qui sopra.
- * Niente altro. Se questa lista si allunga, il confine si sta sfilacciando --
- * e' il segnale da guardare.
+ * These are the ONLY ones: winq-window.c and winq-loop.c communicate through
+ * them, through the queue (winq-queue.h), and through the winq struct above.
+ * Nothing else. If this list grows, the boundary is fraying -- that is the
+ * signal to watch.
  *
- * Erano tre fino allo scorporo del thread: winq_dimensiona_cliente e' tornata
- * static, perche' il ciclo principale non la chiama piu' da se'. Posta
- * WINQ_MSG_DIMENSIONA e la lascia eseguire al thread proprietario della
- * finestra, per la ragione scritta su quella macro. */
+ * There were three until the thread split: winq_dimensiona_cliente went back
+ * to static because the main loop no longer calls it directly. It posts
+ * WINQ_MSG_DIMENSIONA and lets the window-owning thread run it, for the
+ * reason written on that macro. */
 
-/* winq-window.c. Dichiara la consapevolezza del DPI, e va chiamata PRIMA che
- * esista qualunque finestra: la dichiarazione non ha effetto retroattivo su
- * una finestra gia' creata. Il chiamante e' winq_early_init, in
- * winq-loop.c. */
+/* winq-window.c. Declares DPI awareness, and must be called BEFORE any window
+ * exists: the declaration is not retroactive for an already-created window.
+ * Caller is winq_early_init, in winq-loop.c. */
 void winq_dpi_dichiara(void);
 
-/* winq-loop.c. Arma la scadenza di 30 s entro cui il guscio deve aver
- * spento Android, dopo che la chiusura gli e' stata segnalata. E' un timer
- * di QEMU, quindi vive dal lato del ciclo principale; il chiamante e' il
- * drenaggio, quando gli arriva il record di chiusura. */
+/* winq-loop.c. Arms the 30 s deadline by which the shell must have shut down
+ * Android after close was signaled to it. It is a QEMU timer, so it lives on
+ * the main-loop side; caller is the drain loop when it receives the close
+ * record. */
 void winq_arma_scadenza_chiusura(void);
 
-/* --- winq-input.c: il tocco -------------------------------------------
+/* --- winq-input.c: touch ------------------------------------------------
  *
- * Non sotto CONFIG_OPENGL: il tocco non c'entra nulla con la presentazione, e
- * tenerlo compilato sempre fa si' che una build senza GL fallisca dove il
- * problema e' (winq_early_init, che dice "usare -display sdl") e non a caso su
- * simboli di input. */
+ * Not under CONFIG_OPENGL: touch has nothing to do with presentation, and
+ * keeping it always compiled ensures a build without GL fails where the actual
+ * problem is (winq_early_init, which says to use -display sdl) instead of
+ * randomly on input symbols. */
 
-/* Porta gli slot allo stato di riposo. OBBLIGATORIA prima del primo evento:
- * per struct touch_slot lo zero NON e' riposo, vedi il commento sulla funzione
- * in winq-input.c. Chiamata da winq_init. */
+/* Resets the slots to idle. MANDATORY before the first event: for
+ * struct touch_slot, zero is NOT idle; see the comment on the function in
+ * winq-input.c. Called from winq_init. */
 void winq_input_init(void);
 
-/* Un solo punto d'ingresso per evento di puntatore. (wx, wy) sono coordinate
- * del CLIENT della finestra: la conversione da coordinate di schermo la fa il
- * chiamante, perche' e' lui ad avere l'HWND del messaggio. */
+/* Single entry point per pointer event. (wx, wy) are window CLIENT
+ * coordinates: the conversion from screen coordinates is done by the caller,
+ * because it holds the message's HWND. */
 void winq_handle_pointer_event(uint64_t slot, int wx, int wy,
                                InputMultiTouchType type);
 
-/* Mappa l'identificativo non contiguo di Windows su un indice di slot
- * contiguo. Ritorna INPUT_EVENT_SLOTS_MAX quando non c'e' slot: il chiamante
- * puo' passarlo comunque a winq_handle_pointer_event, che scarta. */
+/* Maps Windows' non-contiguous pointer ID to a contiguous slot index. Returns
+ * INPUT_EVENT_SLOTS_MAX when no slot is available: the caller may still pass
+ * it to winq_handle_pointer_event, which drops it. */
 uint64_t winq_slot_per_pointer(UINT32 pointer_id, InputMultiTouchType type);
 
-/* Vero se WINQ_DIAG_TOCCO e' accesa nell'ambiente. Esportata perche' anche il
- * filtro sul tipo di puntatore, che sta in winq-window.c, deve poter dire cosa
- * ha scartato: un puntatore rifiutato in silenzio e' indistinguibile da un
- * puntatore che non e' mai arrivato. */
+/* True if WINQ_DIAG_TOCCO is enabled in the environment. Exported so the
+ * pointer-type filter in winq-window.c can also report what it dropped: a
+ * silently rejected pointer is indistinguishable from one that never arrived. */
 bool winq_diag_tocco(void);
 
-/* La tastiera. Un solo punto d'ingresso, chiamato da winq-window.c per
- * WM_(SYS)KEYDOWN/UP con lo stesso wp/lp del messaggio: vk e' il codice
- * virtuale (wParam), NON usato per la traduzione (dipende dal layout della
- * tastiera dell'host); info e' lParam, da cui si estrae lo scancode
- * posizionale (bit 16-23) e il bit dei tasti estesi (bit 24). Vedi il
- * commento sulla funzione in winq-input.c. */
+/* Keyboard. Single entry point, called by winq-window.c for
+ * WM_(SYS)KEYDOWN/UP with the message's wp/lp: vk is the virtual-key code
+ * (wParam), NOT used for translation (it depends on the host keyboard layout);
+ * info is lParam, from which the positional scan code (bits 16-23) and the
+ * extended-key bit (bit 24) are extracted. See the comment on the function in
+ * winq-input.c. */
 void winq_key(WPARAM vk, LPARAM info, bool premuto);
 
-/* La rotella. Il delta e' quello di WM_MOUSEWHEEL, con segno e non
- * necessariamente multiplo di 120: l'accumulo sta dentro. */
+/* Wheel. delta is from WM_MOUSEWHEEL, signed and not necessarily a multiple
+ * of 120: accumulation lives inside. */
 void winq_rotella(int delta);
 
 #ifdef CONFIG_OPENGL
-/* --- winq-present.c: contesto GL e presentazione della texture del guest ---
+/* --- winq-present.c: GL context and guest texture presentation ----------
  *
- * Tutto sotto CONFIG_OPENGL perche' egl-helpers.c/egl-context.c/shader.c e
- * console-gl.c, che winq-present.c riusa, entrano nel binario solo quando
- * l'opengl e' stato trovato (ui/meson.build: opengl_ss). Senza GL winq non ha
- * nessun percorso di disegno e rifiuta di partire, invece di aprire una
- * finestra nera muta: vedi winq_early_init. */
+ * All under CONFIG_OPENGL because egl-helpers.c/egl-context.c/shader.c and
+ * console-gl.c, which winq-present.c reuses, are built into the binary only
+ * when OpenGL was found (ui/meson.build: opengl_ss). Without GL, winq has no
+ * drawing path and refuses to start rather than opening a silent black window:
+ * see winq_early_init. */
 
-/* Inizializza EGL (ANGLE) e alza display_opengl. Va chiamata da .early_init,
- * prima della realize dei device, perche' virtio-gpu-gl legge display_opengl
- * la' e perche' virglrenderer guarda qemu_egl_display quando decide con quali
- * callback partire (hw/display/virtio-gpu-virgl.c:1445-1458).
- * Ritorna false con la causa gia' riportata. */
+/* Initializes EGL (ANGLE) and sets display_opengl. Must be called from
+ * .early_init, before device realize, because virtio-gpu-gl reads
+ * display_opengl there and virglrenderer checks qemu_egl_display when deciding
+ * which callbacks to start with (hw/display/virtio-gpu-virgl.c:1445-1458).
+ * Returns false with the reason already reported. */
 bool winq_present_early_init(DisplayGLMode mode);
 
-/* Crea il contesto di presentazione e la superficie EGL su winq.hwnd.
- * Da chiamare dopo winq_create_window. Ritorna false con la causa riportata. */
+/* Creates the presentation context and EGL surface on winq.hwnd.
+ * Must be called after winq_create_window. Returns false with the reason
+ * reported. */
 bool winq_present_init(void);
 
-/* Le quattro operazioni di contesto (include/ui/console.h:279-295), da
- * assegnare a winq.dgc.ops. Sono cio' che rende non-NULL con->gl e quindi
- * evita "assertion failed: (con->gl)" in ui/console.c:985. */
+/* The four context operations (include/ui/console.h:279-295), assigned to
+ * winq.dgc.ops. They are what makes con->gl non-NULL and thus avoids
+ * "assertion failed: (con->gl)" at ui/console.c:985. */
 extern const DisplayGLCtxOps winq_gl_ctx_ops;
 
-/* Callback del DisplayChangeListener implementate in winq-present.c. */
+/* DisplayChangeListener callbacks implemented in winq-present.c. */
 void winq_present_gfx_switch(DisplayChangeListener *dcl,
                              DisplaySurface *new_surface);
 void winq_present_gfx_update(DisplayChangeListener *dcl,
@@ -218,28 +212,28 @@ void winq_present_scanout_disable(DisplayChangeListener *dcl);
 void winq_present_gl_update(DisplayChangeListener *dcl,
                             uint32_t x, uint32_t y, uint32_t w, uint32_t h);
 
-/* Ridisegna e presenta cio' che c'e' adesso, senza aspettare il guest.
- * Chiamata dal .dpy_refresh quando ci sono aggiornamenti pendenti o quando la
- * finestra e' stata ridimensionata. */
+/* Redraws and presents whatever is current, without waiting for the guest.
+ * Called from .dpy_refresh when updates are pending or the window was resized. */
 void winq_present_frame(void);
-/* Da chiamare su WM_SIZE: azzera il limite di tentativi con cui la presentazione
- * fa convergere la catena di scambio di ANGLE dopo un ridimensionamento. Senza,
- * quel limite si esaurisce una volta per processo invece che una per
- * ridimensionamento. */
+/* Call on WM_SIZE: resets the retry limit used by presentation to converge
+ * ANGLE's swap chain after a resize. Without it, that limit is exhausted once
+ * per process instead of once per resize. */
 void winq_present_nuova_dimensione(void);
 
-/* Vero quando la risoluzione in winq.geom viene dallo scanout del guest e non dal
- * framebuffer di avvio. Vedi il commento sulla funzione in winq-present.c. */
+/* True when the resolution in winq.geom comes from the guest scanout rather
+ * than the boot framebuffer. See the comment on the function in
+ * winq-present.c. */
 bool winq_present_in_scanout(void);
 
-/* --- il percorso WGL, cioe' il contesto host OpenGL DESKTOP (winq-wgl.c).
+/* --- the WGL path, i.e. the host DESKTOP OpenGL context (winq-wgl.c).
  *
- * Esiste perche' misurato: con ANGLE il guest ottiene ES 2.0 e la mediana per frame e'
- * 34 ms; con un contesto desktop -- che e' cio' che -display sdl ottiene via WGL -- il
- * guest ottiene ES 3.1 e la mediana e' 7 ms. Vedi qemu/WGL.md e qemu/PRESTAZIONI.md.
+ * Exists because of measurements: with ANGLE the guest gets ES 2.0 and median
+ * frame time is 34 ms; with a desktop context -- which -display sdl gets via
+ * WGL -- the guest gets ES 3.1 and median is 7 ms. See qemu/WGL.md and
+ * qemu/PRESTAZIONI.md.
  *
- * WGL e' il DEFAULT; si torna ad ANGLE con WINQ_GL=angle, e il ripiego
- * e' anche automatico se il contesto desktop non si ottiene. */
+ * WGL is the DEFAULT; fall back to ANGLE with WINQ_GL=angle, and fallback is
+ * also automatic if the desktop context cannot be obtained. */
 bool winq_wgl_attivo(void);
 void winq_wgl_rinuncia(void);
 bool winq_wgl_early_init(void);

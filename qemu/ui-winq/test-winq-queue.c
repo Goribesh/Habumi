@@ -2,18 +2,18 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
-/* test-winq-queue.c -- le prove della coda fra i due thread.
+/* test-winq-queue.c -- tests for the queue between the two threads.
  *
- * Come test-winq-coord.c: una macro CHECK con contatore invece di assert().
- * assert si ferma al primo fallimento e sparisce sotto NDEBUG, e qui -- dove un
- * errore e' SILENZIOSO -- conviene vedere tutti i casi rotti in un colpo.
+ * Like test-winq-coord.c: a CHECK macro with a counter instead of assert().
+ * assert stops on the first failure and disappears under NDEBUG, and here --
+ * where a bug is SILENT -- it helps to see every broken case in one shot.
  *
- * Nessun include di QEMU, ed e' la proprieta' che questa prova esiste anche per
- * difendere: vedi il commento in cima a winq-queue.h. */
+ * No QEMU includes, which is also the property this test exists to defend:
+ * see the comment at the top of winq-queue.h. */
 #include <stdio.h>
 #include <string.h>
 #include "winq-queue.h"
@@ -51,11 +51,11 @@ static void svuota(void)
     WinqRec r;
 
     while (winq_coda_prendi(&r)) {
-        /* niente: serve solo a lasciare la coda vuota per la prova dopo */
+        /* nothing: just leaves the queue empty for the next test */
     }
 }
 
-/* La coda vuota non consegna niente, e non inventa un record. */
+/* An empty queue delivers nothing and does not fabricate a record. */
 static void prova_vuota(void)
 {
     WinqRec r;
@@ -66,10 +66,10 @@ static void prova_vuota(void)
     CHECK(r.tipo == 12345, "prendi ha toccato *r pur non avendo niente da dare");
 }
 
-/* L'ORDINE E' L'INVARIANTE PRINCIPALE. Un BEGIN e il suo END devono uscire
- * nell'ordine in cui sono entrati: invertirli lascia Android convinto che un
- * dito sia ancora appoggiato, che e' il difetto piu' costoso di questo dominio
- * -- lo stesso che la compensazione di BTN_TOUCH esiste per prevenire. */
+/* ORDERING IS THE PRIMARY INVARIANT. A BEGIN and its END must come out in the
+ * order they went in: reversing them leaves Android believing a finger is
+ * still down, which is the most expensive bug in this domain -- the same one
+ * the BTN_TOUCH compensation exists to prevent. */
 static void prova_ordine(void)
 {
     WinqRec r;
@@ -92,8 +92,8 @@ static void prova_ordine(void)
     CHECK(!winq_coda_prendi(&r), "la coda doveva essere vuota");
 }
 
-/* La coda piena RIFIUTA, non sovrascrive: sovrascrivere il piu' vecchio
- * perderebbe proprio il BEGIN di cui l'END sta arrivando. */
+/* A full queue REFUSES rather than overwriting: overwriting the oldest entry
+ * would drop the very BEGIN whose END is on its way. */
 static void prova_piena(void)
 {
     WinqRec r;
@@ -109,12 +109,12 @@ static void prova_piena(void)
     r = puntatore(1, 999, 0, WINQ_TOCCO_UPDATE);
     CHECK(!winq_coda_metti(&r), "la coda piena ha accettato un record in piu'");
 
-    /* E il piu' vecchio e' ancora il piu' vecchio: nessuna sovrascrittura. */
+    /* And the oldest is still the oldest: no overwrite. */
     CHECK(winq_coda_prendi(&r), "la coda piena non consegna");
     CHECK(r.x == 0, "il piu' vecchio e' stato sovrascritto: x=%d", r.x);
 }
 
-/* Svuotata e riempita di nuovo: gli indici girano senza perdere niente. */
+/* Drained and refilled: indices wrap around without losing anything. */
 static void prova_giro(void)
 {
     WinqRec r;
@@ -130,8 +130,8 @@ static void prova_giro(void)
     }
 }
 
-/* Ogni tipo di record passa intero, campo per campo. Un campo perso qui
- * diventa un tasto che non arriva o una finestra che non si ridimensiona. */
+/* Every record type passes through intact, field by field. A field lost here
+ * becomes a dropped key or a window that fails to resize. */
 static void prova_tipi(void)
 {
     WinqRec r, u;
@@ -179,9 +179,9 @@ static void prova_tipi(void)
           "la chiusura non e' tornata intera");
 }
 
-/* I due booleani della chiusura sono distinti, e devono restarlo: uno dice
- * "l'utente ha chiuso", l'altro "il ciclo dei messaggi e' morto da solo", e il
- * consumatore prende due strade diverse. */
+/* The two close booleans are distinct and must stay that way: one means
+ * "the user closed the window", the other "the message loop died on its own",
+ * and the consumer takes two different paths. */
 static void prova_chiusura_inattesa(void)
 {
     WinqRec r, u;
@@ -196,9 +196,9 @@ static void prova_chiusura_inattesa(void)
           "i due booleani della chiusura si sono confusi");
 }
 
-/* Il flag della posizione non valida sopravvive: e' il ramo con GetPointerInfo
- * fallita, dove il consumatore deve riusare l'ultima posizione nota dello slot.
- * Se si perdesse, un dito si staccherebbe alle coordinate (0,0). */
+/* The invalid-position flag survives: this is the failed GetPointerInfo
+ * branch, where the consumer must reuse the slot's last known position.
+ * If it were lost, a finger would release at coordinates (0,0). */
 static void prova_posizione_non_valida(void)
 {
     WinqRec r, u;

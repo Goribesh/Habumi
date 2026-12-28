@@ -1,17 +1,17 @@
 #!/bin/bash
-# Installa i moduli del kernel nel disco del guest e lo ricopia su Windows.
+# Installs kernel modules into the guest disk and copies it back to Windows.
 #
-# Va eseguito nella distro WSL come root, dopo build-guest-kernel.sh.
+# Run inside the WSL distro as root, after build-guest-kernel.sh.
 #
-# Serve perche' i simboli che il defconfig lascia a modulo, senza i moduli
-# installati, diventano fallimenti a runtime privi di spiegazione. Il caso che
-# ha portato a questo script: CONFIG_BRIDGE restava a modulo, il modulo non
-# c'era, e Waydroid moriva su "ip link add type bridge: Unknown device type"
-# dopo che tutto il resto — weston su DRM compreso — funzionava.
+# Needed because symbols left as modules by defconfig become unexplained
+# runtime failures without installed modules. The case that prompted this
+# script: CONFIG_BRIDGE remained a module, the module was absent, and Waydroid
+# died on "ip link add type bridge: Unknown device type" after everything else
+# -- including weston on DRM -- worked.
 #
-# Applica anche le proprieta' Android definitive, cosi' non vanno riscritte a
-# ogni sessione: nella distro WSL erano gralloc=default ed egl=swiftshader,
-# cioe' rendering su CPU, perche' la' non c'era un render node.
+# Also applies the final Android properties so they do not need to be rewritten
+# each session: inside the WSL distro they were gralloc=default and
+# egl=swiftshader (CPU rendering) because there was no render node there.
 
 set -euo pipefail
 
@@ -43,9 +43,9 @@ echo "    moduli:   $(find "$MNT/lib/modules/$KREL" -name '*.ko*' | wc -l)"
 echo "=== proprieta' Android per il percorso hardware"
 PROP="$MNT/var/lib/waydroid/waydroid_base.prop"
 if [ -f "$PROP" ]; then
-    # Su una riga sola: la continuazione con backslash dentro le virgolette
-    # singole non viene interpretata dalla shell, finisce dentro l'espressione
-    # e sed risponde "unterminated address regex".
+    # Single line: backslash continuation inside single quotes is not expanded
+    # by the shell, ends up inside the expression, and sed replies
+    # "unterminated address regex".
     sed -i -e 's/^ro.hardware.gralloc=.*/ro.hardware.gralloc=gbm/' -e 's/^ro.hardware.egl=.*/ro.hardware.egl=mesa/' "$PROP"
     grep -E 'gralloc|egl' "$PROP" | sed 's/^/    /'
 else

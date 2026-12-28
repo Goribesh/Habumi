@@ -19,45 +19,46 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Tiene gli appunti del guest allineati a quelli dell'host.
+ * Keeps the guest clipboard in sync with the host clipboard.
  *
- * IL CANALE. Una connessione TCP verso 10.0.2.2, cioe' l'host visto attraverso
- * la SLIRP di QEMU che esiste gia'. E' il guest a chiamare, non il contrario:
- * cosi' il guscio non deve sapere quando la VM esiste, e un riavvio del guest
- * si ripara da se'.
+ * CHANNEL. A TCP connection to 10.0.2.2, i.e. the host seen through QEMU's
+ * existing SLIRP. The guest connects out, not the other way around: that way
+ * the shell does not need to know when the VM exists, and a guest reboot
+ * recovers on its own.
  *
- * LA TRAMA, identica al lato host (app/shell/clipboard-frame.c): 4 byte
- * big-endian di lunghezza, poi il testo UTF-8 senza terminatore. Non righe
- * terminate da newline, perche' gli appunti sono multiriga di natura e con la
- * lunghezza davanti non serve nessuna protezione dei caratteri.
+ * FRAMING, identical to the host side (app/shell/clipboard-frame.c): 4-byte
+ * big-endian length prefix, followed by UTF-8 text with no terminator. Not
+ * newline-terminated lines, because clipboards are naturally multiline and a
+ * length prefix requires no escaping.
  *
- * IL TETTO. 1 MiB, e oltre si RIFIUTA invece di troncare: appunti troncati in
- * silenzio sono peggio di appunti non passati.
+ * LIMIT. 1 MiB, and anything larger is REJECTED instead of truncated: a
+ * silently truncated clipboard is worse than one that was not transferred.
  *
- * LA GUARDIA CONTRO L'ECO, la cosa senza la quale tutto il resto si impicca.
- * L'host scrive nel guest, il listener del guest scatta, il guest rimanda
- * all'host, l'host riscrive: l'anello e' il modo in cui questa funzione si
- * rompe. Si ricorda l'ULTIMO VALORE ricevuto dall'host -- il valore, non un
- * flag ne' un contatore -- e non lo si rispedisce. Un flag non basta perche'
- * non si sa quante volte il listener scattera' ne' quando; il valore invece
- * risponde alla domanda giusta, che e' "questo testo viene da me o da lui?".
+ * ECHO GUARD, without which everything loops forever.
+ * The host writes to the guest, the guest listener fires, the guest sends it
+ * back to the host, the host writes it again: a feedback loop is how this
+ * feature breaks. We remember the LAST VALUE received from the host -- the
+ * value itself, not a flag or a counter -- and refuse to echo it back. A flag
+ * is not enough because we do not know how many times or when the listener
+ * will fire; the value answers the right question: "did this text come from
+ * me or from them?".
  */
 public final class ServizioAppunti extends Service {
 
     private static final String TAG = "HabumiAppunti";
 
-    /** L'host visto dal guest attraverso la SLIRP. */
+    /** The host as seen from the guest through SLIRP. */
     private static final String HOST = "10.0.2.2";
 
     /**
-     * Deve coincidere con la chiave porta_appunti di runtime/bin/config.txt
-     * (stesso default). Questa app sta dentro system.img: cambiare la porta sul
-     * guscio senza ricostruire l'APK vuol dire che il guest non si connette piu'
-     * e non lo dice a nessuno, perche' l'assenza del guscio e' un caso normale.
+     * Must match the porta_appunti key in runtime/bin/config.txt (same
+     * default). This app lives inside system.img: changing the port on the
+     * shell without rebuilding the APK means the guest stops connecting and
+     * tells no one, because an absent shell is a normal case.
      */
     private static final int PORTA = 15556;
 
-    /** 1 MiB. Oltre si rifiuta, non si tronca. */
+    /** 1 MiB. Larger payloads are rejected, not truncated. */
     private static final int TETTO_BYTE = 1024 * 1024;
 
     private static final int ATTESA_MIN_MS = 1000;
@@ -75,18 +76,18 @@ public final class ServizioAppunti extends Service {
     private Thread filoInvio;
 
     /**
-     * LA GUARDIA CONTRO L'ECO. L'ultimo testo arrivato dall'host: quando il
-     * listener degli appunti scatta per averlo scritto noi, questo confronto
-     * e' cio' che impedisce di rimandarlo indietro all'infinito.
+     * ECHO GUARD. The last text received from the host: when the clipboard
+     * listener fires because we wrote it, this comparison prevents sending it
+     * back in an infinite loop.
      */
     private volatile String ultimoRicevuto;
 
     /**
-     * Il testo in attesa di partire, uno solo. Un valore nuovo sovrascrive
-     * quello vecchio invece di accodarsi: degli appunti conta solo l'ultimo
-     * stato, e una coda che si accumula mentre il guscio e' assente
-     * rovescerebbe sull'host una raffica di valori scaduti alla riconnessione.
-     * Protetto da serratura.
+     * Pending text waiting to be sent, a single slot. A new value overwrites
+     * the old one instead of queueing: only the latest clipboard state matters,
+     * and a queue built up while the shell is absent would dump a burst of
+     * stale values onto the host upon reconnection.
+     * Guarded by serratura.
      */
     private String inAttesa;
     private final Object serratura = new Object();
@@ -121,9 +122,8 @@ public final class ServizioAppunti extends Service {
         filoRete.setDaemon(true);
         filoRete.start();
 
-        // Un filo a parte per l'invio: il listener degli appunti gira sul thread
-        // principale, dove una scrittura su socket costa una
-        // NetworkOnMainThreadException.
+        // Separate thread for sending: the clipboard listener runs on the main
+        // thread, where writing to a socket triggers NetworkOnMainThreadException.
         filoInvio = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -136,9 +136,9 @@ public final class ServizioAppunti extends Service {
 
     @Override
     public int onStartCommand(Intent intento, int bandiere, int idAvvio) {
-        // START_STICKY: se il sistema uccide il processo sotto pressione di
-        // memoria lo rifa' partire da solo, e nessuno e' li' a rilanciarlo a
-        // mano perche' l'app non ha interfaccia.
+        // START_STICKY: if the system kills the process under memory pressure,
+        // it restarts it on its own; nobody is there to relaunch it manually
+        // because the app has no UI.
         return START_STICKY;
     }
 
@@ -166,16 +166,15 @@ public final class ServizioAppunti extends Service {
         super.onDestroy();
     }
 
-    /* ---------------------------------------------------------------- rete */
+    /* ------------------------------------------------------------- network */
 
     /**
-     * Connessione, lettura fino alla caduta, riconnessione a scalare.
+     * Connect, read until disconnect, reconnect with backoff.
      *
-     * IN SILENZIO. Il guscio puo' benissimo non esserci: l'emulatore si avvia
-     * anche da start-android.ps1, senza guscio, ed e' un caso normale, non un
-     * errore. Una riga di log a ogni tentativo fallito riempirebbe il logcat di
-     * rumore per tutta la durata della sessione. Si registra solo cio' che
-     * capita di rado: la connessione riuscita e la sua caduta.
+     * SILENTLY. The shell may well not be running: the emulator can also be
+     * started via start-android.ps1 without the shell, which is normal, not an
+     * error. Logging every failed attempt would spam logcat for the entire
+     * session. We only log rare events: successful connection and disconnect.
      */
     private void cicloRete() {
         int attesa = ATTESA_MIN_MS;
@@ -185,8 +184,8 @@ public final class ServizioAppunti extends Service {
             try {
                 s = new Socket();
                 s.connect(new InetSocketAddress(HOST, PORTA), TIMEOUT_CONNESSIONE_MS);
-                // Gli appunti sono messaggi corti e isolati: l'attesa di Nagle
-                // aggiungerebbe solo latenza a un incollaggio.
+                // Clipboard payloads are short, isolated messages: Nagle's
+                // delay would only add latency to a paste.
                 s.setTcpNoDelay(true);
                 presa = s;
                 uscita = s.getOutputStream();
@@ -195,7 +194,7 @@ public final class ServizioAppunti extends Service {
                 Log.i(TAG, "connesso al guscio su " + HOST + ":" + PORTA);
                 leggi(s);
             } catch (IOException e) {
-                // Silenzio voluto: vedi il commento del metodo.
+                // Deliberately silent: see the method comment.
             } finally {
                 uscita = null;
                 presa = null;
@@ -217,18 +216,18 @@ public final class ServizioAppunti extends Service {
         }
     }
 
-    /** Legge trame finche' la connessione regge. Torna quando cade o va rifiutata. */
+    /** Reads frames as long as the connection holds. Returns on drop or reject. */
     private void leggi(Socket s) throws IOException {
         DataInputStream ingresso =
                 new DataInputStream(new BufferedInputStream(s.getInputStream()));
         while (vivo) {
-            // readInt e' big-endian per definizione: e' la stessa trama del
-            // lato host, non una coincidenza da verificare a mano.
+            // readInt is big-endian by definition: it matches the host-side
+            // frame format, not a coincidence to verify manually.
             int lung = ingresso.readInt();
             if (lung < 0 || lung > TETTO_BYTE) {
-                // Trama malformata o oltre il tetto: si chiude e si torna in
-                // ascolto, non si prova a interpretare. Il numero si stampa
-                // senza segno perche' una lunghezza non lo ha.
+                // Malformed frame or over the limit: close and wait for the
+                // next connection instead of trying to parse it. Printed
+                // unsigned because a length is non-negative.
                 Log.w(TAG, "trama di " + (lung & 0xFFFFFFFFL)
                         + " byte, oltre il tetto di " + TETTO_BYTE + ": chiudo");
                 return;
@@ -259,17 +258,16 @@ public final class ServizioAppunti extends Service {
             }
             OutputStream o = uscita;
             if (o == null) {
-                // Guscio assente: il valore si perde, ed e' giusto cosi'.
-                // Spedirlo alla riconnessione vorrebbe dire sovrascrivere gli
-                // appunti dell'host con qualcosa che l'utente ha copiato
-                // minuti prima.
+                // Shell absent: drop the value, intentionally. Sending it on
+                // reconnect would overwrite the host clipboard with something
+                // the user copied minutes ago.
                 continue;
             }
             try {
                 spedisci(o, testo);
             } catch (IOException e) {
-                // La caduta la gestisce il filo di rete: qui basta chiudere per
-                // farlo uscire dalla readInt.
+                // The network thread handles disconnects: closing the socket
+                // here is enough to unblock readInt.
                 chiudiSilenzioso(presa);
             }
         }
@@ -288,8 +286,8 @@ public final class ServizioAppunti extends Service {
         trama[2] = (byte) (corpo.length >>> 8);
         trama[3] = (byte) corpo.length;
         System.arraycopy(corpo, 0, trama, 4, corpo.length);
-        // Una write sola: lunghezza e testo non si separano mai, nemmeno se la
-        // connessione cade a meta'.
+        // Single write: length and payload are never split, even if the
+        // connection drops midway.
         o.write(trama);
         o.flush();
     }
@@ -301,18 +299,17 @@ public final class ServizioAppunti extends Service {
         try {
             s.close();
         } catch (IOException e) {
-            // Chiudere una presa gia' morta non e' una notizia.
+            // Closing an already-dead socket is not noteworthy.
         }
     }
 
-    /* ------------------------------------------------------------- appunti */
+    /* ----------------------------------------------------------- clipboard */
 
-    /** Testo arrivato dall'host: va negli appunti del guest. */
+    /** Text arrived from the host: put it into the guest clipboard. */
     private void consegnaAgliAppunti(final String testo) {
-        // LA GUARDIA: ci si ricorda PRIMA di scrivere. setPrimaryClip fa
-        // scattare il listener, e se il valore non fosse gia' registrato il
-        // listener lo rimanderebbe all'host, che lo riscriverebbe qui, e cosi'
-        // per sempre.
+        // GUARD: record BEFORE writing. setPrimaryClip triggers the listener,
+        // and if the value were not already stored, the listener would send it
+        // back to the host, which would write it here again, forever.
         ultimoRicevuto = testo;
         mano.post(new Runnable() {
             @Override
@@ -326,31 +323,30 @@ public final class ServizioAppunti extends Service {
         });
     }
 
-    /** Gli appunti del guest sono cambiati: forse vanno mandati all'host. */
+    /** Guest clipboard changed: maybe send it to the host. */
     private void appuntiGuestCambiati() {
         ClipData dati;
         try {
             dati = appunti.getPrimaryClip();
         } catch (SecurityException e) {
-            // Senza READ_CLIPBOARD_IN_BACKGROUND si finisce qui, ed e' l'unico
-            // guasto che vale una riga: l'APK non e' firmato di piattaforma.
+            // Without READ_CLIPBOARD_IN_BACKGROUND we land here, which is the
+            // one failure worth logging: the APK is not platform-signed.
             Log.w(TAG, "lettura degli appunti negata: " + e);
             return;
         }
         if (dati == null || dati.getItemCount() == 0) {
             return;
         }
-        // getText e non coerceToText: un'immagine o un URI danno null e si
-        // ignorano in silenzio, che e' quello che deve succedere a ogni copia
-        // di qualcosa che non e' testo.
+        // getText instead of coerceToText: an image or URI returns null and is
+        // silently ignored, which is what should happen for non-text copies.
         CharSequence cs = dati.getItemAt(0).getText();
         if (cs == null) {
             return;
         }
         String testo = cs.toString();
         if (testo.equals(ultimoRicevuto)) {
-            // LA GUARDIA CONTRO L'ECO: questo testo l'ha scritto l'host, non
-            // l'utente del guest. Rimandarlo indietro chiuderebbe l'anello.
+            // ECHO GUARD: the host wrote this text, not the guest user.
+            // Sending it back would close the loop.
             return;
         }
         synchronized (serratura) {

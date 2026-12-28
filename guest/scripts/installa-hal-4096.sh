@@ -1,45 +1,44 @@
 #!/bin/bash
-# installa-hal-4096.sh -- mette in vendor.img l'HAL audio con anello da 4096 frame.
+# installa-hal-4096.sh -- installs the 4096-frame ring audio HAL into vendor.img.
 #
-# COSA E' CAMBIATO NELL'HAL. Due byte, verificati con cmp -l: il campo imm16 di
-# due istruzioni MOVZ passa da 0x1000 (4096 byte = 1024 frame) a 0x4000
-# (16384 byte = 4096 frame). Uno dei due siti dichiara la dimensione ad
-# AudioFlinger, l'altro apre il PCM: servono entrambi, altrimenti le due viste
-# divergono. Dettaglio del ritrovamento e dell'encoding nel commento di
-# patcha-hal.py, nella cartella temporanea della sessione.
+# WHAT CHANGED IN THE HAL. Two bytes, verified with cmp -l: the imm16 field of
+# two MOVZ instructions changes from 0x1000 (4096 bytes = 1024 frames) to 0x4000
+# (16384 bytes = 4096 frames). One site reports the size to AudioFlinger, the
+# other opens the PCM: both are needed or the two views diverge. Details on
+# finding them and the encoding are in the comment of patcha-hal.py in the
+# session temp directory.
 #
-# PERCHE' 4096 FRAME. qemu/probe/sonda-alsa-guest.c ha verificato che il driver
-# virtio-snd CONCEDE fino a 8192 frame (170,7 ms), otto prove su otto sul
-# percorso diretto hw:0,0. 4096/8 da' 85,3 ms di anello con periodi da 10,67 ms:
-# quattro volte la riserva attuale, con un periodo che resta sano.
+# WHY 4096 FRAMES. qemu/probe/sonda-alsa-guest.c verified that the virtio-snd
+# driver ALLOWS up to 8192 frames (170.7 ms), eight out of eight tests on the
+# direct hw:0,0 path. 4096/8 gives an 85.3 ms ring with 10.67 ms periods: four
+# times the current reserve with a period that stays healthy.
 #
-# PERCHE' SERVE. L'anello da 1024 frame (21,3 ms) e' il TETTO di tutta la catena
-# audio: limita il buffer host (che non puo' riempirsi oltre cio' che il guest
-# consegna) e ogni riserva a monte. Con throughput al 100% e ogni elemento
-# dimensionato al pareggio, qualunque jitter diventa udibile -- 12 silenzi da 5 a
-# 29 ms in 30 s, che l'utente sente in cuffia.
+# WHY IT IS NEEDED. The 1024-frame ring (21.3 ms) is the CEILING of the whole
+# audio chain: it caps the host buffer (which cannot fill past what the guest
+# delivers) and every upstream reserve. At 100% throughput and every stage
+# sized to break even, any jitter becomes audible -- 12 dropouts of 5 to 29 ms
+# in 30 s, audible on headphones.
 #
-# E' UN ESPERIMENTO. Patchare un .so spogliato poggia su semantica dedotta
-# dall'uso dei registri. L'esito e' pero' verificabile senza ambiguita':
-#   /proc/asound/card0/pcm0p/sub0/hw_params   -> buffer_size deve dire 4096
-#   dumpsys media.audio_flinger               -> HAL frame count deve concordare
-# Se l'audio non parte, si ripristina:
+# THIS IS AN EXPERIMENT. Patching a stripped .so relies on semantics inferred
+# from register usage. The outcome is unambiguously verifiable though:
+#   /proc/asound/card0/pcm0p/sub0/hw_params   -> buffer_size must say 4096
+#   dumpsys media.audio_flinger               -> HAL frame count must match
+# If audio fails to start, restore:
 #   cp guest/images/android/vendor.img.riserva-prehal \
 #      guest/images/android/vendor.img
 #
-# Da eseguire in WSL come root:
+# Run in WSL as root:
 #   wsl.exe -u root bash /mnt/c/.../guest/scripts/installa-hal-4096.sh
 set -euo pipefail
 
-# La radice del progetto si deriva da dove sta QUESTO file: due livelli sopra
-# guest/scripts. Funziona sia in MSYS sia in WSL, perche e il percorso con cui
-# lo script e stato invocato -- un percorso assoluto scritto a mano girerebbe
-# su una macchina sola.
+# Derive the project root from THIS file's location: two levels above
+# guest/scripts. Works in both MSYS and WSL because it uses the path the script
+# was invoked with -- a hardcoded absolute path would only work on one machine.
 RADICE="$(cd "$(dirname "$0")/../.." && pwd)"
 IMG="$RADICE/guest/images/android/vendor.img"
-# Il .so patchato: si passa in NUOVO, oppure si mette accanto alle immagini.
-# Prima ci stava un percorso della cartella temporanea di una sessione di
-# lavoro: un valore usa-e-getta buono per nessuno.
+# The patched .so: pass via NUOVO, or place it alongside the images. Previously
+# this held a path into a session temp directory: a throwaway value useless to
+# anyone else.
 NUOVO="${NUOVO:-$RADICE/guest/images/hal-4096.so}"
 MNT=/mnt/vendorimg
 REL=lib64/hw/audio.primary.waydroid.so
@@ -68,16 +67,16 @@ echo "dimensione=$VECCHIO_BYTE modo=$MODO proprietario=$PROP contesto=${CTX:-(ne
 
 NUOVO_BYTE=$(stat -c %s "$NUOVO")
 echo "dimensione nuova: $NUOVO_BYTE byte"
-# La prima versione di questo script pretendeva dimensioni IDENTICHE, perche'
-# nasceva per una patch di due byte in place. Ora il .so e' ricostruito da
-# sorgente, quindi la dimensione cambia legittimamente. Cio' che conta e' che ci
-# stia: un cp che esaurisce il filesystem lascia un file TRONCATO dentro
-# l'immagine, ed e' la prima delle tre trappole documentate.
+# The first version of this script required IDENTICAL sizes because it started
+# as an in-place two-byte patch. Now the .so is rebuilt from source, so the size
+# legitimately changes. What matters is that it fits: a cp that runs out of
+# space leaves a TRUNCATED file inside the image, which is the first of the
+# three documented traps.
 if [ "$NUOVO_BYTE" -gt "$VECCHIO_BYTE" ]; then
     CRESCITA=$((NUOVO_BYTE - VECCHIO_BYTE))
     LIBERO=$(df --output=avail -B1 "$MNT" | tail -1)
     echo "cresce di $CRESCITA byte; liberi nel filesystem: $LIBERO"
-    # Margine di sicurezza: si pretende il doppio della crescita.
+    # Safety margin: require twice the size growth.
     if [ "$LIBERO" -lt $((CRESCITA * 2)) ]; then
         echo "ERRORE: spazio insufficiente con margine. Mi fermo invece di"
         echo "rischiare un file troncato dentro l'immagine."
@@ -87,17 +86,17 @@ if [ "$NUOVO_BYTE" -gt "$VECCHIO_BYTE" ]; then
 fi
 
 echo "== 4. riserva del .so ORIGINALE dentro l'immagine stessa"
-# Costa 19880 byte e permette di tornare indietro senza rimontare l'immagine
-# grande. Il filesystem ha spazio: verificato al passo 2.
+# Costs 19880 bytes and lets us roll back without remounting the full image.
+# The filesystem has space: verified in step 2.
 cp -a "$VEC" "$VEC.originale-1024" 2>/dev/null || {
     echo "impossibile creare la riserva interna: si procede comunque, la"
     echo "riserva dell'immagine intera esiste (vendor.img.riserva-prehal)"
 }
 
 echo "== 5. scrittura"
-# cat > invece di cp: mantiene inode, modo, proprietario e contesto SELinux del
-# file esistente, quindi non c'e' niente da riapplicare e la trappola del
-# contesto perso non si presenta.
+# cat > instead of cp: preserves inode, mode, owner, and SELinux context of
+# the existing file, so nothing needs to be reapplied and the lost-context trap
+# never happens.
 cat "$NUOVO" > "$VEC"
 sync
 

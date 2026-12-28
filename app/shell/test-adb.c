@@ -2,15 +2,15 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full
+ * text is in the LICENSE file at the root of this repository.
  */
 
-/* test-adb.c -- prove della costruzione della riga di comando di adb.
+/* test-adb.c -- tests for adb command-line construction.
  *
- * Solo la parte PURA: eseguire adb davvero vorrebbe dire una VM accesa, e
- * quello lo verifica la prova sul prodotto vivo. Qui si protegge la cosa che
- * puo' rompersi in silenzio, cioe' una riga di comando sbagliata o troncata. */
+ * PURE part only: actually running adb would require a running VM, which is
+ * verified by testing on the live product. Here we guard what can break
+ * silently, i.e. a wrong or truncated command line. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,13 +33,13 @@ static void la_riga_ha_le_virgolette_e_la_porta(void)
 
     CHECK(adb_riga(riga, sizeof(riga), "C:\\con spazi\\adb.exe", 15555,
                    "install -r \"C:\\app.apk\"") > 0);
-    /* Le virgolette attorno al percorso di adb servono: sta in una cartella con
-     * spazi (Desktop\AndroidRuntimeARM64\runtime\bin), e senza virgolette il
-     * comando si spezzerebbe al primo spazio. */
+    /* Quotes around the adb path are required: it lives in a folder with
+     * spaces (Desktop\AndroidRuntimeARM64\runtime\bin), and without quotes the
+     * command would split at the first space. */
     CHECK(strstr(riga, "\"C:\\con spazi\\adb.exe\"") == riga);
     CHECK(strstr(riga, "-s 127.0.0.1:15555") != NULL);
     CHECK(strstr(riga, "install -r \"C:\\app.apk\"") != NULL);
-    /* Nessuno "shell" aggiunto: e' il senso della variante grezza. */
+    /* No "shell" added: that is the point of the raw variant. */
     CHECK(strstr(riga, "shell") == NULL);
 }
 
@@ -47,8 +47,8 @@ static void una_riga_troncata_non_si_esegue(void)
 {
     char corto[20];
 
-    /* Una riga troncata non e' un comando mancante: e' un comando DIVERSO, e
-     * eseguirlo sarebbe peggio che non eseguirlo. */
+    /* A truncated line is not a missing command: it is a DIFFERENT command,
+     * and running it would be worse than not running it. */
     CHECK(adb_riga(corto, sizeof(corto), "C:\\adb.exe", 15555,
                    "install -r \"C:\\un percorso molto lungo\\app.apk\"") == 0);
     CHECK(corto[0] == '\0');
@@ -64,29 +64,29 @@ static void gli_argomenti_nulli_non_fanno_danno(void)
     CHECK(adb_riga(riga, sizeof(riga), "adb", 1, NULL) == 0);
 }
 
-/* Le due prove che seguono sono state SPOSTATE da test-apk.c senza cambiarne
- * un CHECK: leggono l'ultima riga dell'uscita di adb, che non e' un fatto degli
- * APK -- serve identica alla copia di un file. */
+/* The two tests below were MOVED from test-apk.c without changing a single
+ * CHECK: they read the last line of adb output, which is not APK-specific --
+ * the same logic is needed for copying a file. */
 static void prende_l_ultima_riga_non_vuota(void)
 {
     char riga[128];
 
-    /* E' dove adb mette Success o Failure. Il resto e' rumore. */
+    /* That is where adb puts Success or Failure. Everything else is noise. */
     CHECK(adb_ultima_riga("Performing Streamed Install\nSuccess\n",
                           riga, sizeof(riga)) > 0);
     CHECK(strcmp(riga, "Success") == 0);
 
-    /* Le righe vuote in coda non devono vincere sul messaggio vero. */
+    /* Trailing blank lines must not win over the real message. */
     CHECK(adb_ultima_riga("Failure [INSTALL_FAILED_ALREADY_EXISTS]\n\n\n",
                           riga, sizeof(riga)) > 0);
     CHECK(strcmp(riga, "Failure [INSTALL_FAILED_ALREADY_EXISTS]") == 0);
 
-    /* adb su Windows chiude le righe con \r\n: il \r non deve finire nel
-     * registro, dove stamperebbe un ritorno a capo in mezzo alla riga. */
+    /* adb on Windows terminates lines with \r\n: \r must not end up in the
+     * log, where it would print a carriage return mid-line. */
     CHECK(adb_ultima_riga("Success\r\n", riga, sizeof(riga)) > 0);
     CHECK(strcmp(riga, "Success") == 0);
 
-    /* Uscita senza ritorno a capo finale: succede quando il processo muore. */
+    /* Output without a trailing newline: happens when the process dies. */
     CHECK(adb_ultima_riga("Success", riga, sizeof(riga)) > 0);
     CHECK(strcmp(riga, "Success") == 0);
 }
@@ -104,64 +104,62 @@ static void un_uscita_vuota_non_inventa_niente(void)
 
 static void la_scadenza_cresce_con_i_byte(void)
 {
-    /* Zero e zero: resta la base. L'avvio del processo, la stretta di mano col
-     * server adb e la risposta costano comunque, e non dipendono dal lavoro. */
+    /* Zero and zero: the base remains. Process startup, handshake with the adb
+     * server, and the reply all cost time regardless of workload. */
     CHECK(adb_scadenza_trasferimento(0, 0) == 20000);
-    /* 10 MB in un file: un secondo per i byte, 40 ms per il file. */
+    /* 10 MB in one file: one second for the bytes, 40 ms for the file. */
     CHECK(adb_scadenza_trasferimento(10485760, 1) == 21040);
-    /* 100 MB: dieci secondi in piu'. MISURATO : 200 MB reali
-     * costano 3,5 s, quindi qui il margine e' cinque volte. */
+    /* 100 MB: ten extra seconds. MEASURED: 200 MB real takes 3.5 s, so the
+     * margin here is fivefold. */
     CHECK(adb_scadenza_trasferimento(104857600, 1) == 30040);
-    /* 1 GiB: 102,4 s concessi piu' la base. */
+    /* 1 GiB: 102.4 s granted plus the base. */
     CHECK(adb_scadenza_trasferimento(1073741824LL, 1) == 122440);
-    /* Dimensioni negative non esistono, e non devono diventare una scadenza
-     * eterna: il ritorno e' unsigned, quindi un sottozero girerebbe. */
+    /* Negative sizes do not exist and must not become an infinite timeout: the
+     * return type is unsigned, so underflow would wrap around. */
     CHECK(adb_scadenza_trasferimento(-1, -1) == 20000);
-    /* Un conteggio assurdo viene TAGLIATO a un'ora. Il tetto vale per il caso in
-     * cui la dimensione e' sbagliata, non per un file grosso: nel guest ci stanno
-     * 4 GB, che al pavimento fanno sette minuti. */
+    /* An absurd count is CAPPED at one hour. The cap handles bogus sizes, not
+     * large files: the guest holds 4 GB, which at the floor takes seven
+     * minutes. */
     CHECK(adb_scadenza_trasferimento(1000000000000LL, 1) == 3600000);
 }
 
 static void la_scadenza_conta_anche_i_FILE(void)
 {
-    /* IL CASO CHE I SOLI BYTE SBAGLIAVANO, e lo ha trovato una misura: una
-     * cartella di file piccoli costa ~6,9 ms per file e byte quasi zero. Con i
-     * soli byte questa cartella avrebbe avuto 20 s contro i ~14 che le servono,
-     * cioe' un margine che si rompe sulla prima macchina piu' lenta. */
+    /* THE CASE THAT BYTES ALONE GOT WRONG, found by measurement: a folder of
+     * small files costs ~6.9 ms per file and nearly zero bytes. By bytes alone
+     * this folder would have gotten 20 s against the ~14 s it needs, a margin
+     * that breaks on the first slower machine. */
     CHECK(adb_scadenza_trasferimento(50000, 500) == 20004 + 20000);
-    /* Al tetto dell'albero: 2000 file danno 80 s oltre la base, contro i ~14 s
-     * misurati per duemila. */
+    /* At the tree cap: 2000 files grant 80 s beyond the base, against the
+     * ~14 s measured for two thousand. */
     CHECK(adb_scadenza_trasferimento(0, 2000) == 100000);
-    /* Un solo file da zero byte non e' un non-lavoro: la base piu' il suo costo
-     * per file. */
+    /* A single zero-byte file is not zero work: base plus its per-file cost. */
     CHECK(adb_scadenza_trasferimento(0, 1) == 20040);
 }
 
-/* --- la radice del prodotto: guscio_radice_calcola e guscio_radice_verifica
+/* --- product root: guscio_radice_calcola and guscio_radice_verifica
  *
- * Il Bloccante 3 della revisione finale, misurato al doppio clic: cwd =
- * runtime\bin\ (dove Esplora risorse la mette), zero processi, nessuna
- * finestra, nessun registro. Queste due funzioni sono la parte PURA del
- * rimedio -- niente GetModuleFileNameA, niente SetCurrentDirectoryA -- cosi'
- * si provano senza un eseguibile vero da spostare in giro. L'orchestrazione
- * impura (guscio_radice_imposta) resta senza prova qui, come
- * guscio_percorso_accanto qui sopra: la esercitano le tre prove manuali con
- * la VM richieste dal compito. */
+ * Blocker 3 from the final review, measured on double-click: cwd =
+ * runtime\bin\ (where Explorer puts it), zero processes, no window, no log.
+ * These two functions are the PURE part of the fix -- no GetModuleFileNameA,
+ * no SetCurrentDirectoryA -- so they can be tested without a real executable
+ * to move around. The impure orchestration (guscio_radice_imposta) remains
+ * untested here, like guscio_percorso_accanto above: it is exercised by the
+ * three manual VM tests required by the task. */
 
 static void la_radice_e_due_livelli_sopra_la_cartella_dell_eseguibile(void)
 {
     char radice[MAX_PATH];
 
-    /* Il caso vero: il pacchetto di rilascio spedisce
-     * <radice>\runtime\bin\Habumi.exe. */
+    /* The real case: the release package ships
+     * <root>\runtime\bin\Habumi.exe. */
     CHECK(guscio_radice_calcola(
         "C:\\Users\\pippo\\Desktop\\AndroidRuntimeARM64\\runtime\\bin\\"
         "Habumi.exe", radice, sizeof(radice)));
     CHECK(strcmp(radice,
                  "C:\\Users\\pippo\\Desktop\\AndroidRuntimeARM64") == 0);
 
-    /* Una radice a un solo livello resta un taglio pulito. */
+    /* A single-level root remains a clean cut. */
     CHECK(guscio_radice_calcola("C:\\runtime\\bin\\Habumi.exe",
                                 radice, sizeof(radice)));
     CHECK(strcmp(radice, "C:") == 0);
@@ -171,10 +169,10 @@ static void un_eseguibile_senza_tre_barre_non_ha_radice(void)
 {
     char radice[MAX_PATH];
 
-    /* Meno di tre barre: non c'e' una struttura <radice>\runtime\bin\ da cui
-     * risalire. Capiterebbe solo con un percorso degenere da
-     * GetModuleFileNameA -- e in quel caso non c'e' niente da calcolare, non
-     * solo da verificare dopo. */
+    /* Fewer than three backslashes: there is no <root>\runtime\bin\ layout
+     * to walk up from. This would only happen with a degenerate path from
+     * GetModuleFileNameA -- and in that case there is nothing to compute, not
+     * just nothing to verify afterward. */
     CHECK(!guscio_radice_calcola("Habumi.exe", radice,
                                  sizeof(radice)));
     CHECK(!guscio_radice_calcola("bin\\Habumi.exe", radice,
@@ -192,11 +190,10 @@ static void gli_argomenti_nulli_alla_radice_non_fanno_danno(void)
     CHECK(!guscio_radice_calcola("C:\\a\\b\\c.exe", radice, 0));
 }
 
-/* Cartella temporanea vera per le prove di guscio_radice_verifica: la
- * verifica tocca il disco (GetFileAttributesA), quindi qui non basta una
- * stringa finta. Copia di percorso_temporaneo/togli_albero di
- * test-drop.c, in ANSI invece che wide: due prove non giustificano
- * condividere l'helper fra file di prova diversi. */
+/* Real temporary directory for guscio_radice_verifica tests: verification
+ * touches disk (GetFileAttributesA), so a fake string is not enough here.
+ * Copy of percorso_temporaneo/togli_albero from test-drop.c, in ANSI rather
+ * than wide: two tests do not justify sharing the helper across test files. */
 static void percorso_temporaneo_prova(char *dove, int max, const char *nome)
 {
     const char *tmp = getenv("TEMP");
@@ -216,8 +213,8 @@ static void togli_albero_prova(const char *radice)
     char cmd[MAX_PATH + 64];
     int n;
 
-    /* Guardia sul percorso corto: senza, un "rd /s /q" con la radice vuota
-     * o quasi colpirebbe una cartella che non e' la nostra temporanea. */
+    /* Short-path guard: without it, an "rd /s /q" with an empty or near-empty
+     * root would hit a directory that is not our temporary one. */
     if (!radice || !radice[0] || strlen(radice) < 8) {
         return;
     }
@@ -262,16 +259,16 @@ static void la_verifica_fallisce_e_nomina_cosa_cercava(void)
     char radice[MAX_PATH];
     char provato[MAX_PATH];
 
-    /* Radice vera come cartella, ma senza runtime\bin\config.txt
-     * dentro: e' esattamente il pacchetto rotto o la cartella sbagliata --
-     * il caso che oggi uscirebbe muto. */
+    /* Valid root folder, but without runtime\bin\config.txt inside: this is
+     * exactly a broken package or wrong folder -- the case that currently
+     * exits silently. */
     percorso_temporaneo_prova(radice, sizeof(radice), "pf-radice-vuota");
     togli_albero_prova(radice);
     CreateDirectoryA(radice, NULL);
 
     CHECK(!guscio_radice_verifica(radice, provato, sizeof(provato)));
-    /* Il messaggio deve nominare cosa ha cercato: e' il punto di tutto il
-     * rimedio, misurato oggi come "il prodotto esce IN SILENZIO". */
+    /* The message must name what it looked for: that is the whole point of
+     * the fix, measured today as "the product exits SILENTLY". */
     CHECK(strstr(provato, "runtime\\bin\\config.txt") != NULL);
 
     togli_albero_prova(radice);

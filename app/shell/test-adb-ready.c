@@ -201,7 +201,7 @@ int main(int argc, char **argv)
         if (made_marker) { CHECK(DeleteFileA(marker)); made_marker = false; }
     }
 
-    /* Durante il secondo tra i campioni non deve vivere alcun client ADB. */
+    /* No ADB client must be alive during the second between samples. */
     CHECK(set_mode("ready")); r = start(&c); CHECK(r != NULL);
     if (r) {
         ULONGLONG fine = GetTickCount64() + 3000;

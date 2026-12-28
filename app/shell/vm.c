@@ -2,72 +2,69 @@
  * Habumi -- run Android apps natively on Windows on ARM
  * Copyright (C) 2026 Godziller
  *
- * Software libero sotto GNU General Public License versione 2. Il testo
- * integrale e' nel file LICENSE alla radice di questo repository.
+ * Free software under the GNU General Public License version 2. The full text
+ * is in the LICENSE file at the root of this repository.
  */
 
-/* vm.c -- il ciclo di vita di QEMU: argomenti, avvio, riprova, spegnimento.
+/* vm.c -- QEMU lifecycle: arguments, launch, retry, shutdown.
  *
- * PERCHE' LO SPEGNIMENTO STA QUI e non in un file suo: e' una fase del ciclo di
- * vita, cambia insieme all'avvio e alla riprova, e separarlo vorrebbe dire
- * tenere in pari due file per una cosa sola. */
+ * WHY SHUTDOWN LIVES HERE rather than in its own file: it is one phase of the
+ * lifecycle, changes alongside launch and retry, and separating it would mean
+ * keeping two files in sync for one thing. */
 #include <stdio.h>
-#include <stdlib.h>    /* getenv e strtol, per WINQ_SND_BUFFER_US */
+#include <stdlib.h>    /* getenv and strtol, for WINQ_SND_BUFFER_US */
 #include <string.h>
 #include <windows.h>
 #include "shell.h"
 
-/* Gli argomenti come UNA sola stringa, e le virgolette le decide questo file.
+/* Arguments as ONE single string, with quoting decided by this file.
  *
- * IL DIFETTO CHE QUESTA SCELTA EVITA, e lo script che sostituiamo l'ha pagato:
- * passando gli argomenti come array, Start-Process li unisce con spazi senza
- * citare quelli che ne contengono, e QEMU riceveva "printk.devkmsg=on" come
- * nome di file. Citando a mano dentro l'elemento e' peggio: le virgolette
- * finiscono nel valore e il kernel legge
+ * THE BUG THIS AVOIDS, which the script we replace paid for: passing arguments
+ * as an array, Start-Process joins them with spaces without quoting ones that
+ * contain spaces, and QEMU got "printk.devkmsg=on" as a filename. Hand-quoting
+ * inside an element is worse: the quotes end up in the value and the kernel
+ * reads
  *     Kernel command line: "console=ttyAMA0 audit=0"
- * cioe' non configura la seriale e ignora tutti gli androidboot.*. Il sintomo e'
- * un guest che sembra inchiodato e una finestra su "Display output is not
- * active" -- nessuna delle due righe nomina il quoting. */
-/* I vCPU di questo tentativo possono essere diversi da config.txt.
- * Si degrada dopo un timeout senza seriale o due timeout con la stessa ultima
- * riga normalizzata. Il conteggio non identifica il punto di blocco (issue #3).
- * Il fallback non prova un guasto di WHPX e non garantisce che una CPU basti. */
+ * i.e., it does not configure the serial port and ignores all androidboot.*.
+ * Symptom: a guest that looks hung and a window saying "Display output is not
+ * active" -- neither line mentions quoting. */
+/* This attempt's vCPU count may differ from config.txt.
+ * Degrades after one timeout with no serial output or two timeouts at the same
+ * normalized last line. The count does not identify the hang point (issue #3).
+ * The fallback does not prove a WHPX bug and does not guarantee one CPU works. */
 static int vm_vcpu_ora;
 
-/* PERCHE' IL KERNEL STA IN guest/images/ E LE IMMAGINI IN
- * guest/images/android/: sono artefatti di due catene di costruzione
- * diverse. Il kernel lo scrive build-guest-kernel.sh direttamente in
- * guest/images/. Le quattro immagini del guest (initrd, system, vendor,
- * data) le scrive build-all.ps1 sotto guest/images/android/. Non sono la
- * stessa cartella per caso: appiattirle qui senza toccare le due build
- * reintroduce esattamente il difetto che questo file corregge. */
-/* Testo da accodare alla riga di comando del kernel del guest, da
- * WINQ_APPEND_EXTRA. Vuoto se la variabile non c'e', cioe' il prodotto non
- * cambia di una virgola.
+/* WHY THE KERNEL IS IN guest/images/ AND THE IMAGES IN guest/images/android/:
+ * they are artifacts of two separate build chains. build-guest-kernel.sh
+ * writes the kernel directly to guest/images/. build-all.ps1 writes the four
+ * guest images (initrd, system, vendor, data) under guest/images/android/.
+ * That split is not accidental: flattening them here without touching both
+ * builds reintroduces the exact bug this file fixes. */
+/* Text appended to the guest kernel command line, from WINQ_APPEND_EXTRA.
+ * Empty if the variable is absent, leaving the product unchanged.
  *
- * PERCHE' ESISTE. L'initramfs sa gia' leggere sovrascritture di proprieta'
- * dalla riga di comando nella forma "winq.prop.<chiave>=<valore>", e le applica
- * con un sed SUL POSTO -- che e' l'unico modo di cambiare una ro.* che
- * l'immagine imposta gia', perche' per quelle vince la PRIMA assegnazione e
- * accodarla al build.prop non fa niente: il file cambia e la proprieta' no.
- * Ma il guscio costruiva la riga di comando cablata, quindi quel meccanismo era
- * raggiungibile solo dagli scenari di guest_console.py, non da una sessione
- * vera. Serviva per misurare
- * ro.surface_flinger.max_frame_buffer_acquired_buffers senza ricompilare
- * l'initramfs a ogni valore.
+ * WHY IT EXISTS. The initramfs already reads property overrides from the
+ * command line as "winq.prop.<key>=<value>" and applies them with an in-place
+ * sed -- the only way to change a ro.* property the image already sets, since
+ * FIRST assignment wins and appending to build.prop does nothing: the file
+ * changes and the property does not. But the shell built the command line
+ * hardcoded, so that mechanism was only reachable from guest_console.py
+ * scenarios, not a real session. Needed to measure
+ * ro.surface_flinger.max_frame_buffer_acquired_buffers without rebuilding the
+ * initramfs for every value.
  *
- * DIAGNOSTICA, NON CONFIGURAZIONE: si legge dall'ambiente e NON da config.txt,
- * apposta. Chi usa il prodotto non deve poter incollare testo arbitrario nella
- * riga di comando del kernel per sbaglio; chi misura esporta una variabile.
+ * DIAGNOSTIC, NOT CONFIG: read from the environment and NOT config.txt on
+ * purpose. Users must not accidentally paste arbitrary text into the kernel
+ * command line; whoever measures exports a variable.
  *
- * LE VIRGOLETTE SI RIFIUTANO. Il testo finisce DENTRO un -append "..." nella
- * riga di comando di QEMU: una virgoletta la chiuderebbe a meta' e il resto
- * diventerebbe un'opzione di QEMU, con un errore che non nomina questa
- * variabile. Meglio ignorare il valore e dirlo. */
+ * DOUBLE QUOTES ARE REJECTED. The text goes INSIDE -append "..." on QEMU's
+ * command line: a quote would close it halfway and turn the rest into a QEMU
+ * option, failing with an error that does not name this variable. Better to
+ * ignore the value and log it. */
 static const char *vm_append_extra(void)
 {
-    /* Niente cache: questa funzione e' chiamata una volta per avvio, non su un
-     * percorso caldo, e senza cache le prove possono esercitare i due casi. */
+    /* No cache: called once per boot, not on a hot path, and without caching
+     * tests can exercise both cases. */
     static char extra[512];
     const char *v = getenv("WINQ_APPEND_EXTRA");
 
@@ -94,40 +91,36 @@ static const char *vm_append_extra(void)
 int vm_argomenti(const Config *c, char *buf, int max)
 {
     int n;
-    /* IL FRAMMENTO DELL'AUDIO, costruito a parte perche' la lunghezza del
-     * buffer host ora si puo' cambiare da fuori PER MISURARE. Il default resta
-     * 30000: e' il valore spedito e misurato, e non cambia senza una misura che
-     * lo giustifichi.
+    /* THE AUDIO FRAGMENT, built separately because host buffer length can now
+     * be changed externally FOR MEASUREMENT. Default stays 30000: shipped and
+     * measured, not changed without a justifying measurement.
      *
-     * PERCHE' SI RIAPRE UNA COSA GIA' SCARTATA. Un buffer da 200 ms con timer a
-     * 5 ms era stato provato e scartato (63% di campioni a zero, peggio del
-     * doppio) con la spiegazione "un buffer host GRANDE affama il guest" -- vedi
-     * la tabella nel commento qui sotto. Quella prova cambiava DUE variabili in
-     * una volta, e soprattutto misurava un guest il cui driver virtio-snd si
-     * comportava in modo diverso: il 03/08/2026 il driver e' stato corretto per
-     * chiamare snd_pcm_period_elapsed una volta per periodo con una posizione
-     * riportata che avanza di un periodo alla volta. Il meccanismo su cui
-     * poggiava il rifiuto non c'e' piu', quindi il rifiuto va rimisurato.
+     * WHY REOPEN SOMETHING ALREADY DISCARDED. A 200 ms buffer with 5 ms timer
+     * had been tried and rejected (63% zero samples, more than twice as bad)
+     * with the explanation "a LARGE host buffer starves the guest" -- see the
+     * table below. That test changed TWO variables at once, and above all
+     * measured a guest whose virtio-snd driver behaved differently: on
+     * 03/08/2026 the driver was fixed to call snd_pcm_period_elapsed once per
+     * period with a reported position advancing one period at a time. The
+     * mechanism behind the rejection is gone, so it must be re-measured.
      *
-     * Il motivo per riprovare, con il numero: la coda del ritardo di scrittura
-     * verso l'HAL misurata il 03/08/2026 e' 61,6 ms (media 0,027, std 4,68)
-     * contro un buffer di 30 ms. Un ritardo piu' lungo del buffer produce
-     * silenzio, e all'altoparlante si contano 12 silenzi in 30 s che l'utente
-     * SENTE in cuffia.
+     * Reason to retry, with numbers: the write-delay tail into the HAL
+     * measured on 03/08/2026 is 61.6 ms (mean 0.027, std 4.68) vs. a 30 ms
+     * buffer. A delay longer than the buffer causes silence, counted as 12
+     * dropouts in 30 s audible in headphones.
      *
-     * Il timer resta a 2500 us: si cambia una variabile per volta. */
+     * Timer stays at 2500 us: change one variable at a time. */
     static char audio_frammento[192];
     long buffer_us = 30000;
     const char *immagine;
     const char *dati;
 
-    /* La coppia di immagini dipende dalla variante, e viene dalla tabella di
-     * variants.c invece di restare cablata qui: vedi var_percorsi in
-     * variants.h. vendor.img resta fisso sotto, uguale per entrambe le
-     * varianti, perche' tutte le personalizzazioni del progetto viaggiano
-     * nell'initramfs. La riga di registro compensa i nomi asimmetrici -- la
-     * vanilla e' system.img senza suffisso -- ed e' l'unico modo di sapere a
-     * colpo d'occhio quale variante e quali file si stanno avviando. */
+    /* Image pair depends on the variant and comes from variants.c's table
+     * instead of being hardcoded here: see var_percorsi in variants.h.
+     * vendor.img stays fixed below, shared by both variants, because all
+     * project customizations travel in the initramfs. The log line compensates
+     * for the asymmetric names -- vanilla is system.img with no suffix -- and
+     * is the only way to see at a glance which variant and files boot. */
     var_percorsi(c->variante, &immagine, &dati);
     registro_riga(REG_GUSCIO, "variant %s: %s + %s",
                   var_testo(c->variante), immagine, dati);
@@ -138,8 +131,8 @@ int vm_argomenti(const Config *c, char *buf, int max)
         if (v && *v) {
             long q = strtol(v, NULL, 10);
 
-            /* Fuori intervallo si IGNORA e si tiene il default, come fa la
-             * configurazione: un valore assurdo non deve impedire di partire. */
+            /* Out of range: IGNORE and keep default, like config.c: an absurd
+             * value must not prevent startup. */
             if (q >= 5000 && q <= 500000) {
                 buffer_us = q;
             }
@@ -156,9 +149,8 @@ int vm_argomenti(const Config *c, char *buf, int max)
     }
 
     n = snprintf(buf, (size_t)max,
-        /* -smp NON viene da c->vcpu ma da vm_vcpu_ora: i tentativi successivi
-         * lo dimezzano quando il precedente non ha prodotto una sola riga.
-         * Vedi il commento su vm_vcpu_ora. */
+        /* -smp comes from vm_vcpu_ora, NOT c->vcpu: retries halve it when the
+         * previous attempt produced no serial output. See vm_vcpu_ora. */
         "-M virt -accel whpx -cpu host -m %d -smp %d "
         "-kernel guest/images/kernel-guest-arm64 "
         "-initrd guest/images/android/initramfs.img "
@@ -168,12 +160,12 @@ int vm_argomenti(const Config *c, char *buf, int max)
         "-drive file=guest/images/android/vendor.img,format=raw,if=virtio,readonly=on "
         "-drive file=%s,format=raw,if=virtio,"
         "cache=writeback,aio=threads "
-        /* id=gpu0 e i due display=gpu0 non sono cosmetici: legano tastiera e
-         * multitouch a QUESTA console, e quel legame e' l'unica cosa che
-         * impedisce al mouse qui sotto di rubare gli eventi del tocco. Il
-         * mouse resta volutamente SENZA display: e' cosi' che riceve la
-         * rotella, che winq manda con mittente NULL. Il meccanismo per intero
-         * e' nel commento di winq_rotella, in ui/winq-input.c. */
+        /* id=gpu0 and both display=gpu0 are not cosmetic: they bind keyboard
+         * and multitouch to THIS console, the only thing stopping the mouse
+         * below from stealing touch events. The mouse intentionally has NO
+         * display: that is how it receives scroll wheel events, which winq
+         * sends with sender NULL. Full mechanism in winq_rotella's comment in
+         * ui/winq-input.c. */
         "-device virtio-gpu-gl-pci,venus=on,blob=on,hostmem=256M,"
         "xres=%d,yres=%d,id=gpu0 "
         "-device virtio-keyboard-pci,display=gpu0 "
@@ -188,29 +180,28 @@ int vm_argomenti(const Config *c, char *buf, int max)
         vm_append_extra(),
         immagine, dati, c->larghezza, c->altezza,
         c->porta_adb,
-        /* LE TRE OPZIONI DELL'AUDIO SONO TUTTE MISURATE, e la ragione di
-         * fondo e' una sola: IL GUEST APRE IL PCM CON UN BUFFER DI 21 ms
-         * (period_size 256 frame, buffer_size 1024, letti da
-         * /proc/asound/card0/pcm0p/sub0/hw_params). Dentro quella finestra
-         * l'host deve restituire i completamenti, altrimenti il guest resta
-         * bloccato con hw_ptr fermo e DirectSound rilegge il frammento che
-         * ha -- ed e' il "suono sempre uguale che si ripete" che l'utente ha
-         * sentito, non uno stutter.
+        /* ALL THREE AUDIO OPTIONS ARE MEASURED, and the root cause is one:
+         * THE GUEST OPENS PCM WITH A 21 ms BUFFER (period_size 256 frames,
+         * buffer_size 1024, read from
+         * /proc/asound/card0/pcm0p/sub0/hw_params). Within that window the
+         * host must return completions, otherwise the guest stalls with hw_ptr
+         * frozen and DirectSound replays the chunk it holds -- the "repeating
+         * sound" the user heard, not stutter.
          *
-         *   out.fixed-settings=off  senza, QEMU apre a 44100 fissi e
-         *                           ricampiona i 48000 del guest a ogni frame
-         *   out.buffer-length=30000 buffer host di 30 ms, vicino ai 21 del
-         *                           guest: PICCOLO, non grande
-         *   timer-period=2500       si guarda la coda ogni 2,5 ms invece di 10
+         *   out.fixed-settings=off  without it, QEMU opens at fixed 44100 and
+         *                           resamples guest 48000 on every frame
+         *   out.buffer-length=30000 30 ms host buffer, close to the guest's
+         *                           21 ms: SMALL, not large
+         *   timer-period=2500       poll the queue every 2.5 ms instead of 10
          *
-         * Misura, campioni a zero sul misuratore di Windows con un tono
-         * continuo (100 campioni, uno ogni 100 ms):
-         *   com'era                                      37%  picco 0,0249
-         *   solo fixed-settings=off                      14%        0,0360
-         *   fixed-settings=off + buffer 30 ms + 2,5 ms    0%        0,0425
-         * Provate e SCARTATE con la stessa misura: buffer da 200 ms con timer
-         * a 5 ms (63%, peggio del doppio -- un buffer host GRANDE affama il
-         * guest) e il backend sdl (42%). Tabella in app/SHELL.md. */
+         * Measured, zero-sample rate on the Windows meter with a continuous
+         * tone (100 samples, one every 100 ms):
+         *   before                                        37%  peak 0.0249
+         *   fixed-settings=off only                       14%       0.0360
+         *   fixed-settings=off + 30 ms buffer + 2.5 ms     0%       0.0425
+         * Tried and DISCARDED with the same measurement: 200 ms buffer with
+         * 5 ms timer (63%, more than twice as bad -- a LARGE host buffer
+         * starves the guest) and sdl backend (42%). Table in app/SHELL.md. */
         audio_frammento);
 
     if (n < 0 || n >= max) {
@@ -219,29 +210,28 @@ int vm_argomenti(const Config *c, char *buf, int max)
     return n;
 }
 
-/* UN SOLO dispositivo di puntamento, di proposito: con due Android li fonde in
- * un'unica voce logica, perche' i device virtio non portano identificatori
- * distinti, e si ritrova due mapper sullo stesso dispositivo. Il sintomo
- * misurato e' un cursore che si muove e clic che cadono al centro.
+/* ONE pointing device on purpose: with two, Android merges them into one
+ * logical entry because virtio devices carry no distinct identifiers, leaving
+ * two mappers on the same device. Measured symptom: moving cursor, clicks
+ * landing at the center.
  *
- * E multitouch e non mouse, perche' il display e' winq: virtio-mouse dichiara
- * MASK_BTN ma non MASK_MTT, e qemu_input_find_handler scarta IN SILENZIO gli
- * eventi senza destinatario (ui/input.c:101-122). Col dispositivo sbagliato al
- * guest arrivano i BTN_TOUCH ma NON le posizioni: Android sa che un dito e'
- * appoggiato e non sa dove. Misurato: 398 eventi consegnati a
- * virtio-mouse-device, zero al multitouch che non c'era. */
+ * Multitouch rather than mouse because the display is winq: virtio-mouse
+ * declares MASK_BTN but not MASK_MTT, and qemu_input_find_handler SILENTLY
+ * drops events with no target (ui/input.c:101-122). With the wrong device the
+ * guest gets BTN_TOUCH but NO coordinates: Android knows a finger is down but
+ * not where. Measured: 398 events delivered to virtio-mouse-device, zero to
+ * the missing multitouch. */
 
-/* Solo i file che NON dipendono dalla variante: niente immagine di sistema ne'
- * di dati qui. Quelle le sceglie var_percorsi, in vm_file_necessario qui
- * sotto, in base alla variante che il chiamante passa.
+/* Only files that do NOT depend on the variant: no system or data image here.
+ * var_percorsi picks those in vm_file_necessario below based on the variant
+ * passed in.
  *
- * PRIMA di questo selettore le due immagini stavano cablate in questo stesso
- * array, sempre sulla vanilla (system.img, data.img), perche' era l'unica
- * variante che esistesse. Con un secondo Android quella cablatura diverge da
- * cio' che vm_argomenti manda davvero a QEMU non appena la variante attiva e'
- * gapps: vm_verifica_file controllerebbe la coppia sbagliata, cercando la
- * vanilla anche quando e' la gapps a dover partire (e viceversa) -- vedi la
- * revisione che ha trovato il difetto, riportata nel rapporto del task. */
+ * BEFORE this selector both images were hardcoded in this array to vanilla
+ * (system.img, data.img), the only variant that existed. With a second Android
+ * that hardcoding diverges from what vm_argomenti actually passes to QEMU as
+ * soon as gapps is active: vm_verifica_file would check the wrong pair, looking
+ * for vanilla even when gapps must boot (and vice versa) -- see the review
+ * that caught this bug in the task report. */
 static const char *vm_necessari_fissi[] = {
     "guest/images/kernel-guest-arm64",
     "guest/images/android/initramfs.img",
@@ -249,14 +239,13 @@ static const char *vm_necessari_fissi[] = {
     "runtime/bin/habumi-qemu.exe",
 };
 
-/* UNICA fonte di verita' per l'elenco dei file necessari: vm_verifica_file
- * scorre l'elenco chiamando questa funzione invece di leggere un array
- * direttamente, e le prove fanno lo stesso per controllare che l'elenco
- * concordi con vm_argomenti. Gli indici oltre vm_necessari_fissi sono le DUE
- * immagini della variante data -- sistema e dati, in quest'ordine -- prese da
- * var_percorsi: la STESSA funzione che vm_argomenti chiama per scegliere cosa
- * passare a QEMU. E' questo che tiene i due elenchi legati: non possono piu'
- * divergere come due copie cablate separatamente potrebbero. */
+/* SINGLE source of truth for the required files list: vm_verifica_file walks
+ * it via this function instead of reading an array directly, and tests do the
+ * same to verify agreement with vm_argomenti. Indices past vm_necessari_fissi
+ * are the TWO images of the given variant -- system and data, in that order --
+ * from var_percorsi, the SAME function vm_argomenti calls to pick what QEMU
+ * gets. That binds both lists together so they can no longer diverge like two
+ * separately hardcoded copies could. */
 const char *vm_file_necessario(VarNome variante, int indice)
 {
     const int n_fissi = (int)(sizeof(vm_necessari_fissi) /
@@ -289,13 +278,12 @@ bool vm_verifica_file(const Config *c, char *mancante, int max)
             return false;
         }
     }
-    /* adb.exe sta accanto all'eseguibile, non nella cartella del progetto.
-     * adb_percorso e' la STESSA funzione che usa adb.c per collegarsi a adb:
-     * prima qui c'era una seconda copia della stessa logica, SENZA il ramo
-     * che azzera il buffer quando GetModuleFileNameA non restituisce un
-     * percorso con backslash. Le due copie erano gia' divergenti: due
-     * costruzioni dello stesso percorso sono due cose da tenere in pari, e
-     * qui non serve tenerne due. */
+    /* adb.exe lives next to the executable, not in the project folder.
+     * adb_percorso is the SAME function adb.c uses to reach adb: previously
+     * there was a second copy of this logic here, WITHOUT the branch clearing
+     * the buffer when GetModuleFileNameA returns a path with no backslash. The
+     * two copies had already diverged: two ways of building the same path are
+     * two things to keep in sync, and we do not need two. */
     {
         char adb[MAX_PATH];
 
@@ -308,13 +296,12 @@ bool vm_verifica_file(const Config *c, char *mancante, int max)
     return true;
 }
 
-/* --- il ciclo di vita ---------------------------------------------------
+/* --- lifecycle ----------------------------------------------------------
  *
- * PERCHE' UNA MACCHINA A STATI CHIAMATA DA UN TIMER, e non una sequenza con
- * attese. L'avvio dura cento secondi: una sequenza bloccante lascerebbe la
- * finestra congelata per tutto quel tempo, che e' esattamente il difetto che il
- * guscio esiste per correggere -- oggi non si vede nulla e non si distingue un
- * avvio lento da uno rotto. */
+ * WHY A TIMER-DRIVEN STATE MACHINE rather than a sequence with waits. Boot
+ * takes a hundred seconds: a blocking sequence would freeze the window the
+ * whole time, the exact bug the shell exists to fix -- today nothing shows
+ * and a slow boot looks like a broken one. */
 
 static const Config *vm_c;
 static HANDLE vm_processo;
@@ -323,21 +310,20 @@ static HANDLE vm_thread_stderr;
 static AdbSpegnimento *vm_adb_spegni;
 static AdbPreparazione *vm_adb_pronto;
 static bool vm_adb_spegni_avviato;
-/* IL JOB A CUI QEMU E' AGGANCIATO. Vedi vm_aggancia_al_job: e' cio' che fa
- * morire QEMU insieme al guscio anche quando il guscio non ha modo di
- * chiederglielo. Sta aperto per tutta la vita del processo di proposito --
- * chiuderlo ucciderebbe la VM. */
+/* THE JOB QEMU IS ATTACHED TO. See vm_aggancia_al_job: this is what kills QEMU
+ * along with the shell even when the shell has no chance to ask. Kept open for
+ * the lifetime of the process on purpose -- closing it kills the VM. */
 static HANDLE vm_job;
 static VmStato vm_s;
-static DWORD vm_ora_stato;      /* GetTickCount64 troncato: bastano i ms */
+static DWORD vm_ora_stato;      /* truncated GetTickCount64: ms suffice */
 static int vm_tentativo;
-/* Quanti tentativi sono finiti perche' QEMU e' USCITO SUBITO, invece che
- * perche' il kernel non dava segni di vita. Sono due guasti diversi e il
- * verdetto finale li confondeva: vedi VM_AVVIA piu' sotto. */
+/* How many attempts ended because QEMU EXITED IMMEDIATELY instead of the
+ * kernel showing no signs of life. Two different bugs the final verdict used
+ * to mix up: see VM_AVVIA below. */
 static int vm_usciti_subito;
-/* Quante righe della seriale sono state SOPPRESSE perche' ripetizioni della
- * ricerca dell'HAL OMX. Vedi vm_riga_omx piu' sotto: si contano per poterlo
- * dire, invece di far sparire righe in silenzio. */
+/* How many serial lines were SUPPRESSED as repeated OMX HAL lookups. See
+ * vm_riga_omx below: counted so we can report it rather than silently dropping
+ * lines. */
 static unsigned long vm_omx_soppresse;
 static unsigned long vm_omx_dette;
 
@@ -345,98 +331,92 @@ static FILE *vm_seriale;
 static long vm_seriale_pos;
 static DWORD vm_ora_spegni;
 static DWORD vm_ora_ultima_adb;  /* last asynchronous boot check; retries are spaced by 2 s */
-/* Quando e' arrivata l'ultima riga di seriale. E' cio' che distingue un kernel
- * lento da uno fermo: vedi il commento sulle soglie qui sotto. */
+/* When the last serial line arrived. Distinguishes a slow kernel from a
+ * hung one: see the threshold comment below. */
 static DWORD vm_ora_ultima_riga;
-/* SEDICI SECONDI SONO IL MINIMO DI GRAZIA, non piu' il verdetto.
+/* SIXTEEN SECONDS WAS THE GRACE MINIMUM, no longer the verdict.
  *
- * Prima il guardiano guardava un CONTEGGIO a scadenza fissa: a 16 secondi, meno
- * di 200 righe voleva dire "inchiodato". Il commento accanto lo giustificava
- * cosi': un avvio sano supera le trecento righe entro dieci secondi, uno
- * inchiodato resta sotto le cinquanta. Fra i due c'era un caso che nessuno
- * aveva previsto, ed e' arrivato dal primo rapporto su hardware non nostro:
- * una macchina semplicemente PIU' LENTA. Un Surface Pro 12" con Snapdragon
- * X Plus faceva 119 righe in 16 secondi -- e continuava a salire, arrivando
- * ogni tentativo piu' avanti del precedente. Il kernel stava benissimo:
- * eravamo noi a ucciderlo, e a dichiarare per giunta una corsa sui vCPU che
- * non c'entrava niente.
+ * Previously the guard checked a fixed-deadline COUNT: at 16 s, fewer than
+ * 200 lines meant "hung". The old comment justified it like this: a healthy
+ * boot clears 300 lines in ten seconds, a hung one stays under fifty. Between
+ * the two lay a case nobody foresaw, from the first report on non-dev
+ * hardware: simply a SLOWER machine. A Surface Pro 12" with Snapdragon X Plus
+ * produced 119 lines in 16 s -- and kept climbing, getting further on every
+ * attempt. The kernel was fine: WE were killing it, and blaming a vCPU race
+ * that had nothing to do with it.
  *
- * IL CRITERIO GIUSTO E' IL PROGRESSO, NON IL CONTEGGIO. Finche' le righe
- * arrivano il kernel e' vivo, e quanto vada piano non e' affar nostro; e'
- * inchiodato quando la seriale TACE. Da qui le tre soglie: un minimo di
- * grazia prima di giudicare, un silenzio che definisce il guasto, e un tetto
- * perche' un avvio vivo ma inconcludente non aspetti per sempre.
+ * THE RIGHT CRITERION IS PROGRESS, NOT COUNT. As long as lines arrive the
+ * kernel is alive, and how slow it runs is none of our business; it is hung
+ * when serial goes SILENT. Hence the three thresholds: a grace period before
+ * judging, a silence defining failure, and a cap so a live-but-inconclusive
+ * boot does not wait forever.
  *
- * Il tetto e' generoso di proposito: chi ha una macchina lenta preferisce
- * aspettare due minuti che vedersi dire una bugia in sedici secondi. */
-/* I TRE NUMERI, E PERCHE' NON SONO PIU' QUELLI DI PRIMA (issue #1, tre Surface
- * Pro 12" con Snapdragon X Plus). Erano 16000, 8000 e 120000, tarati su questa
- * macchina, dove la prima riga del kernel arriva in 0,2 s. Su quelle tre arriva
- * in QUINDICI SECONDI E MEZZO, e i due numeri piccoli cadevano esattamente
- * sopra il comportamento normale di quelle macchine:
+ * The cap is intentionally generous: someone on a slow machine prefers waiting
+ * two minutes over being lied to in sixteen seconds. */
+/* THE THREE NUMBERS, AND WHY THEY CHANGED (issue #1, three Surface Pro 12"
+ * with Snapdragon X Plus). They were 16000, 8000, and 120000, tuned on this
+ * machine where the kernel's first line arrives in 0.2 s. On those three it
+ * arrives in FIFTEEN AND A HALF SECONDS, and the two small numbers landed
+ * right on top of normal behavior:
  *
- *   MISURATO sui loro registri, tempo dal lancio di QEMU alla prima riga:
- *     roklipni  tentativo 2   15,6 s   <- sopravvissuto per 400 ms
- *     easysynth tentativo 1   16,0 s   <- esattamente sulla scadenza
- *   e ogni tentativo che il guscio ha dichiarato "0 serial lines" e' stato
- *   ucciso allo scadere preciso dei 16 s, PRIMA che il kernel potesse parlare.
+ *   MEASURED from their logs, time from QEMU launch to first line:
+ *     roklipni  attempt 2   15.6 s   <- survived by 400 ms
+ *     easysynth attempt 1   16.0 s   <- right on the deadline
+ *   and every attempt the shell reported as "0 serial lines" was killed right
+ *   as 16 s expired, BEFORE the kernel could speak.
  *
- * Il guasto "non deterministico" era questo: una corsa fra il primo printk del
- * kernel e il nostro cronometro. A volte 15,6 e passava, a volte 16,1 e
- * moriva -- e il verdetto incolpava una corsa sui vCPU secondari sotto WHPX che
- * non e' mai esistita. PROVA che non esisteva: su quelle macchine il kernel
- * parte con SEI vCPU, quando lo si lascia parlare.
+ * The "non-deterministic" fault was that: a race between the kernel's first
+ * printk and our stopwatch. Sometimes 15.6 and it passed, sometimes 16.1 and
+ * it died -- and the verdict blamed a secondary-vCPU race under WHPX that
+ * never existed. PROOF it did not exist: on those machines the kernel boots
+ * with SIX vCPUs when allowed to speak.
  *
- *   MISURATO, il silenzio dentro un avvio SANO su quelle macchine:
- *     buchi fra due righe consecutive, avvio che arriva alla userspace di
- *     Android:  8,5  9,8  9,9  11,3  12,3 s
- *   Cinque silenzi oltre gli 8 s in un avvio che stava andando bene. Con
- *   VM_KERNEL_SILENZIO_MS a 8000 sopravvivere era questione di DOVE cadeva il
- *   buco: chi ne prendeva uno prima della duecentesima riga veniva ucciso, chi
- *   lo prendeva dopo passava. Non e' un guardiano, e' un lancio di moneta.
+ *   MEASURED silence inside a HEALTHY boot on those machines:
+ *     gaps between consecutive lines, boot reaching Android userspace:
+ *       8.5  9.8  9.9  11.3  12.3 s
+ *   Five silences over 8 s in a healthy boot. With VM_KERNEL_SILENZIO_MS at
+ *   8000, surviving depended on WHERE the gap fell: hit one before line 200
+ *   and you were killed, hit it after and you passed. Not a guard, a coin
+ *   flip.
  *
- * PERCHE' SOGLIE FISSE GENEROSE E NON UNA SOGLIA ADATTIVA. La prima idea era
- * ricavare il budget dal ritmo osservato -- quattro volte il buco piu' grande
- * visto finora. Le misure l'hanno bocciata: nelle prime 162 righe il buco
- * massimo e' 2,3 s su una di quelle macchine e 2,4 s sull'altra, quindi il
- * budget si sarebbe fermato a ~9 s, e piu' tardi lo stesso avvio sano ne
- * produce uno da 12,3. La coda della distribuzione non si prevede da cio' che
- * si e' visto prima, e un guardiano che la indovina a volte e' quello che
- * avevamo.
+ * WHY GENEROUS FIXED THRESHOLDS INSTEAD OF AN ADAPTIVE ONE. First idea was
+ * deriving the budget from the observed pace -- four times the largest gap
+ * seen so far. Measurements vetoed it: in the first 162 lines the max gap is
+ * 2.3 s on one machine and 2.4 s on the other, so the budget would stop at
+ * ~9 s, and later that same healthy boot produces a 12.3 s gap. The tail of
+ * the distribution cannot be predicted from earlier samples, and a guard that
+ * guesses right only sometimes is the one we already had.
  *
- * Il costo di essere generosi e' asimmetrico, e va nella nostra direzione: un
- * guest DAVVERO morto non stampa niente, mai, quindi aspettare non cambia
- * l'esito, cambia solo quanto ci si mette a dirlo. Un guest lento invece viene
- * ucciso, e l'utente riceve una diagnosi falsa su un guasto che non ha. Un
- * minuto perso nel caso raro vale il non mentire nel caso comune. */
-#define VM_ATTESA_KERNEL_MS      60000    /* minimo prima di poter giudicare:
-                                             16,0 s misurati con margine 4x */
-#define VM_KERNEL_SILENZIO_MS    45000    /* seriale muta per tanto = inchiodato:
-                                             12,3 s misurati con margine 3,6x */
-#define VM_KERNEL_TETTO_MS      300000    /* vivo ma senza arrivare: si rinuncia.
-                                             Su una macchina 40 volte piu' lenta
-                                             la userspace arriva dopo i due
-                                             minuti di prima */
+ * The cost of generosity is asymmetric and in our favor: a TRULY dead guest
+ * prints nothing ever, so waiting changes only how long it takes to say so.
+ * A slow guest instead gets killed, giving the user a false diagnosis for a
+ * bug they do not have. A minute lost in the rare case is worth not lying in
+ * the common case. */
+#define VM_ATTESA_KERNEL_MS      60000    /* minimum before judging:
+                                             16.0 s measured with 4x margin */
+#define VM_KERNEL_SILENZIO_MS    45000    /* silent serial this long = hung:
+                                             12.3 s measured with 3.6x margin */
+#define VM_KERNEL_TETTO_MS      300000    /* alive but never arriving: give up.
+                                             On a machine 40x slower, userspace
+                                             arrives past the old two minutes */
 #define VM_RIGHE_SANE         200
 #define VM_ATTESA_ANDROID_MS  120000
-/* VENTIMILA, non trenta: winq (qemu/ui-winq/winq-window.c,
- * winq_arma_scadenza_chiusura) arma la PROPRIA scadenza di 30000 ms al suo
- * WM_CLOSE, e forza qmp_quit() se il guscio non ha finito entro quel tempo.
- * Il guscio arma la propria scadenza (vm_ora_spegni, in vm_avvia_spegnimento)
- * circa 500 ms DOPO: quello e' il periodo del timer con cui main.c nota
- * l'evento con nome che winq ha segnalato (FIN_TIMER = 500 ms in
- * window.c). Con lo STESSO valore nelle due scadenze, quella di winq scatta
- * SEMPRE prima, e il guscio vede QEMU uscire per lo qmp_quit forzato di winq
- * e lo scambia per un'uscita pulita: dichiara "Android si e' spento e QEMU e'
- * uscito da se'" (vedi VM_SPEGNIMENTO piu' sotto) per un guasto che invece e'
- * un'uscita FORZATA, mentre la riga "FORZO, la partizione dati potrebbe non
- * essere stata chiusa bene" resta IRRAGGIUNGIBILE su questo percorso -- due
- * messaggi opposti per lo stesso evento, secondo quale finestra si e' chiusa
- * prima. Con 20000 e' sempre il guscio a dichiarare il fallimento, che e' chi
- * lo conosce per davvero (ha visto vm_viva() restare vera). Margine 4x sui
- * 4485 ms misurati per uno spegnimento pulito completo (Task 6). Se una
- * futura modifica cambia UNA delle due scadenze, va cambiata anche l'altra
- * mantenendo questo margine, o il guasto sopra si ripresenta. */
+/* TWENTY THOUSAND, not thirty: winq (qemu/ui-winq/winq-window.c,
+ * winq_arma_scadenza_chiusura) arms its OWN 30000 ms deadline on WM_CLOSE and
+ * forces qmp_quit() if the shell has not finished by then. The shell arms its
+ * deadline (vm_ora_spegni in vm_avvia_spegnimento) about 500 ms LATER: that
+ * is the timer period main.c uses to notice the named event winq signaled
+ * (FIN_TIMER = 500 ms in window.c). With the SAME value in both deadlines,
+ * winq's ALWAYS fires first, and the shell sees QEMU exit from winq's forced
+ * qmp_quit and mistakes it for a clean exit: it logs "Android shut down and
+ * QEMU exited on its own" (see VM_SPEGNIMENTO below) for what was actually a
+ * FORCED exit, while "FORCING. The data partition may not have been closed
+ * cleanly." stays UNREACHABLE on this path -- two opposite messages for the
+ * same event depending on which window closed first. At 20000 the shell
+ * always reports the failure, being the one that really knows (it saw
+ * vm_viva() stay true). 4x margin on the 4485 ms measured for a full clean
+ * shutdown (Task 6). If a future edit changes EITHER deadline, change the
+ * other too to keep this margin, or the bug above returns. */
 #define VM_SPEGNIMENTO_MS     20000
 
 static DWORD vm_adesso(void)
@@ -448,17 +428,17 @@ static void vm_vai(VmStato nuovo)
 {
     vm_s = nuovo;
     vm_ora_stato = vm_adesso();
-    /* L'orologio del silenzio riparte insieme allo stato. Senza, il tentativo
-     * numero due erediterebbe l'istante dell'ultima riga del numero uno e
-     * verrebbe dichiarato muto prima di aver avuto modo di dire qualcosa. */
+    /* Restart the silence clock along with the state. Without this, attempt
+     * two would inherit the timestamp of attempt one's last line and be
+     * declared silent before it could say anything. */
     vm_ora_ultima_riga = vm_ora_stato;
 }
 
-/* Il thread che svuota lo stderr di QEMU.
+/* The thread draining QEMU's stderr.
  *
- * OBBLIGATORIO, non comodo: un tubo che nessuno svuota si riempie e BLOCCA chi
- * scrive, cioe' QEMU. Lo stderr va in un tubo invece che in un file -- come fa
- * lo script -- per poterlo mostrare vivo invece che dopo. */
+ * MANDATORY, not convenient: an undrained pipe fills up and BLOCKS the writer,
+ * i.e., QEMU. stderr goes to a pipe rather than a file -- unlike the script --
+ * so it can be displayed live instead of afterward. */
 static DWORD WINAPI vm_thread_stderr_corpo(LPVOID p)
 {
     HANDLE h = (HANDLE)p;
@@ -489,33 +469,32 @@ static DWORD WINAPI vm_thread_stderr_corpo(LPVOID p)
     return 0;
 }
 
-/* Conta le righe di seriale prodotte finora, e ne riversa le nuove nel registro.
+/* Counts serial lines produced so far and flushes new ones into the log.
  *
- * LA SERIALE RESTA UN FILE e la si segue, perche' il backend "pipe:" di QEMU su
- * Windows usa i named pipe ed e' delicato. Tenerlo semplice qui costa nulla. */
-/* La riga e' una delle ripetizioni della ricerca dell'HAL OMX?
+ * SERIAL STAYS A FILE and is tailed because QEMU's "pipe:" backend on Windows
+ * uses named pipes and is finicky. Keeping it simple here costs nothing. */
+/* Is this line one of the repeated OMX HAL lookups?
  *
- * COSA SUCCEDE, misurato il 10/08 su un'installazione appena fatta:
- * mediaserver chiama getService() su android.hardware.media.omx@1.0::IOmxStore,
- * hwservicemanager chiede a init di avviare quel servizio, init non lo trova e
- * lo scrive sulla seriale, HidlServiceManagement aspetta un secondo e RIPROVA.
- * Per sempre: 431 tentativi in sette minuti, il 20% della seriale.
+ * WHAT HAPPENS, measured on 10/08 on a fresh install: mediaserver calls
+ * getService() on android.hardware.media.omx@1.0::IOmxStore, hwservicemanager
+ * asks init to start it, init cannot find it and writes to serial,
+ * HidlServiceManagement waits one second and RETRIES. Forever: 431 attempts in
+ * seven minutes, 20% of the serial log.
  *
- * PERCHE' NON SI RISOLVE ALLA RADICE. L'HAL OMX non esiste in questa vendor.img
- * -- nessun binario in /vendor/bin/hw/, nessun .rc -- perche' l'immagine di
- * Waydroid arm64_only e' solo-Codec2, che su Android 13 e' la strada giusta. Non
- * e' un guasto e non e' nostro: i codec funzionano, media.swcodec gira, e
- * mediaserver consuma 0,0% di CPU in questa attesa. L'unico modo di togliere la
- * causa sarebbe impedire a un servizio di sistema di cercare cio' che cerca,
- * per un problema che non ha conseguenze funzionali.
+ * WHY NOT FIX AT THE ROOT. The OMX HAL does not exist in this vendor.img -- no
+ * binary in /vendor/bin/hw/, no .rc -- because Waydroid's arm64_only image is
+ * Codec2-only, the right path on Android 13. It is not a bug and not ours:
+ * codecs work, media.swcodec runs, and mediaserver burns 0.0% CPU waiting. The
+ * only way to remove the cause would be stopping a system service from looking
+ * for what it looks for, over a harmless condition.
  *
- * PERCHE' SI FILTRA LO STESSO. Un registro in cui una riga su cinque non
- * significa niente non e' uno strumento: fra sei mesi qualcuno cerchera' li'
- * dentro un guasto vero. Ma il filtro CONTA e DICHIARA (vedi la riga di
- * riepilogo in vm_segui_seriale), cosi' non nasconde: dice quante ne ha tolte.
+ * WHY FILTER IT ANYWAY. A log where one line in five means nothing is not a
+ * tool: six months from now someone will hunt a real bug in there. Still, the
+ * filter COUNTS and REPORTS (see the summary line in vm_segui_seriale), so it
+ * hides nothing: it says how many it dropped.
  *
- * Il confronto e' sulla stringa esatta del nome del servizio, non su "omx": un
- * messaggio diverso che parli di OMX deve continuare a comparire. */
+ * Match is on the exact service name, not "omx": any other message mentioning
+ * OMX must still appear. */
 static bool vm_riga_omx(const char *riga)
 {
     return strstr(riga, "android.hardware.media.omx@1.0::IOmxStore") != NULL &&
@@ -523,9 +502,9 @@ static bool vm_riga_omx(const char *riga)
             strstr(riga, "ctl.interface_start") != NULL);
 }
 
-/* Issue #3: le righe SMP cambiano col numero di CPU. Per confrontare il punto
- * finale togliamo solo il timestamp printk e, per initcall_debug, offset e PID.
- * Un contenuto uguale resta un indizio, non la prova di un difetto WHPX. */
+/* Issue #3: SMP lines vary with CPU count. To compare the final point we
+ * strip only the printk timestamp and, for initcall_debug, offset and PID. An
+ * identical line remains a hint, not proof of a WHPX defect. */
 static char vm_punto_seriale[512];
 static char vm_punto_blocco_prec[512];
 static int vm_cpu_blocco_prec;
@@ -558,7 +537,7 @@ static void vm_punto_normalizza(const char *riga, char *out, size_t cap)
         if (q > p + 8 && *q == '+') { fine = q; }
     }
     n = (size_t)(fine - p);
-    /* Non confrontare prefissi troncati: potrebbero nascondere la differenza. */
+    /* Do not compare truncated prefixes: they could hide the difference. */
     if (n >= cap) { return; }
     memcpy(out, p, n);
     out[n] = 0;
@@ -581,11 +560,11 @@ static int vm_segui_seriale(void)
 
     if (!vm_seriale) {
         vm_seriale = fopen("guest/logs/serial.log", "rb");
-        /* Questo file resta aperto per tutta la sessione, e il guscio lancia
-         * QEMU e adb con bInheritHandles: senza questa riga il server di adb
-         * ne eredita una copia, si stacca, sopravvive al guscio, e la sessione
-         * successiva non riesce piu' ne' a ruotare ne' a cancellare la seriale.
-         * Vedi archivio_non_ereditare in shell.h: e' stato misurato. */
+        /* This file stays open for the whole session, and the shell launches
+         * QEMU and adb with bInheritHandles: without this line the adb server
+         * inherits a copy, detaches, outlives the shell, and the next session
+         * can neither rotate nor delete the serial log. See
+         * archivio_non_ereditare in shell.h: measured. */
         archivio_non_ereditare(vm_seriale);
         if (!vm_seriale) {
             return 0;
@@ -597,33 +576,31 @@ static int vm_segui_seriale(void)
         size_t l = strlen(riga);
 
         if (l == sizeof(riga) - 1 && riga[l - 1] != '\n') {
-            /* Il buffer si e' riempito SENZA trovare un newline: due casi
-             * possibili, e vanno distinti perche' uno blocca il conteggio
-             * per sempre. Si guarda se oltre questi 511 byte il file ha
-             * gia' altro (fgetc/ungetc, senza consumare se non c'e'). */
+            /* Buffer filled WITHOUT seeing a newline: two possible cases, and
+             * we must distinguish them because one stalls counting forever.
+             * Peek whether anything follows these 511 bytes (fgetc/ungetc,
+             * without consuming if absent). */
             long pos_dopo = ftell(vm_seriale);
             int prossimo = fgetc(vm_seriale);
 
             if (prossimo == EOF) {
-                /* Non c'e' altro oltre quello che fgets ha gia' preso: QEMU
-                 * sta davvero ancora scrivendo questa riga. Ci si ferma SENZA
-                 * avanzare vm_seriale_pos, cosi' il prossimo giro rilegge lo
-                 * stesso prefisso e vede il resto non appena arriva -- e'
-                 * l'unico caso in cui fermarsi senza consumare e' corretto. */
+                /* Nothing past what fgets already read: QEMU is genuinely
+                 * still writing this line. Stop WITHOUT advancing
+                 * vm_seriale_pos so the next turn re-reads the same prefix and
+                 * sees the rest once it arrives -- the only case where
+                 * stopping without consuming is right. */
                 break;
             }
-            /* C'e' dell'altro dopo: la riga e' GENUINAMENTE piu' lunga dei
-             * 511 caratteri del buffer, non semplicemente "ancora in
-             * scrittura". Rileggerla per sempre dalla stessa vm_seriale_pos
-             * bloccherebbe il conteggio delle righe in modo permanente,
-             * proprio nella finestra di VM_ATTESA_KERNEL che decide se il
-             * kernel e' sano: un avvio sano verrebbe dichiarato inchiodato.
-             * Sui log reali la riga piu' lunga vista finora e' circa 333
-             * caratteri (sotto i 511), ma un panic o un dump SELinux verboso
-             * possono superarli. Si CONSUMA il frammento: si rimette indietro
-             * il byte appena sbirciato, si registra come riga TRONCATA (non
-             * la si scarta, per non perdere quello che dice), e si avanza
-             * vm_seriale_pos cosi' il giro successivo prosegue oltre. */
+            /* More follows: the line is GENUINELY longer than the 511-char
+             * buffer, not merely "still being written". Re-reading it forever
+             * from the same vm_seriale_pos would permanently freeze line
+             * counting right inside VM_ATTESA_KERNEL, which decides whether
+             * the kernel is healthy: a healthy boot would be called hung. In
+             * real logs the longest line seen so far is ~333 chars (under
+             * 511), but a panic or verbose SELinux dump can exceed it. CONSUME
+             * the fragment: push back the peeked byte, log it as TRUNCATED
+             * (do not drop it, to keep what it says), and advance
+             * vm_seriale_pos so the next turn moves on. */
             ungetc(prossimo, vm_seriale);
             vm_seriale_frammento = true;
             vm_punto_seriale[0] = 0;
@@ -634,9 +611,8 @@ static int vm_segui_seriale(void)
             continue;
         }
         if (l && riga[l - 1] != '\n') {
-            /* riga incompleta e piu' corta del buffer: qui non c'e'
-             * ambiguita', fgets puo' essersi fermata cosi' solo per fine
-             * file. QEMU sta ancora scrivendo. Si aspetta il resto. */
+            /* Incomplete line shorter than buffer: unambiguous, fgets can only
+             * stop like this at EOF. QEMU is still writing. Wait for rest. */
             break;
         }
         riga[l - 1] = '\0';
@@ -646,13 +622,13 @@ static int vm_segui_seriale(void)
         }
         vm_seriale_frammento = false;
         if (vm_riga_omx(riga)) {
-            /* Si sopprime, ma si CONTA come riga vista: il conteggio serve al
-             * guardiano dell'avvio (VM_RIGHE_SANE), e togliere righe dal conto
-             * gli farebbe credere inchiodato un guest che sta parlando. */
+            /* Suppress, but COUNT as a seen line: the count feeds the boot
+             * guard (VM_RIGHE_SANE), and omitting lines from the count would
+             * make a talking guest look hung. */
             vm_omx_soppresse++;
-            /* La prima si mostra sempre, e le successive si riassumono ogni
-             * cento: chi legge deve sapere che il fenomeno esiste, non vederlo
-             * quattrocento volte. */
+            /* Always show the first, then summarize every hundred: readers
+             * should know the phenomenon exists without seeing it four hundred
+             * times. */
             if (vm_omx_soppresse == 1) {
                 registro_riga(REG_GUSCIO, "the guest keeps looking for the OMX "
                               "media HAL, which this vendor image does not "
@@ -677,65 +653,62 @@ static int vm_segui_seriale(void)
 }
 
 static int vm_righe_totali;
-/* Le righe totali all'ultima dichiarazione dei due minuti, e quante
- * dichiarazioni sono gia' state fatte. Distinguono "vivo e lento" da "fermo":
- * vedi VM_ATTESA_ANDROID. -1 = non si e' ancora dichiarato niente. */
+/* Total lines at the last two-minute report, and how many reports have been
+ * emitted so far. They distinguish "alive and slow" from "stuck": see
+ * VM_ATTESA_ANDROID. -1 = nothing reported yet. */
 static int vm_righe_dette_android = -1;
 static int vm_dichiarazioni_android;
 
 int vm_righe_nuove(int totali, int dette)
 {
-    /* Alla prima dichiarazione non c'e' un confronto e vale il totale: se in
-     * due minuti di attesa di Android e' arrivata anche una sola riga, il guest
-     * sta parlando. */
+    /* On the first report there is no baseline and the total applies: if even
+     * one line arrived during two minutes waiting for Android, the guest is
+     * talking. */
     if (dette < 0) {
         return totali;
     }
-    /* Mai negativo. Il totale non torna indietro entro un tentativo, ma un
-     * chiamante futuro che azzerasse il conteggio senza azzerare `dette`
-     * otterrebbe un numero negativo, cioe' il ramo "vivo e lento" spento
-     * proprio quando il guest ricomincia da capo. */
+    /* Never negative. The total does not decrease within an attempt, but a
+     * future caller resetting the count without resetting `dette` would get a
+     * negative number, silencing the "alive and slow" branch right when the
+     * guest starts over. */
     if (totali < dette) {
         return 0;
     }
     return totali - dette;
 }
 
-/* Aggancia QEMU a un job che lo uccide quando il guscio muore.
+/* Attaches QEMU to a job that kills it when the shell dies.
  *
- * IL DIFETTO CHE CHIUDE, misurato: uccidendo Habumi.exe a forza --
- * Stop-Process, Gestione attivita', un crash -- habumi-qemu.exe RESTA VIVO.
- * Il difetto ha morso quattro volte e oltre sul campo, e i suoi sintomi non
- * assomigliano alla causa: l'orfano tiene la 15555, tiene il socket degli
- * appunti che ha ereditato (vedi clipboard.c), e tiene aperto
- * guest/logs/serial.log, cosi' il guscio successivo non riesce a
- * ruotarlo e conta le righe di un avvio precedente credendole sue.
+ * THE BUG THIS CLOSES, measured: force-killing Habumi.exe -- Stop-Process,
+ * Task Manager, a crash -- leaves habumi-qemu.exe ALIVE. That bug bit four+
+ * times in the field, with symptoms unlike the cause: the orphan holds 15555,
+ * holds the inherited clipboard socket (see clipboard.c), and holds
+ * guest/logs/serial.log open, so the next shell cannot rotate it and counts a
+ * previous boot's lines as its own.
  *
- * PERCHE' UN JOB E NON PIU' CURA NELLA CHIUSURA. vm_uccidi gia' fa la cosa
- * giusta quando viene eseguita. Il caso che perde e' quello in cui il guscio
- * NON esegue niente: TerminateProcess sul guscio non chiama nessun codice,
- * quindi nessuna sequenza di chiusura, per quanto accurata, puo' coprirlo.
- * JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE fa fare il lavoro al kernel: quando
- * l'ultimo handle del job si chiude -- e alla morte del processo li chiude
- * Windows, sempre, comunque sia morto -- il kernel uccide chi sta nel job.
+ * WHY A JOB AND NOT MORE CARE AT SHUTDOWN. vm_uccidi already does the right
+ * thing when it runs. The losing case is when the shell runs NOTHING:
+ * TerminateProcess on the shell invokes no code, so no shutdown sequence,
+ * however careful, can cover it. JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE hands the
+ * work to the kernel: when the last job handle closes -- and Windows always
+ * closes handles on process death, however it died -- the kernel kills
+ * everything in the job.
  *
- * QEMU si crea SOSPESO e si riprende dopo l'aggancio: fra CreateProcess e
- * AssignProcessToJobObject c'e' una finestra in cui il processo gira gia', e
- * un guscio che morisse proprio li' lascerebbe di nuovo un orfano.
+ * QEMU is created SUSPENDED and resumed after attachment: between
+ * CreateProcess and AssignProcessToJobObject there is a window where it is
+ * already running, and a shell dying right there would still leave an orphan.
  *
- * Se l'aggancio non riesce si continua lo stesso: la VM parte comunque, e un
- * guscio che si rifiuta di avviarsi sarebbe un danno peggiore dell'orfano che
- * evita. Ma si scrive nel registro, perche' l'orfano che ne segue non nomina
- * la causa. */
+ * If attachment fails we proceed anyway: the VM still starts, and a shell
+ * refusing to start would be worse than the orphan it prevents. Still, log it,
+ * because the resulting orphan never names the cause. */
 static void vm_aggancia_al_job(HANDLE processo)
 {
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limiti;
 
     if (!vm_job) {
-        /* Handle NON ereditabile (CreateJobObject con attributi NULL): se QEMU
-         * ne ereditasse una copia, l'ultimo handle non si chiuderebbe alla
-         * morte del guscio e il job non ucciderebbe nessuno -- cioe' proprio
-         * il caso da coprire. */
+        /* NON-inheritable handle (CreateJobObject with NULL attributes): if
+         * QEMU inherited a copy, the last handle would not close on shell
+         * death and the job would kill nobody -- the exact case we cover. */
         vm_job = CreateJobObjectA(NULL, NULL);
         if (!vm_job) {
             registro_riga(REG_GUSCIO, "cannot create the job object (%lu): if "
@@ -796,27 +769,25 @@ static bool vm_lancia(void)
     }
     snprintf(riga, sizeof(riga), "runtime\\bin\\habumi-qemu.exe %s", argomenti);
 
-    /* Il lettore appartiene al guscio e sopravvive allo spegnimento della VM.
-     * Prima della rotazione va chiuso: su Windows fopen non condivide DELETE,
-     * quindi al cambio variante era il guscio stesso a bloccare il log.
-     * Essere non ereditabile evita copie nei figli, non questo handle nostro. */
+    /* The reader belongs to the shell and outlives VM shutdown. Close it
+     * before rotating: on Windows fopen does not share DELETE, so on variant
+     * switch the shell itself was locking the log. Being non-inheritable
+     * prevents copies in children, not this handle of ours. */
     if (vm_seriale) {
         fclose(vm_seriale);
         vm_seriale = NULL;
     }
 
-    /* La seriale ATTIVA deve nascere pulita a ogni tentativo: un log vecchio
-     * farebbe contare righe di un avvio precedente e dichiarare sano un kernel
-     * inchiodato. Il difetto e' gia' capitato leggendo un boot_completed di due
-     * ore prima come se fosse quello appena fatto.
+    /* The ACTIVE serial log must start clean on every attempt: a stale log
+     * would count a previous boot's lines and call a hung kernel healthy. That
+     * bug already happened reading a two-hour-old boot_completed as fresh.
      *
-     * MA CANCELLARLA DISTRUGGEVA LE PROVE. Il 04/08/2026 system_server e' morto
-     * durante un install, e la riga del kernel che nominava il pid giusto e'
-     * andata perduta al riavvio successivo: di quel crash restano solo le righe
-     * copiate a mano prima di riavviare. Con un difetto che si presenta una volta
-     * ogni qualche ora, ogni occorrenza persa costa una riproduzione intera.
-     * Quindi si SPOSTA invece di cancellare, e la proprieta' di sopra resta
-     * intatta perche' il file attivo non c'e' piu' comunque. */
+     * BUT DELETING IT DESTROYED EVIDENCE. On 04/08/2026 system_server died
+     * during an install, and the kernel line naming the right pid was lost on
+     * the next reboot: only lines copied by hand before rebooting survived.
+     * With a bug occurring once every few hours, each lost occurrence costs a
+     * full reproduction. So we MOVE instead of deleting, keeping the property
+     * above intact since the active file is gone anyway. */
     {
         SYSTEMTIME ora;
 
@@ -826,31 +797,29 @@ static bool vm_lancia(void)
             registro_riga(REG_GUSCIO, "the previous run's serial log is in "
                           "%s (%d are kept)", ARCH_CARTELLA, ARCH_QUANTI);
         }
-        /* IL CANCELLO: che il file ATTIVO non ci sia piu'.
+        /* THE GATE: the ACTIVE file must be gone.
          *
-         * Non basta guardare il valore ritornato. archivio_ruota torna false
-         * anche quando non c'era niente da ruotare, che e' il caso normale del
-         * primo avvio; e quando non riesce a spostare il file cancella, il che
-         * chiuderebbe la questione -- ma se qualcuno TIENE APERTO quel file
-         * fallisce pure la cancellazione, e allora torna false lasciandolo li'.
-         * Il chiamante non lo distingueva in alcun modo.
+         * Checking the return value is not enough. archivio_ruota returns
+         * false when there was nothing to rotate too (normal on first launch);
+         * and when moving fails it deletes, which would settle it -- but if
+         * someone HOLDS that file open deletion fails as well, returning false
+         * while leaving it behind. The caller could not tell those apart.
          *
-         * MISURATO: con un habumi-qemu.exe orfano vivo, spostare il file da'
-         * "Il processo non puo' accedere al file perche' e' in uso da un altro
-         * processo", e cancellarlo fallisce uguale. Il guscio partiva, apriva
-         * il log vecchio dall'inizio e dichiarava "the kernel started (2144
-         * serial lines)" contando le righe di una sessione precedente: il
-         * verdetto ESATTAMENTE OPPOSTO a quello vero, su un avvio che non era
-         * mai partito.
+         * MEASURED: with an orphaned habumi-qemu.exe alive, moving fails with
+         * sharing violation ("in use by another process"), and deleting fails
+         * the same way. The shell launched, opened the old log from the top,
+         * and logged "the kernel started (2144 serial lines)" counting a
+         * previous session's lines: the EXACT OPPOSITE verdict, on a boot
+         * that never started.
          *
-         * Meglio non partire che partire e giudicare su dati altrui. Il
-         * messaggio nomina la causa vera, perche' il sintomo non la nomina:
-         * chi legge vede una VM che non parte, non un processo di troppo. */
+         * Better not to start than to start and judge on someone else's data.
+         * The message names the real cause because the symptom does not: the
+         * reader sees a VM that will not start, not a leftover process. */
         if (GetFileAttributesA("guest/logs/serial.log") !=
             INVALID_FILE_ATTRIBUTES) {
-            /* DUE RIGHE E NON UNA: registro_riga tronca a 256 byte, prefisso
-             * compreso, e in silenzio. Un messaggio che si interrompe a meta'
-             * della frase che nomina la causa e' quasi peggio di non averlo. */
+            /* TWO LINES, NOT ONE: registro_riga silently truncates at 256
+             * bytes including prefix. A message cut off halfway through
+             * naming the cause is almost worse than having none. */
             registro_riga(REG_GUSCIO, "the active serial log could not be "
                           "rotated nor deleted: something still holds "
                           "guest/logs/serial.log open.");
@@ -865,9 +834,9 @@ static bool vm_lancia(void)
     vm_punto_seriale[0] = 0;
     vm_blocco_silenzio = false;
     vm_seriale_frammento = false;
-    /* Si azzera anche qui, non solo dentro VM_ATTESA_ANDROID: cosi' il primo
-     * controllo di adb_pronto in quello stato scatta subito, invece di
-     * aspettare 2 s residui di un tentativo precedente che non c'entra piu'. */
+    /* Also clear here, not only inside VM_ATTESA_ANDROID: so the first
+     * adb_pronto check in that state fires immediately instead of waiting a
+     * leftover 2 s from a previous unrelated attempt. */
     vm_ora_ultima_adb = 0;
 
     sa.nLength = sizeof(sa);
@@ -879,45 +848,43 @@ static bool vm_lancia(void)
     }
     SetHandleInformation(vm_stderr_lettura, HANDLE_FLAG_INHERIT, 0);
 
-    /* WINQ_GL per il figlio. Si imposta nell'ambiente NOSTRO perche' il figlio
-     * lo eredita: CreateProcess con lpEnvironment a NULL passa l'ambiente del
-     * chiamante. Costruire un blocco di ambiente a mano per una variabile
-     * sarebbe piu' codice e nessun vantaggio, dato che il guscio non ne usa
-     * altre. */
+    /* WINQ_GL for the child. Set in OUR environment because the child inherits
+     * it: CreateProcess with lpEnvironment NULL passes the caller's
+     * environment. Building an environment block by hand for one variable
+     * would be more code with no gain, since the shell uses no others. */
     SetEnvironmentVariableA("WINQ_GL", vm_c->gl);
 
-    /* MESA_WGL_NO_FLUSH_WAIT per il figlio, stessa via di WINQ_GL qui sopra.
-     * La legge la NOSTRA opengl32.dll (Mesa 26.2.0 + i patch in
-     * research/mesa-patches/), quindi vale solo sul percorso wgl: su ANGLE
-     * nessuno la guarda, e impostarla non fa nulla.
+    /* MESA_WGL_NO_FLUSH_WAIT for the child, same path as WINQ_GL above. Read
+     * by OUR opengl32.dll (Mesa 26.2.0 + patches in research/mesa-patches/),
+     * so it applies only on the wgl path: on ANGLE nothing checks it, and
+     * setting it does nothing.
      *
-     * CHI DECIDE, e perche' non e' il config a vincere sempre. Se la variabile
-     * e' GIA' nell'ambiente non la si tocca: e' la leva con cui si fanno gli
-     * A/B (guest/scripts/ab-no-flush-wait.sh mette i due bracci uno contro
-     * l'altro proprio cosi'), e sovrascriverla renderebbe l'esperimento un
-     * confronto fra due corse identiche -- il modo peggiore di sbagliare, dato
-     * che produce numeri invece di un errore. Stessa disciplina di WINQ_HZ
-     * poco sotto, che il guscio imposta solo quando il config dice qualcosa di
-     * esplicito. Chi vuole l'attesa in modo permanente scrive
-     * gl_flush_wait=yes in config.txt; chi la vuole per una corsa sola esporta
-     * la variabile e il guscio si fa da parte, dicendolo nel registro. */
+     * WHO DECIDES, and why config does not always win. If the variable is
+     * ALREADY in the environment, leave it alone: that is the lever for A/B
+     * runs (guest/scripts/ab-no-flush-wait.sh pits both arms against each
+     * other that way), and overwriting it would turn the experiment into two
+     * identical runs -- the worst way to err, producing numbers instead of an
+     * error. Same discipline as WINQ_HZ below, which the shell sets only when
+     * config is explicit. To keep the wait permanently set gl_flush_wait=yes
+     * in config.txt; for a single run export the variable and the shell steps
+     * aside while logging it. */
     SetEnvironmentVariableA("WINQ_GL_FLUSH_WAIT",
                             vm_c->gl_attesa_flush ? "yes" : "no");
 
-    /* MESA_WGL_NO_FLUSH_WAIT non la impostiamo PIU'.
+    /* We NO LONGER set MESA_WGL_NO_FLUSH_WAIT.
      *
-     * COSA E' CAMBIATO IL 13/08/2026. Quella variabile cambiava la semantica di
-     * GL dentro Mesa per chiunque girasse nel processo, ed era il modo
-     * sbagliato di chiedere una cosa che la specifica prevede: adesso winq
-     * chiede WGL_CONTEXT_RELEASE_BEHAVIOR_NONE_ARB a wglCreateContextAttribsARB
-     * (WGL_ARB_context_flush_control, implementata nella nostra opengl32.dll) e
-     * l'effetto vale SOLO per i contesti che lo chiedono. Il guscio quindi non
-     * tocca piu' Mesa: dice a winq cosa vuole il prodotto, e winq lo chiede.
+     * WHAT CHANGED ON 13/08/2026. That variable altered GL semantics inside
+     * Mesa for everyone in the process, the wrong way to ask for something the
+     * spec provides: now winq requests WGL_CONTEXT_RELEASE_BEHAVIOR_NONE_ARB
+     * via wglCreateContextAttribsARB (WGL_ARB_context_flush_control, in our
+     * opengl32.dll), affecting ONLY contexts requesting it. The shell no
+     * longer touches Mesa: it tells winq what the product wants, and winq asks
+     * for it.
      *
-     * La variabile di Mesa resta come scavalco globale per l'A/B, e proprio
-     * perche' e' uno scavalco NON va impostata da qui: se il guscio la mettesse,
-     * guest/scripts/ab-no-flush-wait.sh non avrebbe piu' un braccio di
-     * controllo -- entrambi i bracci sarebbero senza attesa. */
+     * Mesa's variable remains a global override for A/B runs, and precisely
+     * because it is an override we must NOT set it here: if we did,
+     * guest/scripts/ab-no-flush-wait.sh would lose its control arm -- both
+     * arms would run without waiting. */
     if (GetEnvironmentVariableA("MESA_WGL_NO_FLUSH_WAIT", NULL, 0) != 0) {
         registro_riga(REG_GUSCIO, "MESA_WGL_NO_FLUSH_WAIT is in the environment: "
                       "it is a GLOBAL override inside Mesa and wins over what winq "
@@ -925,15 +892,14 @@ static bool vm_lancia(void)
                       vm_c->gl_attesa_flush ? "yes" : "no");
     }
 
-    /* WINQ_HZ per il figlio, stessa via di WINQ_GL qui sopra e per la stessa
-     * ragione (l'ambiente nostro, non un blocco costruito a mano). La scelta
-     * a batteria si risolve una volta per avvio; lo 0 e' "automatico" (winq
-     * legge il pannello da se', GetDeviceCaps(VREFRESH)) e rimuove un override
-     * precedente, anche in un riavvio nella stessa istanza. Il valore
-     * arriva a QEMU per ambiente e non per riga di comando perche' winq lo
-     * rilegge ad ogni cambio di scanout e ad ogni rotazione (vedi
-     * winq_hz_da_annunciare in winq-loop.c): una riga di comando fissa
-     * varrebbe solo all'avvio. */
+    /* WINQ_HZ for the child, same path and reason as WINQ_GL above (our
+     * environment, not a hand-built block). Battery choice is resolved once per
+     * boot; 0 means "automatic" (winq reads the panel itself via
+     * GetDeviceCaps(VREFRESH)) and clears any previous override, including on
+     * restart in the same instance. It goes via environment instead of command
+     * line because winq re-reads it on every scanout change and rotation (see
+     * winq_hz_da_annunciare in winq-loop.c): a fixed command line would apply
+     * only at boot. */
     {
         SYSTEM_POWER_STATUS alimentazione;
         bool batteria = GetSystemPowerStatus(&alimentazione) &&
@@ -947,8 +913,8 @@ static bool vm_lancia(void)
             snprintf(hz_buf, sizeof(hz_buf), "%d", hz);
             SetEnvironmentVariableA("WINQ_HZ", hz_buf);
         } else {
-            /* Un riavvio nella stessa istanza non deve ereditare i 60 Hz
-             * scelti a batteria se ora la configurazione chiede automatico. */
+            /* A restart in the same instance must not inherit the 60 Hz chosen
+             * on battery if config now asks for automatic. */
             SetEnvironmentVariableA("WINQ_HZ", NULL);
         }
         registro_riga(REG_GUSCIO, "display refresh at startup: %d Hz "
@@ -962,10 +928,10 @@ static bool vm_lancia(void)
     si.hStdOutput = scrivi;
     si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
 
-    /* CREATE_SUSPENDED: si aggancia al job PRIMA che QEMU esegua un'istruzione.
-     * CREATE_NO_WINDOW evita la console separata del sottosistema console di
-     * QEMU; la finestra grafica WinQ resta gestita da QEMU normalmente.
-     * Vedi vm_aggancia_al_job per il perche' della sospensione. */
+    /* CREATE_SUSPENDED: attach to the job BEFORE QEMU runs a single
+     * instruction. CREATE_NO_WINDOW avoids the separate console of QEMU's
+     * console subsystem; the WinQ graphics window is still managed by QEMU as
+     * usual. See vm_aggancia_al_job for why we suspend. */
     if (!CreateProcessA(NULL, riga, NULL, NULL, TRUE,
                         CREATE_SUSPENDED | CREATE_NO_WINDOW, NULL,
                         NULL, &si, &pi)) {
@@ -1004,12 +970,11 @@ static void vm_uccidi(void)
         TerminateProcess(vm_processo, 1);
         esito = WaitForSingleObject(vm_processo, 5000);
         if (esito == WAIT_TIMEOUT) {
-            /* Un guasto raro e silenzioso e' peggio di un guasto raro
-             * annunciato: se il processo non muore in 5 s si chiude comunque
-             * l'handle e si azzera il puntatore qui sotto, e il percorso di
-             * riprova cancella il log della seriale e lancia una nuova
-             * istanza mentre la vecchia potrebbe essere ancora viva. Chi
-             * legge il registro deve poterlo sapere. */
+            /* A rare silent failure is worse than a rare announced one: if the
+             * process does not die in 5 s we still close the handle and clear
+             * the pointer below, and the retry path deletes the serial log and
+             * launches a new instance while the old one may still be alive.
+             * Readers of the log need to know that. */
             registro_riga(REG_GUSCIO, "QEMU did not end within 5 s of "
                           "TerminateProcess: the process may still "
                           "be alive");
@@ -1064,15 +1029,14 @@ static void vm_tenta_client_spegnimento(void)
 
 void vm_avvia_spegnimento(void)
 {
-    /* La guardia copre anche VM_MORTA e VM_FALLITA, non solo SPEGNIMENTO e
-     * USCITO: se un pulsante di chiusura richiamasse questa funzione da
-     * VM_MORTA (QEMU e' gia' uscito da se'), senza questo controllo si
-     * entrerebbe comunque in VM_SPEGNIMENTO e al tick successivo -- col
-     * processo gia' NULL -- vm_passo dichiarerebbe falsamente "Android si e'
-     * spento e QEMU e' uscito da se'", cancellando la distinzione fra MORTA e
-     * USCITO che il disegno protegge apposta: e' quella distinzione a decidere
-     * se la finestra resta aperta (MORTA, con la ragione nel registro) o si
-     * chiude (USCITO, perche' l'abbiamo chiesto noi). */
+    /* The guard also covers VM_MORTA and VM_FALLITA, not just SPEGNIMENTO and
+     * USCITO: if a close button called this from VM_MORTA (QEMU already
+     * exited on its own), without this check we would still enter
+     * VM_SPEGNIMENTO and on the next tick -- with process already NULL --
+     * vm_passo would falsely claim "Android shut down and QEMU exited on its
+     * own", erasing the MORTA vs. USCITO distinction the design protects on
+     * purpose: that distinction decides whether the window stays open (MORTA,
+     * with the reason in the log) or closes (USCITO, because we asked). */
     if (vm_s == VM_SPEGNIMENTO || vm_s == VM_USCITO
         || vm_s == VM_MORTA || vm_s == VM_FALLITA) {
         return;
@@ -1085,54 +1049,51 @@ void vm_avvia_spegnimento(void)
     vm_tenta_client_spegnimento();
 }
 
-/* Decide COSA fare quando l'utente chiude la finestra di Android, in funzione
- * dello stato in cui si trova la VM in quel momento.
+/* Decides WHAT to do when the user closes the Android window, based on current
+ * VM state.
  *
- * ESTRATTA APPOSTA in una funzione pura: prima questa decisione era un "if" a
- * DUE rami inline nel gestore di WM_APP+1 in main.c (vm_stato() == VM_PRONTO
- * || vm_stato() == VM_ATTESA_ANDROID -> spegni, altrimenti -> uccidi e
- * distruggi subito), su NOVE stati possibili. Nessuna prova poteva
- * raggiungerla li' dentro. E' la decisione dietro il BLOCCANTE CRITICO
- * "chiudere due volte stacca la corrente al guest": VM_SPEGNIMENTO cadeva nel
- * ramo "altrimenti", cioe' un secondo clic (o un doppio Alt+F4, o lo
- * spegnimento di Windows) durante i secondi in cui adb_spegni() e' gia' in
- * corso uccideva QEMU SUBITO, a meta' di un reboot -p, su data.img montato
- * cache=writeback: la partizione dati puo' corrompersi, e nel registro non
- * compare nulla perche' main.c usciva prima di scrivere qualunque riga. La
- * guardia di rientro in vm_avvia_spegnimento (sopra) esiste ed e' corretta,
- * ma non veniva MAI raggiunta: il chiamante decideva prima di lei. */
+ * INTENTIONALLY EXTRACTED into a pure function: previously this was a
+ * two-branch inline "if" in main.c's WM_APP+1 handler (vm_stato() == VM_PRONTO
+ * || vm_stato() == VM_ATTESA_ANDROID -> shut down, else -> kill and destroy
+ * immediately), across NINE possible states. No test could reach it there. It
+ * is the decision behind the CRITICAL BLOCKER "closing twice cuts power to the
+ * guest": VM_SPEGNIMENTO fell into the "else" branch, so a second click (or
+ * double Alt+F4, or Windows shutdown) during the seconds adb_spegni() is
+ * already running killed QEMU IMMEDIATELY, mid reboot -p, on cache=writeback
+ * data.img: the data partition can corrupt, and nothing shows in the log
+ * because main.c exited before writing a line. The reentry guard in
+ * vm_avvia_spegnimento (above) exists and is right, yet was NEVER reached: the
+ * caller decided before it. */
 AzioneChiusura vm_azione_chiusura(VmStato s)
 {
     switch (s) {
     case VM_ATTESA_ANDROID:
-        /* Il kernel e' partito ma adb potrebbe gia' rispondere anche prima
-         * che sys.boot_completed sia dichiarato: si tenta comunque lo
-         * spegnimento pulito, come si faceva gia' oggi per questo stato
-         * (vedi il confronto in main.c prima di questa estrazione). Se adb
-         * non risponde, adb_spegni fallisce e lo registra lui; si resta in
-         * VM_SPEGNIMENTO comunque, e la sua scadenza forza. */
+        /* Kernel booted, and adb may already answer even before
+         * sys.boot_completed is set: still attempt clean shutdown, as before
+         * for this state (see main.c prior to extraction). If adb does not
+         * answer, adb_spegni fails and logs it; we stay in VM_SPEGNIMENTO and
+         * its deadline forces exit. */
     case VM_PRONTO:
         return CHIUSURA_SPEGNI;
 
     case VM_SPEGNIMENTO:
-        /* Uno spegnimento e' GIA' in corso: e' esattamente il caso del
-         * Bloccante Critico. Richiamare vm_avvia_spegnimento non farebbe
-         * danno da solo (la sua guardia di rientro lo blocca), ma il vecchio
-         * ramo "altrimenti" di main.c non chiamava vm_avvia_spegnimento:
-         * chiamava vm_chiudi() + DestroyWindow(), cioe' uccideva SUBITO.
-         * Qui si IGNORA di proposito: la scadenza di VM_SPEGNIMENTO_MS in
-         * vm_passo forza comunque l'uscita, quindi ignorare e' sicuro e non
-         * lascia il guscio bloccato per sempre. */
+        /* A shutdown is ALREADY in progress: the exact Critical Blocker case.
+         * Calling vm_avvia_spegnimento again would be harmless (its reentry
+         * guard blocks it), but main.c's old "else" branch did not call
+         * vm_avvia_spegnimento: it called vm_chiudi() + DestroyWindow(),
+         * killing IMMEDIATELY. Here we intentionally IGNORE it:
+         * VM_SPEGNIMENTO_MS in vm_passo forces exit anyway, so ignoring is
+         * safe and never hangs the shell. */
         return CHIUSURA_ATTENDI;
 
     case VM_AVVIA:
     case VM_ATTESA_KERNEL:
-        /* Uscita dura, ma INEVITABILE, non solo la piu' comoda: in questi due
-         * stati adbd non esiste ancora nel guest (VM_ATTESA_KERNEL dura
-         * VM_ATTESA_KERNEL_MS = 16000 ms dall'avvio, e adbd nel guest parte
-         * molto dopo), quindi non c'e' nessuno a cui chiedere "reboot -p".
-         * Il chiamante DEVE dichiararlo (vedi main.c), non tacerlo: altrimenti
-         * l'utente crede a un'uscita pulita che non e' mai potuta avvenire. */
+        /* Hard exit, UNAVOIDABLE rather than just convenient: in these two
+         * states adbd does not exist in the guest yet (VM_ATTESA_KERNEL lasts
+         * VM_ATTESA_KERNEL_MS = 16000 ms from launch, and guest adbd starts
+         * much later), so nobody can answer "reboot -p". The caller MUST say
+         * so (see main.c), not stay silent: otherwise the user believes a
+         * clean shutdown happened when none could. */
         return CHIUSURA_DURA;
 
     case VM_PREPARA:
@@ -1140,14 +1101,13 @@ AzioneChiusura vm_azione_chiusura(VmStato s)
     case VM_MORTA:
     case VM_FALLITA:
     default:
-        /* Nessuno di questi quattro stati ha un processo QEMU da spegnere
-         * pulito: VM_PREPARA non ne ha ancora creato uno (sta solo
-         * verificando i file), VM_USCITO e' gia' morto perche' l'abbiamo
-         * chiesto noi, VM_MORTA e' uscito da se' e VM_FALLITA non e' mai
-         * partito con successo (o si e' arreso dopo vm_c->riprove tentativi).
-         * "Uccidere" qui e' un no-op sicuro (vm_uccidi controlla vm_processo
-         * prima di toccare nulla) e chiudere e' gia' l'azione giusta: non
-         * c'e' nulla da attendere ne' da spegnere per davvero. */
+        /* None of these four states has a QEMU process to shut down cleanly:
+         * VM_PREPARA has not created one yet (only verifying files), VM_USCITO
+         * already exited because we asked, VM_MORTA exited on its own, and
+         * VM_FALLITA never launched successfully (or gave up after
+         * vm_c->riprove attempts). "Killing" here is a safe no-op (vm_uccidi
+         * checks vm_processo first) and closing is the right action: nothing
+         * left to wait for or shut down. */
         return CHIUSURA_DURA;
     }
 }
@@ -1160,31 +1120,27 @@ VmStato vm_passo(void)
         char mancante[MAX_PATH];
 
         if (!vm_verifica_file(vm_c, mancante, sizeof(mancante))) {
-            /* DUE FAMIGLIE DI FILE MANCANTI, DUE MESSAGGI DIVERSI, perche' un
-             * unico messaggio ("ricostruirli con i copioni di sviluppo") era
-             * VERO solo per meta' dei casi e FALSO -- un vicolo cieco -- per
-             * l'altra meta'.
+            /* TWO FAMILIES OF MISSING FILES, TWO DIFFERENT MESSAGES, because a
+             * single message ("rebuild with the dev scripts") was TRUE for
+             * only half the cases and FALSE -- a dead end -- for the other.
              *
-             * vendor.img (vm_necessari_fissi[2]) e la system.img della
-             * variante attiva NON viaggiano nel pacchetto di rilascio: si
-             * scaricano da sole al primo avvio (vendor_prepara e
-             * variante_prepara_attiva, in main.c, chiamate PRIMA di vm_apri,
-             * cioe' prima che si possa mai arrivare qui con VM_PREPARA). Se
-             * una delle due manca comunque -- quel tentativo non e' riuscito,
-             * o il file e' stato tolto a mano dopo un avvio riuscito -- la
-             * causa vera e' quasi sempre la rete, MAI un ambiente di sviluppo
-             * assente: dire "ricostruirlo con build-guest-kernel.sh" a chi ha
-             * solo scompattato uno zip sarebbe una diagnosi falsa quanto il
-             * kernel "inchiodato" che questo intero rimedio esiste per non
-             * mostrare.
+             * vendor.img (vm_necessari_fissi[2]) and the active variant's
+             * system.img do NOT ship in the release package: they download
+             * themselves on first run (vendor_prepara and
+             * variante_prepara_attiva in main.c, called BEFORE vm_apri, i.e.,
+             * before we can ever reach VM_PREPARA here). If either is still
+             * missing -- that attempt failed, or the file was removed by hand
+             * after a good start -- the real cause is almost always the
+             * network, NEVER a missing dev environment: telling someone who
+             * just unzipped a release to "rebuild with build-guest-kernel.sh"
+             * would be as false a diagnosis as the "hung" kernel this whole
+             * fix exists to avoid.
              *
-             * Il kernel, initramfs.img e habumi-qemu.exe INVECE viaggiano
-             * davvero nel pacchetto (o sono l'eseguibile stesso): se mancano
-             * e' il pacchetto a essere incompleto o l'ambiente a essere quello
-             * di uno sviluppatore, e il messaggio che rimanda ai copioni di
-             * build resta quello giusto -- sensato pero' SOLO per chi
-             * sviluppa, e resta un limite dichiarato, non una correzione di
-             * questo blocco. */
+             * Kernel, initramfs.img, and habumi-qemu.exe DO ship in the
+             * package (or are the executable itself): if missing, the package
+             * is incomplete or it is a dev environment, and the build-script
+             * message stays right -- sensible ONLY for developers, a declared
+             * limitation, not fixed here. */
             const char *immagine_attiva;
 
             var_percorsi(vm_c->variante, &immagine_attiva, NULL);
@@ -1213,19 +1169,18 @@ VmStato vm_passo(void)
     case VM_AVVIA:
         vm_tentativo++;
         if (vm_tentativo > vm_c->riprove) {
-            /* DUE GUASTI DIVERSI, e prima si diceva sempre il secondo.
+            /* TWO DIFFERENT BUGS, and previously we always reported the second.
              *
-             * Se QEMU e' uscito subito ogni volta, il kernel non e' MAI
-             * partito: la ragione sta nelle righe [qemu] e riprovare non serve
-             * a niente, perche' non c'e' nessuna corsa da rigiocare. Dirgli
-             * "il kernel si e' inchiodato" manda a cercare un guasto non
-             * deterministico dove c'e' invece qualcosa di rotto e stabile --
-             * e' successo davvero: una cartella guest/logs mancante nel
-             * pacchetto di rilascio faceva fallire il -serial di QEMU, e il
-             * verdetto incolpava il kernel.
+             * If QEMU exited immediately every time, the kernel NEVER started:
+             * the reason is in the [qemu] lines and retrying accomplishes
+             * nothing, since there is no race to replay. Saying "the kernel
+             * hung" sends people hunting a non-deterministic bug where
+             * something is simply broken and deterministic -- really happened:
+             * a missing guest/logs folder in the release package made QEMU's
+             * -serial fail, and the verdict blamed the kernel.
              *
-             * La corsa sotto WHPX e' reale, ma e' l'ALTRO caso: QEMU resta
-             * vivo e la seriale non arriva. */
+             * The WHPX race is real, but it is the OTHER case: QEMU stays
+             * alive and serial never arrives. */
             if (vm_usciti_subito >= vm_tentativo - 1) {
                 registro_riga(REG_GUSCIO, "%d attempts failed: QEMU exited "
                               "immediately EVERY time, so the kernel never "
@@ -1245,8 +1200,8 @@ VmStato vm_passo(void)
             vm_vai(VM_FALLITA);
             break;
         }
-        /* Si confrontano solo due scadenze per silenzio sulla stessa CPU,
-         * mai un'uscita di QEMU o un avvio che produce ancora progresso. */
+        /* Compare only two silence timeouts on the same CPU count, never a
+         * QEMU exit or a boot still making progress. */
         if (vm_tentativo == 1) {
             vm_vcpu_ora = vm_c->vcpu;
             vm_punto_blocco_prec[0] = 0;
@@ -1298,26 +1253,25 @@ VmStato vm_passo(void)
             break;
         }
 
-        /* Duecento righe bastano APPENA ARRIVANO, non a una scadenza: su una
-         * macchina veloce succede prima dei sedici secondi, e non c'e' ragione
-         * di farla aspettare. */
+        /* Two hundred lines suffice AS SOON AS THEY ARRIVE, not at a deadline:
+         * on a fast machine that happens before sixteen seconds, with no
+         * reason to make it wait. */
         if (vm_righe_totali < VM_RIGHE_SANE) {
             da_avvio = vm_adesso() - vm_ora_stato;
             da_riga  = vm_adesso() - vm_ora_ultima_riga;
 
-            /* Prima del minimo di grazia non si giudica: le prime righe di un
-             * kernel possono tardare qualche secondo anche dove tutto va bene. */
+            /* Do not judge before the grace minimum: a kernel's first lines
+             * can lag a few seconds even when everything is fine. */
             if (da_avvio < VM_ATTESA_KERNEL_MS) {
                 break;
             }
-            /* Le righe arrivano ancora: e' lento, non inchiodato. Si aspetta,
-             * fino al tetto. */
+            /* Lines are still arriving: slow, not hung. Wait up to the cap. */
             if (da_riga < VM_KERNEL_SILENZIO_MS && da_avvio < VM_KERNEL_TETTO_MS) {
                 break;
             }
-            /* Il messaggio dice QUALE dei due e' successo, perche' mandano a
-             * cercare in posti diversi: una seriale muta e' un guest fermo, un
-             * tetto raggiunto e' un guest vivo e troppo lento per noi. */
+            /* The message says WHICH of the two happened, because they point
+             * to different places: silent serial is a stalled guest, hitting
+             * the cap is a live guest too slow for us. */
             vm_blocco_silenzio = da_riga >= VM_KERNEL_SILENZIO_MS;
             if (vm_blocco_silenzio) {
                 registro_riga(REG_GUSCIO, "boot silence timeout: %d serial lines, then "
@@ -1340,17 +1294,16 @@ VmStato vm_passo(void)
         }
         registro_riga(REG_GUSCIO, "the kernel started (%d serial lines)",
                       vm_righe_totali);
-        /* Se e stato il degrado a farlo partire l utente deve saperlo, o alla
-         * prossima esecuzione ripaghera i tentativi falliti daccapo. */
+        /* If fallback got it booting the user must know, or next run will pay
+         * the failed attempts all over again. */
         if (vm_vcpu_ora != vm_c->vcpu) {
             registro_riga(REG_GUSCIO, "it started with %d vCPU, not the %d in "
                           "config.txt. Put vcpu=%d in runtime/bin/config.txt to "
                           "skip the failed attempts next time.",
                           vm_vcpu_ora, vm_c->vcpu, vm_vcpu_ora);
         }
-        /* Si riparte da zero a ogni ingresso: dopo una riprova, i contatori del
-         * tentativo precedente direbbero "nessuna riga nuova" su un guest che
-         * ha appena ricominciato a parlare. */
+        /* Reset on every entry: after a retry, the previous attempt's counters
+         * would say "no new lines" on a guest that just resumed speaking. */
         vm_righe_dette_android = -1;
         vm_dichiarazioni_android = 0;
         vm_vai(VM_ATTESA_ANDROID);
@@ -1384,31 +1337,30 @@ VmStato vm_passo(void)
             vm_adb_pronto = adb_pronto_avvia(vm_c);
         }
         if (vm_adesso() - vm_ora_stato > VM_ATTESA_ANDROID_MS) {
-            /* DUE MESSAGGI, PERCHE' SONO DUE SITUAZIONI.
+            /* TWO MESSAGES, BECAUSE THERE ARE TWO SITUATIONS.
              *
-             * Il messaggio unico di prima mandava a cercare "dove si e' fermato
-             * l'avvio" anche quando l'avvio non si era fermato affatto: e'
-             * stato stampato 51 volte di fila su un avvio che POI E' RIUSCITO.
-             * Un messaggio che accusa un guasto inesistente e' peggio del
-             * silenzio: manda a leggere righe che non hanno niente da dire, e
-             * fa chiudere a mano una sessione che sarebbe arrivata in fondo.
+             * The old single message sent people looking for "where boot
+             * stopped" even when boot had not stopped at all: printed 51 times
+             * in a row on a boot that THEN SUCCEEDED. A message accusing a
+             * nonexistent fault is worse than silence: it wastes reading
+             * unrelated lines and causes users to kill a session that would
+             * have finished.
              *
-             * Il criterio e' quello che il guardiano usa gia' nello stato
-             * precedente: se le righe della seriale AVANZANO il guest e' vivo e
-             * lento, se sono ferme e' inchiodato. Qui non si chiude niente in
-             * nessuno dei due casi -- la finestra resta usabile col dito --
-             * quindi la differenza sta tutta in cosa si dice a chi legge.
+             * Same criterion as the previous state: if serial lines ADVANCE
+             * the guest is alive and slow, if frozen it is hung. Nothing is
+             * closed here either way -- the window stays usable by touch -- so
+             * the whole difference is what we tell the reader.
              *
-             * Alla prima dichiarazione il confronto non esiste ancora, e si usa
-             * il totale: se in due minuti di attesa di Android sono arrivate
-             * righe, il guest sta parlando. */
+             * On the first report there is no baseline yet, so use the total:
+             * if lines arrived during two minutes waiting for Android, the
+             * guest is talking. */
             int nuove = vm_righe_nuove(vm_righe_totali,
                                        vm_righe_dette_android);
 
             vm_dichiarazioni_android++;
             vm_righe_dette_android = vm_righe_totali;
             if (nuove > 0) {
-                /* Due righe: registro_riga tronca a 256 byte, in silenzio. */
+                /* Two lines: registro_riga silently truncates at 256 bytes. */
                 registro_riga(REG_GUSCIO, "no sys.boot_completed after %d "
                               "minutes, but the guest is ALIVE and slow: %d new "
                               "serial lines since the last check, %d in all.",
@@ -1418,12 +1370,12 @@ VmStato vm_passo(void)
                               "already usable with touch and keyboard; the "
                               "buttons turn on when adb answers.");
             } else {
-                /* NON si va in VM_PRONTO: quello stato accende i bottoni, e i
-                 * bottoni passano da adb. Se adb non risponde, bottoni attivi
-                 * che non fanno nulla sarebbero peggio di bottoni grigi --
-                 * l'utente crederebbe rotto Android invece del canale. Si resta
-                 * in attesa e si dichiara, cosi' la VM e' usabile col mouse e
-                 * col dito mentre il registro dice cosa manca. */
+                /* Do NOT enter VM_PRONTO: that enables the buttons, and
+                 * buttons go through adb. If adb does not answer, active
+                 * buttons doing nothing would be worse than grey ones -- the
+                 * user would think Android is broken instead of the channel.
+                 * Stay waiting and log it, so the VM stays usable with mouse
+                 * and touch while the log says what is missing. */
                 registro_riga(REG_GUSCIO, "no sys.boot_completed after %d "
                               "minutes, and the serial has gone quiet too: %d "
                               "lines, none new since the last check. Look at "
@@ -1435,17 +1387,17 @@ VmStato vm_passo(void)
                               "closing will be HARD: without adb there is no "
                               "clean shutdown.");
             }
-            vm_ora_stato = vm_adesso();   /* si ridichiara ogni due minuti */
+            vm_ora_stato = vm_adesso();   /* report again every two minutes */
         }
         break;
 
     case VM_PRONTO:
         vm_righe_totali += vm_segui_seriale();
         if (!vm_viva()) {
-            /* VM_MORTA e non VM_USCITO, e la differenza conta: qui QEMU e'
-             * uscito senza che nessuno gliel'abbia chiesto. Chiudere il guscio
-             * porterebbe via con se' il registro, cioe' l'unico posto dove sta
-             * la ragione. Si resta aperti finche' l'utente non chiude. */
+            /* VM_MORTA, not VM_USCITO, and the difference matters: here QEMU
+             * exited without us asking. Closing the shell would take the log
+             * with it -- the only place showing why. Stay open until the user
+             * closes. */
             registro_riga(REG_GUSCIO, "QEMU exited on its own. The window stays "
                           "open: the reason is in the lines above.");
             vm_uccidi();

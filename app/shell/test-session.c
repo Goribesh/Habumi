@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* Prove del protocollo A1 e del worker senza avviare QEMU. */
+/* Tests for the A1 protocol and worker without launching QEMU. */
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
@@ -88,8 +88,8 @@ static DWORD WINAPI fake_server(void *unused)
     }
     InterlockedIncrement(&response_count);
     SetEvent(viewport_replied);
-    /* Il server resta aperto: deve essere il client a rifiutare e scollegarsi.
-     * Chiudere qui falserebbe la prova anche se la risposta fosse accettata. */
+    /* Server stays open: the client must reject and disconnect. Closing here
+     * would spoof the test even if the reply were accepted. */
     bool disconnected = false;
     for (int i = 0; i < 600; i++) {
         DWORD available = 0;
@@ -131,8 +131,8 @@ static int prova_worker(int mode)
     HANDLE thread = NULL;
     int ok = 1;
     ULONGLONG start;
-    /* Il worker azzera il proprio stato in sessione_avvia: pubblica prima i dati
-     * della sessione e crea il server solo dopo che il nome della pipe esiste. */
+    /* The worker clears its own state in sessione_avvia: publish session data
+     * first and create the server only after the pipe name exists. */
     if (!sessione_avvia(parent_window)) return 1;
     response_mode = mode;
     ResetEvent(server_ready); ResetEvent(request_received); ResetEvent(viewport_received);

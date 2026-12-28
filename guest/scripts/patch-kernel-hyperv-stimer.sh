@@ -1,59 +1,59 @@
 #!/bin/sh
-# Porta il timer sintetico di Hyper-V (stimer0) sul kernel ARM64 del guest.
+# Ports Hyper-V's synthetic timer (stimer0) to the ARM64 guest kernel.
 #
-# NON SI SPEDISCE. Il kernel di serie non ha nulla di tutto questo: lo script si
-# chiama solo con KERNEL_HYPERV=1 nell'ambiente di build-guest-kernel.sh, e senza
-# quella variabile il kernel prodotto e' identico a quello di sempre. E' materiale
-# di ricerca sull'issue #1, tenuto riproducibile finche' il campo non ne giustifica
-# la spedizione.
+# NOT SHIPPED. The stock kernel contains none of this: this script is only
+# invoked with KERNEL_HYPERV=1 set for build-guest-kernel.sh, and without that
+# variable the resulting kernel is identical to the standard one. It is
+# research material for issue #1, kept reproducible until field results justify
+# shipping it.
 #
-# PERCHE' ESISTE. Su X1P-42 (Surface Pro 12) Hyper-V virtualizza il timer
-# architetturale per le partizioni WHP senza funzioni sintetiche e perde gli
-# interrupt: il guest resta in attesa di un timer che non arriva mai e l'avvio
-# passa da 5 secondi a due ore. Concedere alla partizione le funzioni sintetiche
-# (qemu/patches/qemu-hv-sintetici.patch) ripara l'host; questa e' l'altra meta',
-# quella del guest, che smette di dipendere dal timer rotto e usa lo stimer0 di
-# Hyper-V piu' la pagina TSC. Misurato: il guest gira su stimer (PPI 24) e pagina
-# TSC, avvio in 21,6 s sulla macchina sana.
+# WHY IT EXISTS. On X1P-42 (Surface Pro 12), Hyper-V virtualizes the
+# architectural timer for WHP partitions without synthetic features and drops
+# interrupts: the guest sits waiting for a timer that never arrives and boot
+# stretches from 5 seconds to two hours. Granting synthetic features to the
+# partition (qemu/patches/qemu-hv-sintetici.patch) fixes the host; this is the
+# other half, on the guest side, stopping reliance on the broken timer and
+# using Hyper-V stimer0 plus the TSC page instead. Measured: the guest runs on
+# stimer (PPI 24) and the TSC page, booting in 21.6 s on a healthy machine.
 #
-# COSA TOCCA, e perche' ognuna delle quattro:
+# WHAT IT TOUCHES, and why each of the four files:
 #
-#  1. drivers/hv/Kconfig — HYPERV_TIMER e' "def_bool HYPERV && X86". Il driver e'
-#     gia' scritto per essere multi-architettura (ha tutto il ramo per-cpu IRQ che
-#     x86 non usa), ma su ARM64 non veniva mai compilato.
+#  1. drivers/hv/Kconfig -- HYPERV_TIMER is "def_bool HYPERV && X86". The
+#     driver is already written to be multi-arch (it has the full per-cpu IRQ
+#     path that x86 does not use), yet on ARM64 it was never compiled.
 #
-#  2. drivers/clocksource/hyperv_timer.c — la via ACPI presuppone le tabelle. Un
-#     guest avviato con -kernel su QEMU virt ha solo il device tree: CONFIG_ACPI=y
-#     ma acpi_disabled a runtime, quindi acpi_register_gsi fallirebbe. Si aggiunge
-#     la via OF, che mappa la PPI direttamente sul dominio del GIC. E si aggiunge
-#     una initcall autonoma, perche' su x86 clocksource e stimer li avvia la catena
-#     di VMBus e qui VMBus non c'e' affatto (niente ACPI, nessun nodo nel DT):
-#     senza quella, il timer sintetico resterebbe compilato e mai usato.
+#  2. drivers/clocksource/hyperv_timer.c -- the ACPI path assumes ACPI tables.
+#     A guest booted with -kernel on QEMU virt has only a device tree:
+#     CONFIG_ACPI=y but acpi_disabled at runtime, so acpi_register_gsi would
+#     fail. We add an OF path mapping the PPI directly onto the GIC domain, and
+#     a standalone initcall because on x86 clocksource and stimer are started by
+#     the VMBus chain and there is no VMBus here at all (no ACPI, no DT node):
+#     without it the synthetic timer would be compiled in and never used.
 #
-#  3. arch/arm64/include/asm/hyperv_timer.h — NUOVO, il gemello dell'header x86.
-#     hyperv_timer.c usa tre x86-ismi: hv_get_raw_timer, hv_raw_get_msr e
-#     __bss_decrypted. Su ARM64 il primo e' il contatore architetturale, il secondo
-#     coincide con la via normale (non c'e' paravisor da scavalcare) e il terzo e'
-#     un attributo SEV che qui non serve.
+#  3. arch/arm64/include/asm/hyperv_timer.h -- NEW, the ARM64 counterpart of the
+#     x86 header. hyperv_timer.c uses three x86-isms: hv_get_raw_timer,
+#     hv_raw_get_msr, and __bss_decrypted. On ARM64 the first is the
+#     architectural counter, the second equals the normal path (no paravisor to
+#     bypass), and the third is an SEV attribute unneeded here.
 #
-#  4. arch/arm64/hyperv/mshyperv.c — la rilevazione. Le due vie di serie non
-#     vedono questo ambiente: l'ACPI non c'e', e lo UUID SMCCC dell'hypervisor e'
-#     quello di QEMU, non di Hyper-V. Ma le funzioni sintetiche sono davvero
-#     concesse alla partizione e le ipercall rispondono. Si aggiunge quindi un
-#     parametro di riga di comando, SPENTO DI DEFAULT.
+#  4. arch/arm64/hyperv/mshyperv.c -- detection. Neither stock method sees this
+#     environment: there is no ACPI, and the SMCCC hypervisor UUID is QEMU's,
+#     not Hyper-V's. Yet synthetic features really are granted to the partition
+#     and hypercalls respond. So we add a command-line parameter, OFF BY
+#     DEFAULT.
 #
-# PERCHE' UN PARAMETRO E NON UNA FORZATURA. Per una settimana questo albero ha
-# portato "return true" al posto della rilevazione SMCCC, con un commento che
-# diceva di non committarlo. Un kernel compilato cosi' esegue ipercall Hyper-V
-# in qualunque ambiente: dove la partizione NON ha le funzioni sintetiche — cioe'
-# ovunque senza la patch QEMU — muore all'avvio. Chiunque avesse ricompilato da
-# quell'albero avrebbe prodotto un kernel guasto senza saperlo. Con hyperv.force
-# il default e' il comportamento di serie e la forzatura e' una scelta scritta
-# sulla riga di comando del guest.
+# WHY A PARAMETER INSTEAD OF A HARDCODE. For a week this tree carried
+# "return true" in place of SMCCC detection, with a comment saying not to
+# commit it. A kernel compiled that way executes Hyper-V hypercalls in every
+# environment: wherever the partition lacks synthetic features -- i.e.
+# everywhere without the QEMU patch -- it dies at boot. Anyone rebuilding from
+# that tree would have produced a broken kernel without knowing it. With
+# hyperv.force the default is stock behavior and forcing is an explicit choice
+# on the guest command line.
 #
-# LO SCRIPT DISINNESCA QUELLA FORZATURA se la trova: e' il punto per cui e' nato.
+# THIS SCRIPT DISARMS THAT HARDCODE if found: that is why it exists.
 #
-# IDEMPOTENTE: rieseguirlo su un albero gia' modificato non fa nulla e esce 0.
+# IDEMPOTENT: re-running on an already-patched tree does nothing and exits 0.
 set -eu
 
 ALBERO="${1:-}"
@@ -73,9 +73,9 @@ done
 
 fatto=0
 
-# --- 0. la forzatura di prova, se e' rimasta nell'albero ---------------------
-# Va per prima: un albero con dentro il "return true" produce un kernel che muore
-# all'avvio ovunque manchi il grant, e quello e' il difetto piu' caro dei cinque.
+# --- 0. test hardcode, if still left in the tree ----------------------------
+# Goes first: a tree carrying "return true" produces a kernel that dies at boot
+# wherever the grant is absent, which is the costliest of the five defects.
 if grep -q 'WINQ: prova forzata' "$MSHV"; then
     python3 - "$MSHV" <<'PY'
 import sys
@@ -93,7 +93,7 @@ else
     echo "  0/5 forzatura di prova: assente"
 fi
 
-# --- 1. HYPERV_TIMER anche su ARM64 -----------------------------------------
+# --- 1. HYPERV_TIMER on ARM64 as well ---------------------------------------
 if grep -q 'def_bool HYPERV && (X86 || ARM64)' "$KCONFIG"; then
     echo "  1/5 Kconfig: gia' aperto ad ARM64"
 else
@@ -111,7 +111,7 @@ PY
     fatto=1
 fi
 
-# --- 2. l'header ARM64, se non c'e' -----------------------------------------
+# --- 2. the ARM64 header, if absent -----------------------------------------
 if [ -f "$HEADER" ]; then
     echo "  2/5 asm/hyperv_timer.h: gia' presente"
 else
@@ -119,15 +119,15 @@ else
     cat > "$HEADER" <<'EOF'
 /* SPDX-License-Identifier: GPL-2.0 */
 /*
- * winq (esperimento issue #1): il gemello ARM64 dell'header x86. La lettura
- * grezza del tempo, per lo stimer di Hyper-V, e' il contatore architetturale.
+ * winq (issue #1 experiment): ARM64 counterpart of the x86 header. The raw
+ * timer read for Hyper-V stimer is the architectural counter.
  *
- * I due shim sotto coprono x86-ismi usati da hyperv_timer.c:
- *  - hv_raw_get_msr su x86 legge l'MSR scavalcando il paravisor; su ARM64 il
- *    paravisor non c'e' e la via normale (hv_get_msr -> hv_get_vpreg) E' la
- *    via cruda.
- *  - __bss_decrypted e' l'attributo SEV di x86 per la memoria condivisa in
- *    chiaro; su ARM64 senza memoria cifrata l'attributo e' vuoto.
+ * The two shims below cover x86-isms used by hyperv_timer.c:
+ *  - hv_raw_get_msr on x86 reads the MSR bypassing the paravisor; on ARM64
+ *    there is no paravisor and the normal path (hv_get_msr -> hv_get_vpreg)
+ *    IS the raw path.
+ *  - __bss_decrypted is x86's SEV attribute for unencrypted shared memory; on
+ *    ARM64 without encrypted memory the attribute is empty.
  */
 #ifndef _ASM_ARM64_HYPERV_TIMER_H
 #define _ASM_ARM64_HYPERV_TIMER_H
@@ -151,12 +151,13 @@ EOF
     fatto=1
 fi
 
-# --- 3. hyperv_timer.c: la via OF e l'initcall autonoma ----------------------
-# La guardia cerca hv_setup_stimer0_irq_of, non HYPERV_STIMER0_VECTOR: quel nome
-# compare gia' nel file vergine (e' il vettore che la via ACPI passa a
-# acpi_register_gsi, definito su x86 in asm/mshyperv.h), quindi come marcatore
-# della nostra modifica direbbe sempre "gia' fatto" e salterebbe il passo. Preso
-# dalla verifica in coda a questo script alla prima prova su albero vergine.
+# --- 3. hyperv_timer.c: OF path and standalone initcall ---------------------
+# The guard checks hv_setup_stimer0_irq_of, not HYPERV_STIMER0_VECTOR: that
+# name already appears in the stock file (it is the vector the ACPI path passes
+# to acpi_register_gsi, defined on x86 in asm/mshyperv.h), so using it as a
+# marker would always report "already done" and skip the step. Caught by the
+# verification block at the end of this script on the first run against a
+# clean tree.
 if grep -q 'hv_setup_stimer0_irq_of' "$TIMER"; then
     echo "  3/5 hyperv_timer.c: gia' modificato"
 else
@@ -173,15 +174,15 @@ def sostituisci(prima, dopo, cosa):
     t = t.replace(prima, dopo, 1)
     n += 1
 
-# 3a. il vettore della PPI e gli include del device tree
+# 3a. PPI vector and device tree includes
 a = "#include <asm/mshyperv.h>\n\nstatic struct clock_event_device __percpu *hv_clock_event;\n"
 b = ("#include <asm/mshyperv.h>\n"
      "\n"
      "/*\n"
-     " * winq (esperimento issue #1): su ARM64 il vettore del modo diretto dello\n"
-     " * stimer0 e' un INTID del GIC che sceglie IL GUEST, non una costante\n"
-     " * dell'architettura. Sulla macchina virt di QEMU le PPI occupate sono 23\n"
-     " * (PMU), 26-28 e 30 (i timer architetturali): la 24 e' libera.\n"
+     " * winq (issue #1 experiment): on ARM64 the stimer0 direct-mode vector\n"
+     " * is a GIC INTID chosen by THE GUEST, not an architecture constant. On\n"
+     " * QEMU's virt machine the occupied PPIs are 23 (PMU), 26-28, and 30\n"
+     " * (architectural timers): 24 is free.\n"
      " */\n"
      "#ifdef CONFIG_ARM64\n"
      "#include <linux/of.h>\n"
@@ -193,7 +194,7 @@ b = ("#include <asm/mshyperv.h>\n"
      "static struct clock_event_device __percpu *hv_clock_event;\n")
 sostituisci(a, b, "include e vettore")
 
-# 3b. la via OF, accanto a quella ACPI
+# 3b. OF path alongside the ACPI path
 a = "void __weak hv_remove_stimer0_handler(void)\n{\n};\n\n#ifdef CONFIG_ACPI\n"
 b = ("void __weak hv_remove_stimer0_handler(void)\n"
      "{\n"
@@ -201,11 +202,11 @@ b = ("void __weak hv_remove_stimer0_handler(void)\n"
      "\n"
      "#ifdef CONFIG_ARM64\n"
      "/*\n"
-     " * winq: la via ACPI qui sotto presuppone le tabelle, e un guest avviato con\n"
-     " * -kernel su QEMU virt ha solo il device tree (CONFIG_ACPI=y ma\n"
-     " * acpi_disabled a runtime, quindi acpi_register_gsi fallirebbe). La PPI si\n"
-     " * mappa direttamente sul dominio del GIC: stessa strada che il device tree\n"
-     " * farebbe, senza pretendere un nodo che non c'e'.\n"
+     " * winq: the ACPI path below assumes tables, and a guest booted with\n"
+     " * -kernel on QEMU virt only has a device tree (CONFIG_ACPI=y but\n"
+     " * acpi_disabled at runtime, so acpi_register_gsi would fail). Map the\n"
+     " * PPI directly onto the GIC domain: same path the device tree would\n"
+     " * take, without requiring a node that does not exist.\n"
      " */\n"
      "static bool stimer0_da_acpi;\n"
      "\n"
@@ -247,7 +248,7 @@ b = ("void __weak hv_remove_stimer0_handler(void)\n"
      "#ifdef CONFIG_ACPI\n")
 sostituisci(a, b, "via OF")
 
-# 3c. il bivio: senza ACPI a runtime si passa dal device tree
+# 3c. branch: without ACPI at runtime, go through device tree
 a = "\tint ret;\n\n\tret = acpi_register_gsi(NULL, HYPERV_STIMER0_VECTOR,\n"
 b = ("\tint ret;\n"
      "\n"
@@ -259,7 +260,7 @@ b = ("\tint ret;\n"
      "\tret = acpi_register_gsi(NULL, HYPERV_STIMER0_VECTOR,\n")
 sostituisci(a, b, "bivio ACPI/OF")
 
-# 3d. la rimozione: si de-registra dall'ACPI solo cio' che ci era stato registrato
+# 3d. removal: only unregister from ACPI what was registered there
 a = ("\t\tfree_percpu_irq(stimer0_irq, &stimer0_evt);\n"
      "\t\tacpi_unregister_gsi(stimer0_irq);\n")
 b = ("\t\tfree_percpu_irq(stimer0_irq, &stimer0_evt);\n"
@@ -271,15 +272,15 @@ b = ("\t\tfree_percpu_irq(stimer0_irq, &stimer0_evt);\n"
      "#endif\n")
 sostituisci(a, b, "rimozione simmetrica")
 
-# 3e. l'initcall autonoma, perche' qui non c'e' VMBus ad avviare la catena
+# 3e. standalone initcall, since there is no VMBus to start the chain here
 a = "\nvoid __init hv_remap_tsc_clocksource(void)\n"
 b = ("\n#ifdef CONFIG_ARM64\n"
      "/*\n"
-     " * winq: su x86 clocksource e stimer li avvia la catena di VMBus. Questo\n"
-     " * guest non ha VMBus (niente ACPI, niente nodo nel device tree): senza\n"
-     " * qualcuno che chiami hv_init_clocksource e hv_stimer_alloc, il timer\n"
-     " * sintetico resterebbe compilato e mai usato. L'initcall e' tardo di\n"
-     " * proposito: le percpu IRQ vogliono il GIC e i cpuhp gia' in piedi.\n"
+     " * winq: on x86 clocksource and stimer are started by the VMBus chain.\n"
+     " * This guest has no VMBus (no ACPI, no device tree node): without\n"
+     " * something calling hv_init_clocksource and hv_stimer_alloc, the\n"
+     " * synthetic timer would stay compiled in and unused. The initcall is\n"
+     " * late on purpose: percpu IRQs need the GIC and cpuhp already up.\n"
      " */\n"
      "static int __init hv_stimer_autonomo_init(void)\n"
      "{\n"
@@ -301,7 +302,7 @@ PY
     fatto=1
 fi
 
-# --- 4. la rilevazione per riga di comando ----------------------------------
+# --- 4. command-line detection ----------------------------------------------
 if grep -q 'hyperv.force' "$MSHV"; then
     echo "  4/5 mshyperv.c: parametro hyperv.force gia' presente"
 else
@@ -318,25 +319,25 @@ def sostituisci(prima, dopo, cosa):
     t = t.replace(prima, dopo, 1)
     n += 1
 
-# 4a. l'include per kstrtobool
+# 4a. include for kstrtobool
 a = "#include <linux/cpuhotplug.h>\n"
 b = "#include <linux/cpuhotplug.h>\n#include <linux/kstrtox.h>\n"
 sostituisci(a, b, "include kstrtox")
 
-# 4b. il parametro, accanto alle due rilevazioni di serie
+# 4b. the parameter, alongside the two stock detection paths
 a = "static bool __init hyperv_detect_via_smccc(void)\n"
 b = ("/*\n"
-     " * winq (esperimento issue #1): le due rilevazioni sopra non vedono questo\n"
-     " * ambiente. Il guest gira su QEMU con WHPX: l'ACPI non c'e' (avvio con\n"
-     " * -kernel, solo device tree) e lo UUID SMCCC dell'hypervisor e' quello di\n"
-     " * QEMU, che e' il mediatore. Ma sotto c'e' Hyper-V per davvero, e con il\n"
-     " * grant delle funzioni sintetiche (SyntheticProcessorFeaturesBanks, vedi\n"
-     " * qemu/patches/qemu-hv-sintetici.patch) le ipercall rispondono.\n"
+     " * winq (issue #1 experiment): neither detection path above sees this\n"
+     " * environment. The guest runs on QEMU with WHPX: there is no ACPI\n"
+     " * (-kernel boot, device tree only) and the SMCCC hypervisor UUID is\n"
+     " * QEMU's, the mediator. Yet Hyper-V truly sits underneath, and with the\n"
+     " * synthetic-features grant (SyntheticProcessorFeaturesBanks, see\n"
+     " * qemu/patches/qemu-hv-sintetici.patch) hypercalls respond.\n"
      " *\n"
-     " * SPENTO DI DEFAULT, e non e' prudenza formale: un kernel che rilevasse\n"
-     " * Hyper-V sempre eseguirebbe hv_get_vpreg anche dove la partizione non ha\n"
-     " * le funzioni sintetiche, cioe' ovunque manchi quel grant, e li' morirebbe\n"
-     " * all'avvio.\n"
+     " * OFF BY DEFAULT, and not out of formality: a kernel that always\n"
+     " * detected Hyper-V would execute hv_get_vpreg even where the partition\n"
+     " * lacks synthetic features (everywhere without that grant), dying at\n"
+     " * boot.\n"
      " */\n"
      "static bool hyperv_forzato __initdata;\n"
      "\n"
@@ -353,7 +354,7 @@ b = ("/*\n"
      "static bool __init hyperv_detect_via_smccc(void)\n")
 sostituisci(a, b, "parametro hyperv.force")
 
-# 4c. il bivio in hyperv_init
+# 4c. branch in hyperv_init
 a = ("\tif (!hyperv_detect_via_acpi() && !hyperv_detect_via_smccc())\n"
      "\t\treturn 0;\n")
 b = ("\tif (hyperv_forzato)\n"
@@ -370,7 +371,7 @@ PY
     fatto=1
 fi
 
-# --- 5. verifica, sempre: e' il punto dello script ---------------------------
+# --- 5. always verify: that is the point of this script ---------------------
 echo "=== verifica"
 mancanti=0
 for coppia in \
@@ -392,8 +393,8 @@ for coppia in \
         mancanti=1
     fi
 done
-# E il contrario: che la forzatura NON ci sia. E' meta' del motivo di esistere
-# di questo script, quindi si verifica invece di darla per fatta.
+# And the inverse: confirm the hardcode is ABSENT. That is half the reason this
+# script exists, so verify instead of assuming.
 if grep -q 'WINQ: prova forzata' "$MSHV"; then
     printf "  %-38s ANCORA PRESENTE in mshyperv.c\n" "forzatura di prova"
     mancanti=1

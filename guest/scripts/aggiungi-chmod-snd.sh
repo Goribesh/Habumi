@@ -1,47 +1,46 @@
 #!/bin/bash
-# aggiungi-chmod-snd.sh -- fa applicare a init il permesso su /dev/snd.
+# aggiungi-chmod-snd.sh -- has init apply permissions on /dev/snd.
 #
-# PERCHE' NON BASTA ueventd.rc. La riga /dev/snd/* e' stata portata a 0666 in
-# /system/etc/ueventd.rc (script rilassa-permessi-snd.sh) e il file nell'immagine
-# lo conferma, ma i nodi restano crw------- (0600). E non e' che ueventd sia
-# rotto: applica correttamente il modo a tutto il resto, verificato sullo stesso
-# avvio --
+# WHY ueventd.rc IS NOT ENOUGH. The /dev/snd/* line was changed to 0666 in
+# /system/etc/ueventd.rc (via rilassa-permessi-snd.sh) and the file in the image
+# confirms it, yet the nodes stay crw------- (0600). ueventd is not broken: it
+# applies the mode properly to everything else, verified on the same boot --
 #
-#     /dev/input/event0    crw-rw----  root input       (regola 0660)  OK
-#     /dev/graphics/fb0    crw-rw----  root graphics    (regola 0660)  OK
-#     /dev/tun             crw-rw----  system vpn       (regola 0660)  OK
-#     /dev/snd/pcmC0D0p    crw-------  system audio     (regola 0666)  NO
+#     /dev/input/event0    crw-rw----  root input       (rule 0660)  OK
+#     /dev/graphics/fb0    crw-rw----  root graphics    (rule 0660)  OK
+#     /dev/tun             crw-rw----  system vpn       (rule 0660)  OK
+#     /dev/snd/pcmC0D0p    crw-------  system audio     (rule 0666)  NO
 #
-# Su /dev/snd applica il PROPRIETARIO (system audio, che viene dalla regola) ma
-# NON il modo. La causa non e' stata trovata: il core ALSA crea i nodi a 0600
-# (il suo devnode non imposta *mode, quindi vale il default di devtmpfs) e
-# nessun parametro del modulo snd espone un device_mode -- verificato, in
-# /sys/module/snd/parameters ci sono solo cards_limit, major,
-# max_user_ctl_alloc_size, slots. Resta un'anomalia aperta.
+# On /dev/snd it applies the OWNER (system audio, from the rule) but NOT the
+# mode. The root cause was not found: ALSA core creates the nodes at 0600 (its
+# devnode does not set *mode, so devtmpfs default applies) and no snd module
+# parameter exposes a device_mode -- verified, /sys/module/snd/parameters only
+# contains cards_limit, major, max_user_ctl_alloc_size, slots. This remains an
+# open anomaly.
 #
-# Invece di combatterla si usa init, che gira come root e il cui chmod e'
-# incondizionato. Costa due righe e non dipende da perche' ueventd si comporti
-# cosi'.
+# Instead of fighting it we use init, which runs as root and whose chmod is
+# unconditional. It costs two lines and does not depend on why ueventd behaves
+# this way.
 #
-# A COSA SERVE. qemu/probe/sonda-alsa-guest.c deve chiedere al driver
-# virtio-snd se concede un anello ALSA piu' grande di 1024 frame (21,3 ms), che
-# e' il tetto di tutta la catena audio e quindi la sola leva che aumenti la
-# riserva. Senza accesso a /dev/snd la sonda prende Permission denied.
+# WHAT IT IS FOR. qemu/probe/sonda-alsa-guest.c needs to ask the virtio-snd
+# driver whether it grants an ALSA ring larger than 1024 frames (21.3 ms), which
+# is the ceiling of the whole audio chain and therefore the only lever that
+# increases headroom. Without access to /dev/snd the probe gets Permission
+# denied.
 #
-# QUESTO INDEBOLISCE L'IMMAGINE, e va detto: /dev/snd diventa apribile da
-# qualunque processo. E' uno stato di DIAGNOSI, non da spedire. Si torna indietro
-# con la riserva:
+# THIS WEAKENS THE IMAGE, and it must be stated: /dev/snd becomes openable by
+# any process. It is a DIAGNOSTIC state, not for shipping. Revert with the
+# backup:
 #     cp guest/images/android/system.img.riserva-preueventd \
 #        guest/images/android/system.img
 #
-# Da eseguire in WSL come root:
+# Run in WSL as root:
 #   wsl.exe -u root bash /mnt/c/.../guest/scripts/aggiungi-chmod-snd.sh
 set -euo pipefail
 
-# La radice del progetto si deriva da dove sta QUESTO file: due livelli sopra
-# guest/scripts. Funziona sia in MSYS sia in WSL, perche e il percorso con cui
-# lo script e stato invocato -- un percorso assoluto scritto a mano girerebbe
-# su una macchina sola.
+# Derive the project root from THIS file's location: two levels above
+# guest/scripts. Works in both MSYS and WSL because it uses the path the script
+# was invoked with -- a hardcoded absolute path would only work on one machine.
 RADICE="$(cd "$(dirname "$0")/../.." && pwd)"
 IMG="$RADICE/guest/images/android/system.img"
 MNT=/mnt/sysimg
@@ -71,13 +70,12 @@ if [ -z "$CTX" ]; then
 fi
 
 echo "== 4. scrivo la regola"
-# on property invece di "on boot": i nodi di /dev/snd esistono gia' a boot, ma
-# aspettare boot_completed rende l'azione indipendente dall'ordine di creazione
-# dei dispositivi, che e' proprio la cosa che non abbiamo capito con ueventd.
+# "on property" instead of "on boot": /dev/snd nodes already exist at boot, but
+# waiting for boot_completed decouples the action from device creation order,
+# which is exactly what we did not figure out with ueventd.
 cat > "$MNT/$RC_REL" <<'EOF'
-# winq: apre /dev/snd alla sonda di diagnosi. STATO DI DIAGNOSI, non da
-# spedire: vedi guest/scripts/aggiungi-chmod-snd.sh per il perche' e per come
-# tornare indietro.
+# winq: opens /dev/snd to the diagnostic probe. DIAGNOSTIC STATE, not for
+# shipping: see guest/scripts/aggiungi-chmod-snd.sh for why and how to revert.
 on property:sys.boot_completed=1
     chmod 0666 /dev/snd/controlC0
     chmod 0666 /dev/snd/pcmC0D0p
