@@ -153,6 +153,7 @@ if [ ! -f build/build.ninja ]; then
         --enable-opengl \
         --enable-sdl \
         --enable-whpx \
+        --disable-jack \
         --disable-docs \
         --disable-guest-agent
 fi
