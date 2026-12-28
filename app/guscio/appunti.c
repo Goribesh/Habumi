@@ -430,7 +430,7 @@ bool appunti_avvia(int porta)
      * 10.0.2.2 su una costante (PORTA in ServizioAppunti.java), e se qui si
      * ascolta altrove non si connette. Ma la connessione assente e' un caso
      * NORMALE -- il guscio puo' non esserci affatto, quando la VM si avvia con
-     * avvia-android.ps1 -- quindi l'app tace di proposito, e il guasto sarebbe
+     * start-android.ps1 -- quindi l'app tace di proposito, e il guasto sarebbe
      * "gli appunti non funzionano" senza una sola riga da nessuna parte.
      *
      * Una manopola che rompe la funzione senza dirlo e' peggio di nessuna

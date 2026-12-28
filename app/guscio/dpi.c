@@ -28,7 +28,7 @@
  *
  * PERCHE' NON UN MANIFEST, che sarebbe piu' robusto perche' si applica prima
  * che qualunque codice giri: richiederebbe di toccare la configurazione di
- * compilazione di QEMU per l'altro eseguibile, e qemu/scripts/innesta-winq.sh
+ * compilazione di QEMU per l'altro eseguibile, e qemu/scripts/apply-winq-patches.sh
  * e' oggi una copia di file piu' una patch di due punti. Un innesto che tocca
  * meno cose si riapplica su una versione nuova di QEMU senza sorprese.
  *

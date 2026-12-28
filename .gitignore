@@ -41,14 +41,14 @@ runtime/bin/*
 # avvio. Stessa ragione e stessa forma di config.txt qui sopra.
 !runtime/empty-data.zip
 
-# generico.txt e' un profilo della mappa dei tasti scritto a mano che il
+# default.txt e' un profilo della mappa dei tasti scritto a mano che il
 # prodotto spedisce, non un artefatto di assemblaggio: stessa eccezione e
 # stessa ragione di config.txt qui sopra -- senza, ogni copia pulita
 # del runtime non avrebbe nessun profilo e il menu dei tasti si aprirebbe
 # vuoto al primo avvio. prova.txt (di lavoro, non spedito) resta ignorato.
 !runtime/keymaps/
 runtime/keymaps/*
-!runtime/keymaps/generico.txt
+!runtime/keymaps/default.txt
 
 # Immagini guest scaricate: grandi e ricostruibili
 guest/images/
@@ -85,7 +85,7 @@ app/guscio/AdbWinApi.dll
 app/guscio/AdbWinUsbApi.dll
 research/mesa-src/
 
-# Gli scarti delle prove del guscio. test-guscio.sh compila ed esegue le suite
+# Gli scarti delle prove del guscio. test-shell.sh compila ed esegue le suite
 # con la cartella corrente su app/guscio/, e i moduli del registro e
 # dell'archivio ci creano dentro i loro percorsi RELATIVI: nasce cosi' un
 # app/guscio/guest/logs/ che e' un albero di prova, non del progetto.

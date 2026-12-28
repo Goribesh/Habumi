@@ -124,7 +124,7 @@ runtime/bin/nssutil3.dll
 # qemu-nostro.exe, e senza di lei si ricadrebbe sull'OpenGL di sistema
 # perdendo dxil-hash e WGL_ARB_context_flush_control -- cioe' il +68% di
 # punteggio e l'attesa della GPU a ogni cambio di contesto. Provenienza,
-# patch applicate e licenze in LICENSES/MESA-NOTA.txt.
+# patch applicate e licenze in LICENSES/MESA-NOTE.txt.
 runtime/bin/opengl32.dll
 runtime/bin/qemu-img.exe
 # Le tre "riserva" e la "prima-mappa" NON entrano: sono copie di sviluppo di
@@ -248,7 +248,7 @@ runtime/share/qemu/vof.bin
 
 # --- gli altri file del prodotto --------------------------------------------
 runtime/empty-data.zip
-runtime/keymaps/generico.txt
+runtime/keymaps/default.txt
 
 # --- cio' che e' nostro e non si scarica ------------------------------------
 guest/images/kernel-guest-arm64

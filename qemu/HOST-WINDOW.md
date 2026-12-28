@@ -2,7 +2,7 @@
 
 Un backend di display dentro QEMU, scritto per questo progetto, che presenta i frame del guest Android su una finestra Win32 nativa ARM64 e traduce tocco, tastiera e mouse in eventi che Android accetta.
 
-Sorgenti in `qemu/ui-winq/`, innestati nell'albero di QEMU da `qemu/scripts/innesta-winq.sh`.
+Sorgenti in `qemu/ui-winq/`, innestati nell'albero di QEMU da `qemu/scripts/apply-winq-patches.sh`.
 
 ## Perché esiste
 
@@ -41,7 +41,7 @@ QEMU va compilato dai sorgenti: un backend di display è codice dentro QEMU, e a
 bash qemu/scripts/build-qemu.sh
 
 # 2. Innesta i nostri sorgenti e ricompila. Vuole git, quindi Git Bash.
-bash qemu/scripts/innesta-winq.sh
+bash qemu/scripts/apply-winq-patches.sh
 
 # 3. Porta il binario nel runtime. Dichiara quale dei due impacchetta.
 #    --bridge e --out sono obbligatori: il modo normale e' lasciar fare a
@@ -62,13 +62,13 @@ MSYSTEM=CLANGARM64 /c/msys64/usr/bin/bash.exe -lc \
 ## Come si prova
 
 ```bash
-powershell -NoProfile -ExecutionPolicy Bypass -File "guest\scripts\avvia-android.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "guest\scripts\start-android.ps1"
 ```
 
 I default sono ora `-Eseguibile auto` (il nostro binario se c'è) e `-Display auto` (che dà `winq`). Lo script stampa cosa ha scelto. Per il confronto A/B:
 
 ```bash
-powershell -NoProfile -ExecutionPolicy Bypass -File "guest\scripts\avvia-android.ps1" `
+powershell -NoProfile -ExecutionPolicy Bypass -File "guest\scripts\start-android.ps1" `
   -Eseguibile runtime/bin/qemu-system-aarch64.exe -Display sdl
 ```
 
@@ -239,7 +239,7 @@ Dopo, con un trascinamento sintetico di 40 passi: un solo `+0.1` iniziale, poi s
 
 **Il primo frame dopo il ridimensionamento, e un chiavistello che si spegneva per sempre.** Il limite di tentativi con cui la presentazione fa convergere la catena di scambio di ANGLE era un chiavistello di *processo* invece che di *ridimensionamento*: tre misure discordi in tutta la vita del processo lo spegnevano definitivamente, e da quel momento il frame finale di ogni trascinamento poteva restare di scala sbagliata. `WM_SIZE` ora lo azzera con `winq_present_nuova_dimensione()`. Era parte del «ridimensionamento non molto funzionante» riferito dall'utente, che questo documento attribuiva ai soli 30 Hz: quella descrizione era edulcorata.
 
-**Il kernel del guest si inchioda a intermittenza** all'avvio, per una corsa nell'accensione delle vCPU secondarie sotto WHPX: seriale ferma a `[0.000000]` con QEMU vivo. Indipendente da questo backend. `avvia-android.ps1` lo rileva contando le righe di seriale a sedici secondi e riprova fino a tre volte.
+**Il kernel del guest si inchioda a intermittenza** all'avvio, per una corsa nell'accensione delle vCPU secondarie sotto WHPX: seriale ferma a `[0.000000]` con QEMU vivo. Indipendente da questo backend. `start-android.ps1` lo rileva contando le righe di seriale a sedici secondi e riprova fino a tre volte.
 
 ## Limiti dichiarati della v1
 

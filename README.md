@@ -123,8 +123,8 @@ build needs a real aarch64 Linux), and — for the guest clipboard app — the
 Android SDK build-tools and a JDK.
 
 ```bash
-bash app/scripts/build-guscio.sh    # the shell application
-bash app/scripts/test-guscio.sh     # 15 test suites, no VM needed
+bash app/scripts/build-shell.sh    # the shell application
+bash app/scripts/test-shell.sh     # 15 test suites, no VM needed
 ```
 
 QEMU is built separately; the patches that add the `winq` display backend are in

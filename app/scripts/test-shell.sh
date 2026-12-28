@@ -1,10 +1,10 @@
 #!/bin/bash
-# app/scripts/test-guscio.sh -- le prove del guscio, senza VM.
+# app/scripts/test-shell.sh -- le prove del guscio, senza VM.
 #
 # Va lanciato in MSYS2 CLANGARM64, non in Git Bash: 'clang' li' o non esiste o
 # e' quello di un altro sottosistema. Con percorso assoluto, perche' quella
 # shell parte dalla propria home:
-#   MSYSTEM=CLANGARM64 /c/msys64/usr/bin/bash.exe -lc "bash <radice-del-progetto>/app/scripts/test-guscio.sh"
+#   MSYSTEM=CLANGARM64 /c/msys64/usr/bin/bash.exe -lc "bash <radice-del-progetto>/app/scripts/test-shell.sh"
 set -euo pipefail
 cd "$(dirname "$0")/../guscio"
 

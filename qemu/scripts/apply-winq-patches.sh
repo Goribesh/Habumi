@@ -1,5 +1,5 @@
 #!/bin/bash
-# qemu/scripts/innesta-winq.sh
+# qemu/scripts/apply-winq-patches.sh
 # Copia i nostri sorgenti dentro l'albero di QEMU e applica la patch di build.
 #
 # Perche' non si sviluppa direttamente dentro l'albero di QEMU: quello e' scaricato

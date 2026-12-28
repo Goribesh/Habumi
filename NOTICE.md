@@ -38,7 +38,7 @@ starting and exiting with code 87.
   `9f0a761020bca92f2b07156a0621e5360cb8eca5`
 - **Our changes:** the five patches in `research/mesa-patches/`, one file each,
   tracked in this repository
-- **License text and full provenance:** `app/release/LICENSES/MESA-NOTA.txt`.
+- **License text and full provenance:** `app/release/LICENSES/MESA-NOTE.txt`.
   Mesa is not uniformly MIT — individual files carry their own SPDX
   identifiers, and that note says where upstream keeps the full set.
 
@@ -69,7 +69,7 @@ The 108 DLLs shipped in `runtime/bin` are inventoried in
 - **1 DLL** (`libvirglrenderer-1.dll`) is the isolated pinned-source native
   renderer build (`VIRGLRENDERER-COPYING.txt`).
 - **1 DLL** (`opengl32.dll`) is attributed to `mmozeiko/build-mesa26.2.4`
-  (`MESA-NOTA.txt`).
+  (`MESA-NOTE.txt`).
 
 All 102 distinct license text files referenced by the inventory are present in
 `app/release/LICENSES/`.
@@ -80,7 +80,7 @@ See the generated table in `app/release/LICENSES/THIRD-PARTY-SUMMARY.md` (which
 also records upstream `gmp` 6.3.0 `LGPL-3.0-or-later OR GPL-2.0-or-later` and
 `lz4` 1.10.0 `lib/` `BSD-2-Clause` clarifications, and flags
 `libdb-6.2.dll` / `AGPL-3.0-or-later` pulled in via `jack2` for review).
-Additional details are in `app/release/LICENSES/DLL-MSYS2-NOTA.txt` and
+Additional details are in `app/release/LICENSES/DLL-MSYS2-NOTE.txt` and
 `RUNTIME-INVENTORY.json`.
 
 ## Android Platform Tools
@@ -97,7 +97,7 @@ based on the Android Open Source Project. Apache License 2.0, which permits
 redistributing a modified binary with attribution.
 
 License in `app/release/LICENSES/APACHE-2.0.txt`; what was changed and why in
-`app/release/LICENSES/HAL-AUDIO-ATTRIBUZIONE.txt`.
+`app/release/LICENSES/HAL-AUDIO-ATTRIBUTION.txt`.
 
 ## The boot animation
 

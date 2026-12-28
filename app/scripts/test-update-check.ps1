@@ -21,7 +21,7 @@ function Write-CheckText([string]$Path,[string]$Text){
     [IO.File]::WriteAllText($Path,$Text,[Text.UTF8Encoding]::new($false))
 }
 function Get-CheckSnapshot([string]$Profile){
-    $paths=@('runtime/bin/config.txt','runtime/keymaps/generico.txt','guest/images/android/data.img','guest/logs/session.log')
+    $paths=@('runtime/bin/config.txt','runtime/keymaps/default.txt','guest/images/android/data.img','guest/logs/session.log')
     return [ordered]@{Files=@(foreach($relative in $paths){$path=Join-Path $Profile $relative;@{Path=$relative;Bytes=(Get-Item -LiteralPath $path).Length;SHA256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash}})}
 }
 function Invoke-CheckCase([string]$Name,[bool]$Prerelease,[string]$Mode,[string]$Profile){
@@ -119,7 +119,7 @@ function Assert-CheckFailure($Case,[string]$ExpectedMessage){
 
 $profile=Join-Path $fixture 'profile'
 Write-CheckText (Join-Path $profile 'runtime/bin/config.txt') 'config-fixture'
-Write-CheckText (Join-Path $profile 'runtime/keymaps/generico.txt') 'keymap-fixture'
+Write-CheckText (Join-Path $profile 'runtime/keymaps/default.txt') 'keymap-fixture'
 Write-CheckText (Join-Path $profile 'guest/images/android/data.img') 'data-fixture'
 Write-CheckText (Join-Path $profile 'guest/logs/session.log') 'log-fixture'
 $before=Get-CheckSnapshot $profile

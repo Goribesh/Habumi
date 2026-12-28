@@ -97,7 +97,7 @@ static void winq_dimensiona_cliente(int w, int h);
  * VERIFICATO compilando, non dedotto: con -D_WIN32_WINNT=0x0602 le tre chiamate
  * danno "call to undeclared function". Alzare _WIN32_WINNT per tutto QEMU
  * sarebbe un innesto molto piu' invasivo di una copia di file (vedi
- * qemu/scripts/innesta-winq.sh) e cambierebbe il comportamento di codice che
+ * qemu/scripts/apply-winq-patches.sh) e cambierebbe il comportamento di codice che
  * non e' nostro. Il TIPO DPI_AWARENESS_CONTEXT e le sue costanti NON sono sotto
  * quella guardia (windef.h le definisce dentro WINAPI_PARTITION_DESKTOP) e
  * WM_DPICHANGED nemmeno (winuser.h, WINVER >= 0x0601): quelli si riusano.

@@ -172,7 +172,7 @@ public final class ServizioAppunti extends Service {
      * Connessione, lettura fino alla caduta, riconnessione a scalare.
      *
      * IN SILENZIO. Il guscio puo' benissimo non esserci: l'emulatore si avvia
-     * anche da avvia-android.ps1, senza guscio, ed e' un caso normale, non un
+     * anche da start-android.ps1, senza guscio, ed e' un caso normale, non un
      * errore. Una riga di log a ogni tentativo fallito riempirebbe il logcat di
      * rumore per tutta la durata della sessione. Si registra solo cio' che
      * capita di rado: la connessione riuscita e la sua caduta.

@@ -1,5 +1,5 @@
 # Avvia Android in una finestra, staccato da qualunque strumento di diagnosi.
-# SOSTITUITO DA runtime/bin/Habumi.exe (vedi app/GUSCIO.md).
+# SOSTITUITO DA runtime/bin/Habumi.exe (vedi app/SHELL.md).
 # Questo script resta perche' e' il modo di avviare QEMU SENZA il guscio, che
 # serve a due cose: isolare un difetto stabilendo se venga dal guscio, e
 # verificare che il percorso senza guscio continui a funzionare -- winq ricade
@@ -186,7 +186,7 @@ if (($Display -eq "winq") -and (-not $haWinq)) {
     ($backend -split "`n" | Where-Object { $_ -match '^\S' } | ForEach-Object { "         $_" })
     Write-Output "       Serve un QEMU con qemu/ui-winq innestato:"
     Write-Output "         bash qemu/scripts/build-qemu.sh"
-    Write-Output "         bash qemu/scripts/innesta-winq.sh"
+    Write-Output "         bash qemu/scripts/apply-winq-patches.sh"
     Write-Output "         python guest/scripts/assemble_runtime.py --bridge <ponte> --out runtime"
     Write-Output "       Oppure lancia con -Display sdl."
     exit 1

@@ -2347,7 +2347,7 @@
         "msys2Matches": false
       },
       "licenseFiles": [
-        "MESA-NOTA.txt"
+        "MESA-NOTE.txt"
       ],
       "status": "MAINTAINER-VERIFIED - release-profile Mesa attribution provided",
       "profileAttribution": {

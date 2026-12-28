@@ -1137,7 +1137,7 @@ static LRESULT CALLBACK fin_wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
          *
          * LIMITE DICHIARATO: questo ramo NON e' stato verificato su un
          * passaggio vero fra due monitor -- questa macchina ha un solo schermo.
-         * Vedi app/GUSCIO.md. */
+         * Vedi app/SHELL.md. */
         const RECT *r = (const RECT *)lp;
         RECT cliente;
 

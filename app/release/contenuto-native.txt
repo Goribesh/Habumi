@@ -218,6 +218,6 @@ runtime/share/qemu/vgabios.bin
 runtime/share/qemu/vof-nvram.bin
 runtime/share/qemu/vof.bin
 runtime/empty-data.zip
-runtime/keymaps/generico.txt
+runtime/keymaps/default.txt
 guest/images/kernel-guest-arm64
 guest/images/android/initramfs.img

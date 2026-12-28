@@ -17,7 +17,7 @@
  *
  * Nessun include del guscio e nessun include di Windows: questo file compila
  * e prova varianti.c da solo, senza VM e senza emulatore, come garantisce la
- * riga vuota in test-guscio.sh (vedi il commento in cima a varianti.h).
+ * riga vuota in test-shell.sh (vedi il commento in cima a varianti.h).
  *
  * I FILE TEMPORANEI si scrivono nella cartella corrente e si rimuovono, come
  * in test-config.c: qui non c'e' un Config da caricare, ma la stessa forma di

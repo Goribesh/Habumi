@@ -22,14 +22,14 @@ function New-WorkerProfile([string]$Name){
     $profile=Join-Path $fixture $Name
     Write-WorkerBytes (Join-Path $profile 'runtime/bin/Habumi.exe') 'unchanged-software-fixture'
     Write-WorkerBytes (Join-Path $profile 'runtime/bin/config.txt') 'user-config-fixture'
-    Write-WorkerBytes (Join-Path $profile 'runtime/keymaps/generico.txt') 'user-keymap-fixture'
+    Write-WorkerBytes (Join-Path $profile 'runtime/keymaps/default.txt') 'user-keymap-fixture'
     Write-WorkerBytes (Join-Path $profile 'guest/images/android/data.img') 'user-data-fixture'
     Write-WorkerBytes (Join-Path $profile 'guest/logs/session.log') 'user-log-fixture'
     [IO.File]::WriteAllText((Join-Path $profile 'release-profile.json'),(@{Version='0.3.0'}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
     return $profile
 }
 function Get-WorkerSnapshot([string]$Profile){
-    $paths=@('runtime/bin/Habumi.exe','runtime/bin/config.txt','runtime/keymaps/generico.txt','guest/images/android/data.img','guest/logs/session.log','release-profile.json')
+    $paths=@('runtime/bin/Habumi.exe','runtime/bin/config.txt','runtime/keymaps/default.txt','guest/images/android/data.img','guest/logs/session.log','release-profile.json')
     return [ordered]@{Files=@(foreach($relative in $paths){$path=Join-Path $Profile $relative;@{Path=$relative;Bytes=(Get-Item -LiteralPath $path).Length;SHA256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash}});SoftwareMarker=(Test-Path -LiteralPath (Join-Path $Profile 'software-update.lock'));MaintenanceMarker=(Test-Path -LiteralPath (Join-Path $Profile 'storage-maintenance.lock'))}
 }
 function New-WorkerCase([string]$Label,[string]$Operation,[string]$Profile,[string]$Schema,[string]$FolderNonce,[string]$RequestNonce){

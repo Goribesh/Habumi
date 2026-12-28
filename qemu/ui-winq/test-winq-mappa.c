@@ -873,7 +873,7 @@ static void prova_impara_punto_ancora_e_fallito(void)
 }
 
 /* Rilievo I2: mappa_salva cancellava i commenti dell'utente. Il profilo che il
- * prodotto spedisce, runtime/keymaps/generico.txt, ha sei righe di commento che
+ * prodotto spedisce, runtime/keymaps/default.txt, ha sei righe di commento che
  * documentano il formato: il primo "impara un tasto" le faceva sparire. */
 static void prova_salva_conserva_commenti_in_testa(void)
 {

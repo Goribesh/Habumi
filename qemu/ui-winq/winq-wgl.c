@@ -79,7 +79,7 @@ typedef const char * (WINAPI *PFN_wglGetExtensionsStringARB)(HDC);
  * il suo percorso GL su Windows passa da ANGLE, che e' EGL.
  *
  * Aggiungere -lopengl32 ai flag di QEMU si potrebbe, e si e' scelto di no: vorrebbe
- * dire che qemu/scripts/innesta-winq.sh, che oggi e' una copia di file piu' due
+ * dire che qemu/scripts/apply-winq-patches.sh, che oggi e' una copia di file piu' due
  * righe di meson, dovrebbe anche modificare la configurazione del collegamento. Un
  * innesto che tocca meno cose e' un innesto che si riapplica su una versione nuova di
  * QEMU senza sorprese.

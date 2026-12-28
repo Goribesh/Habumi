@@ -63,7 +63,7 @@ foreach($relative in $paths){
     if($relative -match '(^|/)\.\.(/|$)' -or [IO.Path]::IsPathRooted($relative)){throw "Unsafe package path: $relative"}
     if($relative -match '(data[^/]*\.img|system[^/]*\.img|vendor\.img|guest/logs/|\.pre-)'){throw "Private/runtime state in allowlist: $relative"}
     $from=Join-Path $RuntimeRoot $relative
-    if($relative -eq 'runtime/empty-data.zip' -or $relative -eq 'runtime/keymaps/generico.txt'){$from=Join-Path $repoRoot $relative}
+    if($relative -eq 'runtime/empty-data.zip' -or $relative -eq 'runtime/keymaps/default.txt'){$from=Join-Path $repoRoot $relative}
     if($relative -eq 'runtime/bin/libvirglrenderer-1.dll' -and $RendererBuild){$from=Join-Path $RendererBuild 'build/src/libvirglrenderer-1.dll'}
     if($relative -eq 'runtime/bin/qemu-nostro.exe' -and $QemuExecutable){$from=$QemuExecutable}
     if($relative -eq 'guest/images/android/initramfs.img'){$from=$InitramfsPath}

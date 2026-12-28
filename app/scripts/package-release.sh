@@ -1,10 +1,10 @@
 #!/bin/bash
-# app/scripts/confeziona-release.sh -- confeziona l'archivio da distribuire.
+# app/scripts/package-release.sh -- confeziona l'archivio da distribuire.
 #
-# In MSYS2 CLANGARM64, con percorso assoluto (stesso schema di build-guscio.sh
-# e test-guscio.sh, per la stessa ragione: quella shell parte dalla propria
+# In MSYS2 CLANGARM64, con percorso assoluto (stesso schema di build-shell.sh
+# e test-shell.sh, per la stessa ragione: quella shell parte dalla propria
 # home, non da qui):
-#   MSYSTEM=CLANGARM64 /c/msys64/usr/bin/bash.exe -lc "bash <radice-del-progetto>/app/scripts/confeziona-release.sh"
+#   MSYSTEM=CLANGARM64 /c/msys64/usr/bin/bash.exe -lc "bash <radice-del-progetto>/app/scripts/package-release.sh"
 #
 # Legge app/release/contenuto.txt (l'elenco misurato, vedi SFOLTIMENTO.md
 # accanto) e non decide da se' cosa entra nel pacchetto. Cio' che l'elenco
@@ -153,7 +153,7 @@ DIST_DIR="$(cd "$ROOT/.." && pwd)/${NOME}-dist"
 ARCHIVIO="$DIST_DIR/${NOME}-${VERSIONE}.zip"
 
 echo "=== 1. costruzione del guscio (Habumi.exe)"
-bash "$ROOT/app/scripts/build-guscio.sh"
+bash "$ROOT/app/scripts/build-shell.sh"
 
 echo "=== 2. costruzione dell'initramfs"
 # build-android-initramfs.sh vuole un host aarch64 vero: controlla uname -m e

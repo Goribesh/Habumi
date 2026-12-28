@@ -894,7 +894,7 @@ bool mappa_salva(Mappa *m, const char *percorso, char *errore, size_t errore_n)
      *
      * I commenti in testa al file che c'era si riemettono tali e quali: senza,
      * il primo "impara un tasto" cancellava in silenzio le sei righe che
-     * documentano il formato in runtime/keymaps/generico.txt, e con loro
+     * documentano il formato in runtime/keymaps/default.txt, e con loro
      * qualunque annotazione dell'utente. L'intestazione fissa serve solo
      * quando non c'era niente da conservare. */
     if (testa) {

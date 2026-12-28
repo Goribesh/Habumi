@@ -18,7 +18,7 @@
  *
  * NIENTE windows.h, NIENTE Winsock, NIENTE header del guscio: solo <stdint.h>,
  * <stdbool.h> e <stddef.h>. Non e' una promessa affidata a un commento, e'
- * verificata a ogni esecuzione: la riga di app/scripts/test-guscio.sh compila
+ * verificata a ogni esecuzione: la riga di app/scripts/test-shell.sh compila
  * test-appunti-trama.c insieme AL SOLO appunti-trama.c. Il giorno che questo
  * modulo cominciasse a chiamare il registro o un socket, quella prova non
  * compilerebbe piu'. E' la stessa proprieta' che winq-coda difende verso QEMU.

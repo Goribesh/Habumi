@@ -210,7 +210,7 @@ int vm_argomenti(const Config *c, char *buf, int max)
          *   fixed-settings=off + buffer 30 ms + 2,5 ms    0%        0,0425
          * Provate e SCARTATE con la stessa misura: buffer da 200 ms con timer
          * a 5 ms (63%, peggio del doppio -- un buffer host GRANDE affama il
-         * guest) e il backend sdl (42%). Tabella in app/GUSCIO.md. */
+         * guest) e il backend sdl (42%). Tabella in app/SHELL.md. */
         audio_frammento);
 
     if (n < 0 || n >= max) {

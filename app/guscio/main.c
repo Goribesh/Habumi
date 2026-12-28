@@ -137,7 +137,7 @@ static char mappa_menu_percorsi[MAPPA_MENU_MAX][MAX_PATH];
  * anche il valore giusto: la risoluzione del guest si decide una volta, prima
  * che la finestra di Android esista, quindi la densita' dello schermo primario
  * all'avvio e' l'unica informazione disponibile. Su piu' schermi con scale
- * diverse questo e' un limite, ed e' dichiarato in app/GUSCIO.md. */
+ * diverse questo e' un limite, ed e' dichiarato in app/SHELL.md. */
 static void configurazione_risolta(Config *c)
 {
     char percorso[MAX_PATH];

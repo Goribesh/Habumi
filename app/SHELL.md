@@ -8,7 +8,7 @@
 
 Il supervisore Win32 che avvia QEMU con Android dentro, mostra i suoi progressi, e lo spegne pulito comunque lo si chieda -- da un bottone, da una finestra, o da Windows stesso.
 
-Sorgenti in `app/guscio/`, compilati in `runtime/bin/Habumi.exe` da `app/scripts/build-guscio.sh`.
+Sorgenti in `app/guscio/`, compilati in `runtime/bin/Habumi.exe` da `app/scripts/build-shell.sh`.
 
 ## Cos'e' e cosa non e'
 
@@ -26,11 +26,11 @@ Toolchain: `clang -std=c11 -Wall -Werror`, sempre dentro MSYS2 CLANGARM64 -- in 
 
 ```bash
 # compila runtime/bin/Habumi.exe
-MSYSTEM=CLANGARM64 /c/msys64/usr/bin/bash.exe -lc "bash <radice>/app/scripts/build-guscio.sh"
+MSYSTEM=CLANGARM64 /c/msys64/usr/bin/bash.exe -lc "bash <radice>/app/scripts/build-shell.sh"
 
 # le prove senza VM: registro, config, vm, dpi, adb, apk, file, rilascio, archivio,
 # appunti-trama, varianti, dati
-MSYSTEM=CLANGARM64 /c/msys64/usr/bin/bash.exe -lc "bash <radice>/app/scripts/test-guscio.sh"
+MSYSTEM=CLANGARM64 /c/msys64/usr/bin/bash.exe -lc "bash <radice>/app/scripts/test-shell.sh"
 ```
 
 Esito atteso della seconda riga (**556** prove in tutto, al ):
@@ -61,7 +61,7 @@ tutti i numeri elencati -- `test-vm` da 55 a 77, `test-config` da 55 a 60, e due
 nuove, `test-varianti` e `test-dati` -- senza che nessuno tornasse a sommare. Corretto il
 , ricontando con lo stesso comando invece che a mente: **556**.
 
-**Le dipendenze dichiarate in `test-guscio.sh` sono la documentazione ESEGUIBILE dei confini.**
+**Le dipendenze dichiarate in `test-shell.sh` sono la documentazione ESEGUIBILE dei confini.**
 Ogni prova linka solo i moduli che il suo modulo ha diritto di usare: se `rilascio.c` cominciasse
 a chiamare `vm_stato()`, la sua prova **non compilerebbe**. E' cosi' che «`rilascio.c` non dipende
 da `vm.c`» resta vero invece di restare scritto in un commento.
@@ -182,7 +182,7 @@ al codice per ottenerla, e infatti e' stata trovata per necessita', non progetta
 - *Ucciso DOPO che la chiusura e' stata segnalata* (l'utente chiude la finestra di Android, il guscio muore prima di finire lo spegnimento): l'evento e' gia' stato letto, ma il guscio non c'e' piu' per portare a termine `adb_spegni`/attendere QEMU. La scadenza di 30 s armata da `winq` stesso scatta: la guardia in QEMU esce da sola. Misurato: **31,24 s** dal `WM_CLOSE`, nessuno zombie.
 - *Ucciso PRIMA che l'utente chiuda* la finestra di Android: l'evento con nome muore insieme al processo del guscio (nessun altro ne tiene una maniglia aperta). Quando l'utente chiude poi la finestra, `winq_segnala_chiusura` prova ad aprire un evento che non esiste piu', fallisce, e ricade sul vecchio comportamento -- `qmp_quit` diretto. Misurato: uscita DURA in **1,15 s**. Non peggio di prima del guscio, ma non protetto: vedi "Limiti dichiarati".
 
-*Per confronto, senza guscio* (`guest/scripts/avvia-android.ps1`, che chiama `qmp_quit` direttamente su `WM_CLOSE`, come sempre): uscita dura in **1,51 s**. E' il ramo che il lanciatore vecchio esercita sempre, e per questo resta nel repository (vedi la nota in testa al file).
+*Per confronto, senza guscio* (`guest/scripts/start-android.ps1`, che chiama `qmp_quit` direttamente su `WM_CLOSE`, come sempre): uscita dura in **1,51 s**. E' il ramo che il lanciatore vecchio esercita sempre, e per questo resta nel repository (vedi la nota in testa al file).
 
 **Windows si spegne.** Sezione a se', perche' e' l'ultima via aggiunta e la piu' delicata da provare: vedi sotto.
 
@@ -1004,7 +1004,7 @@ Ognuna col sintomo prima della causa: e' cio' che si vede prima di sapere.
 
 **L'evento con nome muore col guscio.** Se il guscio e' gia' morto quando l'utente chiude la finestra di Android, `winq_segnala_chiusura` non trova piu' l'evento (nessun altro processo ne tiene una maniglia), e si ricade sull'uscita dura -- non peggio di prima del guscio, ma non protetto da esso. Vedi "il guscio muore" sopra per i due tempi misurati.
 
-**`guest/logs/qemu-stderr.log` non viene mai scritto sul percorso del guscio.** Quel file lo scrive solo `avvia-android.ps1`, con `-RedirectStandardError`. Il guscio cattura lo stdout/stderr di QEMU con un tubo proprio, verso il registro interno (`vm_thread_stderr_corpo`): cercare quel file dopo un avvio col guscio non lo trova mai, per progetto, non per un difetto.
+**`guest/logs/qemu-stderr.log` non viene mai scritto sul percorso del guscio.** Quel file lo scrive solo `start-android.ps1`, con `-RedirectStandardError`. Il guscio cattura lo stdout/stderr di QEMU con un tubo proprio, verso il registro interno (`vm_thread_stderr_corpo`): cercare quel file dopo un avvio col guscio non lo trova mai, per progetto, non per un difetto.
 
 **La rotazione richiede DUE cose, non una.** Scambiare framebuffer (larghezza/altezza) non basta: Android non si riconfigura da se' in risposta all'hotplug del virtio-gpu, in questa immagine e con questo kernel. Serve anche `user_rotation` via adb (vedi sopra). Punto aperto: perche' il guest ignori `VIRTIO_GPU_EVENT_DISPLAY` non e' noto.
 
@@ -1330,13 +1330,13 @@ cancella. Un file a meta' non deve mai poter sembrare un'immagine buona.
 
 ### Due buchi di metodo, validi per tutto il progetto e non solo per questa funzione
 
-**`app/scripts/test-guscio.sh` compila una suite per volta, e ogni suite
+**`app/scripts/test-shell.sh` compila una suite per volta, e ogni suite
 dichiara i propri moduli: puo' essere tutta verde mentre il PRODOTTO non
 collega.** E' successo durante questo lavoro: tutte le suite verdi e
-`build-guscio.sh` fermo su `undefined symbol: var_da_testo`, perche' lo
+`build-shell.sh` fermo su `undefined symbol: var_da_testo`, perche' lo
 script di build non era stato aggiornato per collegare il nuovo modulo
-`varianti.c`. Chi aggiunge un modulo lancia ANCHE `build-guscio.sh`, non solo
-`test-guscio.sh`.
+`varianti.c`. Chi aggiunge un modulo lancia ANCHE `build-shell.sh`, non solo
+`test-shell.sh`.
 
 **Questo checkout ha `core.autocrlf` attivo: un `grep` sul file nell'albero
 di lavoro puo' mostrare CR che nel commit NON ci sono.** La verifica di ASCII
@@ -1461,7 +1461,7 @@ Il prodotto funziona ed e' provato, ma **non e' mai stato installato da nessuno 
 sviluppa**, gira su una macchina sola, e porta limiti dichiarati: niente firma del codice,
 nessun aggiornamento automatico, licenze delle DLL di MSYS2 da completare. Uno 0.x invita a
 segnalare i difetti; un 1.0 promette una stabilita' che nessuno ha ancora potuto smentire.
-La versione sta in **un posto solo**, in cima a `confeziona-release.sh`, con questa ragione
+La versione sta in **un posto solo**, in cima a `package-release.sh`, con questa ragione
 scritta accanto.
 
 ### Cosa viaggia e cosa si scarica
@@ -1471,7 +1471,7 @@ scritta accanto.
 | `kernel-guest-arm64`, `initramfs.img` | sono nostri e non esistono a monte |
 | `qemu-nostro.exe` + DLL e `share/` **sfoltiti** | nostro (QEMU + `winq`), e le sue dipendenze |
 | `Habumi.exe`, `adb.exe` e le due DLL | il guscio e gli strumenti |
-| `empty-data.zip`, `config.txt`, `mappe/generico.txt` | i dati di partenza |
+| `empty-data.zip`, `config.txt`, `mappe/default.txt` | i dati di partenza |
 | `README.txt` (in CRLF), `LICENSES/` | la GPL di QEMU non e' facoltativa |
 
 **Non viaggiano**: `system.img` (728 MB di zip) e `vendor.img` (77 MB). Sono vergini
@@ -1489,7 +1489,7 @@ taglio sta accanto alla voce, dentro quell'elenco.
 ### Il confezionamento
 
 ```bash
-MSYSTEM=CLANGARM64 /c/msys64/usr/bin/bash.exe -lc "bash <radice>/app/scripts/confeziona-release.sh"
+MSYSTEM=CLANGARM64 /c/msys64/usr/bin/bash.exe -lc "bash <radice>/app/scripts/package-release.sh"
 ```
 
 Il copione **costruisce** guscio e initramfs invece di raccogliere quello che trova (un
@@ -1547,7 +1547,7 @@ deterministico dell'accensione, e riprovare non aiuta.
 | `/data` creato da solo | 4 GB da `empty-data.zip` |
 | avvio al launcher senza nessuna immagine nel pacchetto | `sys.boot_completed=1`, `QuickstepLauncher` in cima |
 | l'HAL audio dei 19 KB aggancia anche dal pacchetto | `HAL frame count: 4096` |
-| appunti, dma_heap, EGL, mappa dei tasti | `com.godziller.habumi.clipboard`, `/dev/dma_heap/system`, `mesa`, `generico.txt` |
+| appunti, dma_heap, EGL, mappa dei tasti | `com.godziller.habumi.clipboard`, `/dev/dma_heap/system`, `mesa`, `default.txt` |
 | il copione e' riproducibile | due giri di fila, stesso elenco di file |
 | il verdetto nuovo | riprodotta la condizione vera (`guest/logs` come file), registro alla mano |
 | **tocco, rotazione, audio e appunti dal pacchetto** | provati **a mano** sul pacchetto scompattato: funzionano. E' l'unica prova che poteva giudicare le DLL sfoltite, perche' nessun copione le esercita |

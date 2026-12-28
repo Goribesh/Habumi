@@ -12,7 +12,7 @@ are recorded in RUNTIME-INVENTORY.json in this folder:
   - 1 DLL (libvirglrenderer-1.dll): rebuilt from the pinned native renderer
     source offer (VIRGLRENDERER-COPYING.txt).
   - 1 DLL (opengl32.dll): attributed to mmozeiko/build-mesa26.2.4
-    (MESA-NOTA.txt).
+    (MESA-NOTE.txt).
 
 All 102 distinct license text files referenced by RUNTIME-INVENTORY.json are
 present under app\release\LICENSES\ (including MSYS2\ and MSYS2\common\).

@@ -18,7 +18,7 @@ function Build-Package([string]$Name,[string]$Version,[string]$ExeText,[switch]$
     Write-Bytes (Join-Path $source 'runtime/bin/Habumi.exe') ([Text.Encoding]::UTF8.GetBytes($ExeText+'-runtime'))
     Write-Bytes (Join-Path $source 'runtime/bin/qemu-nostro.exe') ([byte[]](1,2,3,4))
     Write-Bytes (Join-Path $source 'runtime/bin/config.txt') ([Text.Encoding]::UTF8.GetBytes('package-default-must-not-install'))
-    Write-Bytes (Join-Path $source 'runtime/keymaps/generico.txt') ([Text.Encoding]::UTF8.GetBytes('package-map-must-not-install'))
+    Write-Bytes (Join-Path $source 'runtime/keymaps/default.txt') ([Text.Encoding]::UTF8.GetBytes('package-map-must-not-install'))
     Write-Bytes (Join-Path $source 'runtime/empty-data.zip') ([byte[]](9,8,7))
     Write-Bytes (Join-Path $source 'runtime/share/qemu/bios.bin') ([byte[]](5,6,7))
     Write-Bytes (Join-Path $source 'guest/images/kernel-guest-arm64') ([byte[]](11,12))
@@ -37,7 +37,7 @@ function New-Profile([string]$Path){
     Write-Bytes (Join-Path $Path 'runtime/bin/Habumi.exe') ([Text.Encoding]::UTF8.GetBytes('old-runtime'))
     Write-Bytes (Join-Path $Path 'runtime/bin/qemu-nostro.exe') ([byte[]](0,0))
     Write-Bytes (Join-Path $Path 'runtime/bin/config.txt') ([Text.Encoding]::UTF8.GetBytes('user-config'))
-    Write-Bytes (Join-Path $Path 'runtime/keymaps/generico.txt') ([Text.Encoding]::UTF8.GetBytes('user-keymap'))
+    Write-Bytes (Join-Path $Path 'runtime/keymaps/default.txt') ([Text.Encoding]::UTF8.GetBytes('user-keymap'))
     Write-Bytes (Join-Path $Path 'guest/images/android/data.img') ([Text.Encoding]::UTF8.GetBytes('user-data'))
     Write-Bytes (Join-Path $Path 'guest/logs/session.log') ([Text.Encoding]::UTF8.GetBytes('user-log'))
     [IO.File]::WriteAllText((Join-Path $Path 'release-profile.json'),(@{Version='0.3.0-rc.1'}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
@@ -51,7 +51,7 @@ $result=Install-HabumiUpdate -ProfileRoot $profile -ArchivePath $package.Zip -Ex
 Assert-Update ($result.Version -eq '0.3.0') 'Install did not report new version.'
 Assert-Update ([IO.File]::ReadAllText((Join-Path $profile 'runtime/bin/Habumi.exe')) -eq 'release-utf8-ell-runtime') 'Software file was not installed.'
 Assert-Update ([IO.File]::ReadAllText((Join-Path $profile 'runtime/bin/config.txt')) -eq 'user-config') 'User config changed.'
-Assert-Update ([IO.File]::ReadAllText((Join-Path $profile 'runtime/keymaps/generico.txt')) -eq 'user-keymap') 'User keymap changed.'
+Assert-Update ([IO.File]::ReadAllText((Join-Path $profile 'runtime/keymaps/default.txt')) -eq 'user-keymap') 'User keymap changed.'
 Assert-Update ([IO.File]::ReadAllText((Join-Path $profile 'guest/images/android/data.img')) -eq 'user-data') 'Guest data changed.'
 Assert-Update ([IO.File]::ReadAllText((Join-Path $profile 'guest/logs/session.log')) -eq 'user-log') 'Guest logs changed.'
 $saved=Join-Path $result.Previous 'previous/runtime/bin/Habumi.exe'

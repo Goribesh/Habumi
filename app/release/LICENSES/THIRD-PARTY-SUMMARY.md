@@ -16,7 +16,7 @@ Per-file copyright-holder harvesting and full MSYS2 corresponding-source archivi
 | --- | --- | --- | --- | --- | --- |
 | `Android SDK Platform-Tools` | `37.0.0-14910828` | `AdbWinApi.dll`, `AdbWinUsbApi.dll` | See notice | VERIFIED - identical to installed Android SDK Platform-Tools 37.0.0 | `ANDROID-PLATFORM-TOOLS-NOTICE.txt` |
 | `Habumi native renderer / pinned upstream e80354b8` | `1.3.0 + native WSI patches` | `libvirglrenderer-1.dll` | MIT | REBUILT - isolated pinned-source release build | `VIRGLRENDERER-COPYING.txt` |
-| `mmozeiko/build-mesa26.2.4` | `26.2.4` | `opengl32.dll` | See notice | MAINTAINER-VERIFIED - release-profile Mesa attribution provided | `MESA-NOTA.txt` |
+| `mmozeiko/build-mesa26.2.4` | `26.2.4` | `opengl32.dll` | See notice | MAINTAINER-VERIFIED - release-profile Mesa attribution provided | `MESA-NOTE.txt` |
 
 ## MSYS2 CLANGARM64 DLLs (104 DLLs / 83 packages)
 

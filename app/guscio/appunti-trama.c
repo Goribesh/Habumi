@@ -13,7 +13,7 @@
  *
  * QUATTRO INCLUDE E BASTA, e sono tutti della libreria standard. Non e' una
  * preferenza di stile: e' la ragione per cui questo file si compila da solo in
- * test-guscio.sh, e per cui l'ordine dei byte e il confine fra due trame si
+ * test-shell.sh, e per cui l'ordine dei byte e il confine fra due trame si
  * verificano senza accendere un emulatore. Il primo #include di windows.h
  * scritto qui dentro spegne quella prova.
  *

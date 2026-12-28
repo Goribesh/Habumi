@@ -162,7 +162,7 @@ runtime DLLs are inventoried in `app/release/LICENSES/RUNTIME-INVENTORY.json`
 with all 102 distinct license references present on disk, but per-file
 copyright and full dependency-source review remain open (including `gmp` GPL
 version mapping and `lz4` library-vs-tool scope). See
-`app/release/LICENSES/DLL-MSYS2-NOTA.txt` and [NOTICE.md](NOTICE.md).
+`app/release/LICENSES/DLL-MSYS2-NOTE.txt` and [NOTICE.md](NOTICE.md).
 
 **The first run depends on Waydroid's image servers.** Android system and vendor
 images are downloaded rather than redistributed, with their published hashes

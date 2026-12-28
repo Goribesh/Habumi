@@ -328,10 +328,10 @@ per sovrascriverlo).
 ## Prova d'avvio
 
 ```
-powershell -NoProfile -ExecutionPolicy Bypass -File "guest\scripts\avvia-android.ps1" -Eseguibile runtime/bin/qemu-nostro.exe
+powershell -NoProfile -ExecutionPolicy Bypass -File "guest\scripts\start-android.ps1" -Eseguibile runtime/bin/qemu-nostro.exe
 ```
 
-`avvia-android.ps1` ha ricevuto un nuovo parametro `-Eseguibile` (default
+`start-android.ps1` ha ricevuto un nuovo parametro `-Eseguibile` (default
 `runtime/bin/qemu-system-aarch64.exe`, il binario di pacman, che resta il
 termine di confronto A/B) usato in `Start-Process -FilePath`; nessun'altra
 struttura dello script e' stata toccata.
@@ -387,6 +387,6 @@ Rieseguire `bash qemu/scripts/build-qemu.sh`:
 
 - `qemu/scripts/build-qemu.sh` (nuovo)
 - `qemu/QEMU-BUILD.md` (nuovo, questo file)
-- `guest/scripts/avvia-android.ps1` (parametro `-Eseguibile`)
+- `guest/scripts/start-android.ps1` (parametro `-Eseguibile`)
 - `runtime/bin/qemu-nostro.exe` (nuovo, non tracciato se il repo esclude i
   binari di runtime — verificare `.gitignore`)

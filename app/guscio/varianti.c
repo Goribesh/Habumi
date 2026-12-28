@@ -12,7 +12,7 @@
  * rispetta. Qui c'e' solo il come.
  *
  * SOLO LIBRERIA STANDARD, come appunti-trama.c: e' la ragione per cui questo
- * file si compila e si prova da solo in test-guscio.sh (riga delle dipendenze
+ * file si compila e si prova da solo in test-shell.sh (riga delle dipendenze
  * vuota), senza VM e senza emulatore. Il primo #include di windows.h scritto
  * qui dentro spegnerebbe quella prova.
  *

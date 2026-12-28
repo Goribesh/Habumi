@@ -252,7 +252,7 @@ bool mappa_impara_raggio(const Mappa *m, int *misurato, int *usato);
  * TESTA al file esistente (le righe che iniziano con '#' prima della prima riga
  * di dati) e riemettendolo in cima al file nuovo. Senza, il primo "impara un
  * tasto" cancellava in silenzio le sei righe che documentano il formato in
- * runtime/keymaps/generico.txt, e qualunque annotazione dell'utente.
+ * runtime/keymaps/default.txt, e qualunque annotazione dell'utente.
  *
  * Se il file non esiste, o non ha commenti in testa, si scrive l'intestazione
  * fissa. I commenti in MEZZO e in CODA non si conservano, e nemmeno una riga di

@@ -1,8 +1,8 @@
 #!/bin/bash
-# app/scripts/build-guscio.sh -- compila Habumi.exe.
+# app/scripts/build-shell.sh -- compila Habumi.exe.
 #
 # In MSYS2 CLANGARM64, con percorso assoluto:
-#   MSYSTEM=CLANGARM64 /c/msys64/usr/bin/bash.exe -lc "bash <radice-del-progetto>/app/scripts/build-guscio.sh"
+#   MSYSTEM=CLANGARM64 /c/msys64/usr/bin/bash.exe -lc "bash <radice-del-progetto>/app/scripts/build-shell.sh"
 #
 # -mwindows: nessuna finestra di console all'avvio. Il guscio ha la propria
 # finestra, e una console che lampeggia dietro sarebbe solo confusione.
@@ -20,7 +20,7 @@ cd "$(dirname "$0")/../guscio"
 # WinHttp*/BCrypt* invece che su un errore che nomini la libreria.
 #
 # QUESTO ELENCO VA TENUTO IN PARI A MANO, e le prove NON se ne accorgono.
-# test-guscio.sh compila una suite per volta, e ogni suite dichiara i propri
+# test-shell.sh compila una suite per volta, e ogni suite dichiara i propri
 # moduli: puo' quindi essere tutta verde mentre il PRODOTTO non collega. E'
 # successo il 08/08/2026 aggiungendo varianti.c, che config.c chiama: tredici
 # suite verdi e questo comando fermo su

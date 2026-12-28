@@ -9,7 +9,7 @@
 /* varianti.h -- quale immagine di Android si avvia, e cosa manca per avviarla.
  *
  * MODULO PURO: niente Win32, niente rete, nessun altro modulo del guscio.
- * In test-guscio.sh la riga delle dipendenze e' vuota, ed e' quel confine reso
+ * In test-shell.sh la riga delle dipendenze e' vuota, ed e' quel confine reso
  * eseguibile: il giorno che questo file aprisse una connessione o chiamasse il
  * registro, la sua prova non compilerebbe. */
 #ifndef VARIANTI_H
