@@ -1,13 +1,12 @@
-# Costruisce da zero tutto il necessario per eseguire l'emulatore, e lascia
-# in runtime/ una directory autonoma.
+# Builds everything needed to run the emulator from scratch and leaves a
+# self-contained directory in runtime/.
 #
-# Idempotente: rieseguirlo su un albero gia' pronto non ricostruisce nulla
-# inutilmente e non riapplica le patch.
+# Idempotent: re-running on an already-built tree skips redundant work and
+# does not re-apply patches.
 #
-# Cosa NON fa: non installa MSYS2 e non tocca l'installazione MSYS2. Se la
-# toolchain manca, si ferma dicendo quale comando eseguire. La ragione e' che
-# quei comandi richiedono elevazione e vanno visti dall'utente, non
-# nascosti in uno script.
+# What it does NOT do: it does not install or modify MSYS2. If toolchain pieces
+# are missing, it stops and prints the pacman command to run so privileged
+# changes stay visible to the user.
 
 param(
     [string]$Root    = (Resolve-Path (Join-Path $PSScriptRoot '..\..')),
@@ -28,15 +27,15 @@ $bash = Join-Path $MsysDir 'usr\bin\bash.exe'
 $clangBin = Join-Path $MsysDir 'clangarm64\bin'
 
 function Step($msg) { Write-Host "`n=== $msg" -ForegroundColor Cyan }
-function Die($msg)  { Write-Host "FERMO: $msg" -ForegroundColor Red; exit 1 }
+function Die($msg)  { Write-Host "STOP: $msg" -ForegroundColor Red; exit 1 }
 
 # --- 1. toolchain ------------------------------------------------------------
 
-Step 'Verifica della toolchain'
+Step 'Checking toolchain'
 
 if (-not (Test-Path $bash)) {
     Die @"
-MSYS2 assente in $MsysDir. Installalo con:
+MSYS2 missing at $MsysDir. Install it with:
 
     winget install MSYS2.MSYS2
 "@
@@ -56,14 +55,14 @@ $required = @{
 
 $missing = @()
 foreach ($file in $required.Keys) {
-    # meson e' uno script senza estensione: si cerca con e senza .exe
+    # meson is a script without an extension: match with and without .exe
     $hit = @(Get-ChildItem -Path $clangBin -Filter "$file*" -ErrorAction SilentlyContinue)
     if (-not $hit) { $missing += $required[$file] }
 }
 if ($missing.Count -gt 0) {
     $pkgs = ($missing | Sort-Object -Unique) -join ' '
     Die @"
-Pacchetti MSYS2 mancanti. Nella shell CLANGARM64:
+Missing MSYS2 packages. In the CLANGARM64 shell run:
 
     pacman -S --needed $pkgs
 "@
@@ -76,108 +75,106 @@ $clangTgt = (& $bash -lc "clang --version | sed -n 's/^Target: //p'")
 "clang : $clangVer"
 "target: $clangTgt"
 if ($clangTgt -notmatch 'aarch64') {
-    Die "clang non ha come target aarch64: la build sarebbe emulata."
+    Die "clang does not target aarch64: the build would be emulated."
 }
 
-# --- 2. sorgenti del ponte ---------------------------------------------------
+# --- 2. bridge sources -------------------------------------------------------
 
-Step 'Sorgenti del ponte grafico'
+Step 'Graphics bridge sources'
 
 if (-not (Test-Path (Join-Path $fork 'meson.build'))) {
-    "clono $forkUrl ramo $forkBranch"
+    "cloning $forkUrl branch $forkBranch"
     git clone --branch $forkBranch --depth 1 $forkUrl $fork
-    if ($LASTEXITCODE -ne 0) { Die "clone non riuscito" }
+    if ($LASTEXITCODE -ne 0) { Die "clone failed" }
 } else {
-    "gia' presente: $fork"
+    "already present: $fork"
 }
 
 $forkCommit = (git -C $fork rev-parse --short HEAD)
 $forkRef    = (git -C $fork branch --show-current)
-"ramo $forkRef commit $forkCommit"
+"branch $forkRef commit $forkCommit"
 
-# --- 3. patch ---------------------------------------------------------------
+# --- 3. patches --------------------------------------------------------------
 
-Step 'Patch ai sorgenti di terze parti'
+Step 'Third-party source patches'
 
-# Le patch non sono opzionali: senza la prima il codice non compila con
-# clang 22, senza la seconda ogni percorso che dipende da THREAD_SYNC
-# fallisce — e QEMU quel flag lo passa da se'.
+# Required: without the first patch clang 22 fails to compile; without the
+# second patch every THREAD_SYNC path (passed automatically by QEMU) fails.
 foreach ($p in (Get-ChildItem $patches -Filter '*.patch' | Sort-Object Name)) {
-    # --reverse --check riesce solo se la patch e' gia' applicata: e' il modo
-    # di rendere idempotente il passo senza tenere uno stato a parte.
+    # --reverse --check succeeds only if already applied (idempotent check).
     git -C $fork apply --reverse --check $p.FullName 2>$null
     if ($LASTEXITCODE -eq 0) {
-        "  $($p.Name): gia' applicata"
+        "  $($p.Name): already applied"
         continue
     }
     git -C $fork apply --check $p.FullName 2>$null
     if ($LASTEXITCODE -ne 0) {
-        Die "$($p.Name) non si applica ne' risulta applicata. L'albero e' in uno stato inatteso."
+        Die "$($p.Name) neither applies nor appears applied. Unexpected tree state."
     }
     git -C $fork apply $p.FullName
-    if ($LASTEXITCODE -ne 0) { Die "applicazione di $($p.Name) non riuscita" }
-    "  $($p.Name): applicata"
+    if ($LASTEXITCODE -ne 0) { Die "failed to apply $($p.Name)" }
+    "  $($p.Name): applied"
 }
 
-# --- 4. build del ponte -----------------------------------------------------
+# --- 4. bridge build ---------------------------------------------------------
 
-Step 'Build del ponte'
+Step 'Building bridge'
 
 $buildDir = Join-Path $fork 'builddir'
 if ($Rebuild -and (Test-Path $buildDir)) {
-    "rimuovo $buildDir su richiesta (-Rebuild)"
+    "removing $buildDir (-Rebuild)"
     Remove-Item -Recurse -Force $buildDir
 }
 
 $uFork = (& $bash -lc "cygpath -u '$fork'").Trim()
 if (-not (Test-Path (Join-Path $buildDir 'build.ninja'))) {
     & $bash -lc "cd '$uFork' && meson setup builddir -Dvenus=true -Dvideo=true -Dtests=false -Dbuildtype=release"
-    if ($LASTEXITCODE -ne 0) { Die "meson setup non riuscito" }
+    if ($LASTEXITCODE -ne 0) { Die "meson setup failed" }
 }
 & $bash -lc "cd '$uFork' && ninja -C builddir"
-if ($LASTEXITCODE -ne 0) { Die "compilazione non riuscita" }
+if ($LASTEXITCODE -ne 0) { Die "build failed" }
 
-if (-not (Test-Path $bridge)) { Die "la build non ha prodotto $bridge" }
+if (-not (Test-Path $bridge)) { Die "build did not produce $bridge" }
 
 . (Join-Path $Root 'research\scripts\env-check.ps1')
 $arch = Get-BinaryArch $bridge
-"ponte : $bridge [$arch]"
-if ($arch -ne 'ARM64') { Die "il ponte non e' ARM64 ($arch)" }
+"bridge: $bridge [$arch]"
+if ($arch -ne 'ARM64') { Die "bridge is not ARM64 ($arch)" }
 
-# --- 5. runtime autonomo ----------------------------------------------------
+# --- 5. self-contained runtime -----------------------------------------------
 
-Step 'Assemblaggio del runtime'
+Step 'Assembling runtime'
 
 python (Join-Path $PSScriptRoot 'assemble_runtime.py') `
     --msys $MsysDir --bridge $bridge --out $runtime
-if ($LASTEXITCODE -ne 0) { Die "assemblaggio del runtime non riuscito" }
+if ($LASTEXITCODE -ne 0) { Die "runtime assembly failed" }
 
-# --- 6. verifica ------------------------------------------------------------
+# --- 6. verification ---------------------------------------------------------
 
-Step 'Verifica del runtime'
+Step 'Verifying runtime'
 
 $qemu = Join-Path $runtime 'bin\qemu-system-aarch64.exe'
 $ver = (& $qemu --version | Select-Object -First 1)
 "qemu  : $ver"
 
 $accel = (& $qemu -accel help) -join ' '
-if ($accel -notmatch 'whpx') { Die "questo qemu non ha l'acceleratore whpx" }
-"accel : whpx presente"
+if ($accel -notmatch 'whpx') { Die "this qemu lacks the whpx accelerator" }
+"accel : whpx present"
 
 $venus = (& $qemu -device virtio-gpu-gl-pci,help 2>&1) -join "`n"
-if ($venus -notmatch 'venus=') { Die "virtio-gpu-gl-pci non espone venus=" }
-"venus : opzione presente"
+if ($venus -notmatch 'venus=') { Die "virtio-gpu-gl-pci does not expose venus=" }
+"venus : option present"
 
-Write-Host "`nPRONTO." -ForegroundColor Green
+Write-Host "`nREADY." -ForegroundColor Green
 @"
-Runtime autonomo in: $runtime
-  bin\qemu-system-aarch64.exe   qemu ARM64 nativo, whpx, venus
-  bin\libvirglrenderer-1.dll    il nostro ponte, con Venus e lo shim Win32
-  share\qemu\                   firmware e dati
+Self-contained runtime in: $runtime
+  bin\qemu-system-aarch64.exe   native ARM64 qemu, whpx, venus
+  bin\libvirglrenderer-1.dll    our bridge, Venus and Win32 shim
+  share\qemu\                   firmware and data
 
-Prova rapida (serve un'immagine guest ARM64):
+Quick test (requires an ARM64 guest image):
   runtime\bin\qemu-system-aarch64.exe -M virt -accel whpx -cpu host -m 3072 -smp 4 ``
     -bios runtime\share\qemu\edk2-aarch64-code.fd ``
     -device virtio-gpu-gl-pci,venus=on,blob=on,hostmem=256M ``
-    -display egl-headless -cdrom <immagine.iso> -serial stdio
+    -display egl-headless -cdrom <image.iso> -serial stdio
 "@
