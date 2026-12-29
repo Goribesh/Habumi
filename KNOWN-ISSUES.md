@@ -1,8 +1,9 @@
 # Known issues
 
-This page describes known limits of the
-[0.3.0-rc.5 prerelease](https://github.com/Goribesh/Habumi/releases/tag/0.3.0-rc.5).
+This page describes known limits of
+[Habumi 0.3.0](https://github.com/Goribesh/Habumi/releases/tag/0.3.0).
 Historical observations are identified as such. Package checks are recorded in
+[the 0.3.0 release readiness record](docs/RELEASE-READINESS-0.3.0.md),
 [the RC5 readiness and `0.3.0` triage](docs/RELEASE-READINESS-0.3.0-rc.5.md),
 [the RC4 validation record](docs/RELEASE-READINESS-0.3.0-rc.4.md), and
 [the development checkpoint](docs/DEVELOPMENT-STATUS.md).
@@ -144,17 +145,18 @@ December) confirmed strict data isolation and marker preservation alongside
 first-run UI download/cancel/retry dialogs over the network remain open. See
 [RELEASE-NOTES.md](RELEASE-NOTES.md).
 
-**Suspend/resume callbacks passed two consecutive S0 cycles on `0.3.0-rc.4`;
-longer cycles and hibernation remain open.** In addition to the earlier
-2.58-second A5/RC3 S0 check, `0.3.0-rc.4` resumed cleanly on the same QEMU
-process (PID `5524`) across two consecutive real Windows Modern Standby S0
-cycles on 28 December: a **5m 48s** `Lid` cycle (`350.8 s` paused) and a
-`Power Button`→`Input Mouse` cycle, with `sys.boot_completed=1`, foreground
-Home, IPC reconnect, and zero `AudioFlinger` underruns afterward. Hibernation
-(S4), repeated overnight cycles, interrupted startup/recovery, and other host
-hardware remain unvalidated. It also does not promise that the host is kept
-awake; no battery or power claim is made. See the [callback
-experiment](docs/NATIVE-VULKAN.md) and [async controls
+**Suspend/resume callbacks passed S0 cycles up to 13m 41s; hibernation (S4)
+remains open.** In addition to the earlier 2.58-second A5/RC3 S0 check,
+`0.3.0-rc.4` resumed cleanly on the same QEMU process (PID `5524`) across two
+consecutive real Windows Modern Standby S0 cycles on 28 December: a **5m 48s**
+`Lid` cycle (`350.8 s` paused) and a `Power Button`→`Input Mouse` cycle, with
+`sys.boot_completed=1`, foreground Home, IPC reconnect, and zero
+`AudioFlinger` underruns afterward. `0.3.0-rc.5` also resumed cleanly after an
+**821.5 s** (`~13m 41s`) host suspend and shut down cleanly (`5843 ms`).
+VM-active hibernation (S4), repeated overnight cycles, interrupted
+startup/recovery, and other host hardware remain unvalidated. It also does not
+promise that the host is kept awake; no battery or power claim is made. See the
+[callback experiment](docs/NATIVE-VULKAN.md) and [async controls
 report](docs/NATIVE-VULKAN.md).
 
 **One VM runs at a time.** Vanilla and Google-app variants have separate data

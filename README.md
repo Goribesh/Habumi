@@ -15,10 +15,11 @@ modifying the vendor images.
 
 ## Status — read this before you install
 
-The current prerelease is **0.3.0-rc.5** (applied GPU/display read-back,
-asynchronous app-requested orientation sync, `104` DLLs / zero AGPL-3.0,
-English runtime/IPC/logs, and `80 ms` DirectSound host buffer). It has been
-packaged and checked on one development PC; that does not establish
+The current stable release is **0.3.0** (native Qualcomm Vulkan/Venus,
+applied GPU/display read-back, asynchronous app-requested orientation sync,
+live light/dark/high-contrast themes, `104` DLLs / zero AGPL-3.0, English
+runtime/IPC/logs, and `80 ms` DirectSound host buffer). It has been packaged
+and checked on one development PC (Surface Pro 11); that does not establish
 compatibility on other devices. Read [KNOWN-ISSUES.md](KNOWN-ISSUES.md) for
 remaining limits.
 
@@ -40,15 +41,12 @@ change the bugs by itself; and **legacy Italian aliases** (`variante` in
 `config.txt` and Italian key names in key maps) remain accepted for backwards
 compatibility with older profiles, see [Language](#language) below.
 
-**[0.3.0-rc.5 prerelease](https://github.com/Goribesh/Habumi/releases/tag/0.3.0-rc.5)**
-builds on `0.3.0-rc.4` (English codebase/runtime/IPC, `104` DLLs / zero
-AGPL-3.0, `80 ms` DirectSound buffer) by adding applied GPU/display read-back
-in `More > Settings` and diagnostic exports (`G01`/`G29`), asynchronous
-app-requested orientation sync (`H03`), PS 5.1 hardening for
-`test-export-worker.ps1`, and verified `V02`/`V04`/`V05` checks. The latest
-stable release remains
-[0.2.3](https://github.com/Goribesh/Habumi/releases/tag/0.2.3). See
+**[Habumi 0.3.0](https://github.com/Goribesh/Habumi/releases/tag/0.3.0)**
+supersedes `0.2.3` as the latest stable release and consolidates `0.3.0-rc.1`
+through `0.3.0-rc.5` plus live light/dark/high-contrast theme support in the
+Apps and Export dialogs (`V07`). See
 [release notes](RELEASE-NOTES.md), the
+[0.3.0 release readiness record](docs/RELEASE-READINESS-0.3.0.md), the
 [RC5 readiness and `0.3.0` triage](docs/RELEASE-READINESS-0.3.0-rc.5.md), and
 the [RC4 validation record](docs/RELEASE-READINESS-0.3.0-rc.4.md).
 
@@ -70,7 +68,7 @@ is a real dependency, not an implementation detail.
 
 ## Install
 
-1. Download [Habumi-0.3.0-rc.5.zip](https://github.com/Goribesh/Habumi/releases/download/0.3.0-rc.5/Habumi-0.3.0-rc.5.zip), verify it against `SHA256SUMS.txt`, and unpack it into a new directory.
+1. Download [Habumi-0.3.0.zip](https://github.com/Goribesh/Habumi/releases/download/0.3.0/Habumi-0.3.0.zip), verify it against `SHA256SUMS.txt`, and unpack it into a new directory.
 2. Run **`Habumi.exe`** from the top-level folder. The launcher prepares the native graphics environment.
 
 Use a new directory. Keep older installations and Android data separately.
@@ -87,7 +85,7 @@ These measurements describe one development PC.
 
 ## What works
 
-RC3 candidate features checked on one development PC:
+0.3.0 features checked on one development PC (Surface Pro 11):
 
 - **Apps, shortcuts and file export** under `More`: list and launch installed
   Android apps, create Windows shortcuts that wait for Android readiness, and
@@ -100,8 +98,10 @@ RC3 candidate features checked on one development PC:
   scaling. Saves preserve comments and unknown keys; restart to apply settings.
 - **Fullscreen** with entry and exit in the always-available More menu
 - **On-request screenshots** saved as validated PNG files under Pictures\Habumi
-- **Manual rotation and physical touch/keyboard** checked in portrait and
-  landscape. App-requested orientation changes remain unverified.
+- **Manual rotation, app-requested orientation sync, and physical
+  touch/keyboard** checked in portrait and landscape (incl. live `Aperture`
+  `ROTATION_0 -> ROTATION_90 -> ROTATION_0` transitions). Broader game testing
+  remains open.
 - **Offline data tools** for backup, restore, recovery and diagnostic export;
   grow data from 4 to 16 GiB with software emulation while retaining the
   original until verification
@@ -132,7 +132,7 @@ Android SDK build-tools and a JDK.
 
 ```bash
 bash app/scripts/build-shell.sh    # the shell application
-bash app/scripts/test-shell.sh     # 15 test suites, no VM needed
+bash app/scripts/test-shell.sh     # 16 test suites, no VM needed
 ```
 
 QEMU is built separately; the patches that add the `winq` display backend are in

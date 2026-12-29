@@ -1,5 +1,57 @@
 # Release notes
 
+## 0.3.0 — Stable native Qualcomm Vulkan release
+
+First stable release of the native Qualcomm Vulkan / Venus generation of
+Habumi, superseding `0.2.3` as the latest stable release and consolidating
+`0.3.0-rc.1` through `0.3.0-rc.5` plus the live theme update in `f420ea7`
+(released unsigned; see [0.3.0 release readiness](docs/RELEASE-READINESS-0.3.0.md)
+for full disclosures):
+
+- **Native Qualcomm Vulkan / Venus graphics**, compact right toolbar,
+  fullscreen toggle, on-demand validated PNG screenshots, offline data tools
+  (`backup`/`restore`/`recover`/`grow` 4 → 16 GiB via TCG), app library,
+  Windows app shortcuts, verified shared-storage export, and manual staged
+  updates with rollback.
+- **English codebase, runtime, logs, and IPC** (`habumi-qemu.exe`,
+  `shell.log`/`serial.log`, `HabumiShell.*`, `app/shell/`). Legacy `variante`
+  config key and Italian key-map aliases remain accepted.
+- **104-DLL runtime closure with zero AGPL-3.0 dependencies:** QEMU built with
+  `--disable-jack` (`Audio drivers: dsound sdl`), dropping `libdb-6.2.dll`,
+  `libjack.dll`, `libsystre-0.dll`, and `libtre-5.dll`; `98/98` distinct
+  license files present on disk (`completeAudit` remains `false`).
+- **Audio playback fix (`80 ms` DirectSound buffer):** raised
+  `out.buffer-length` from `30000` to `80000` us (`3840` frames < `4096`-frame
+  guest HAL ring), eliminating host ring wraps and audible pops on matched
+  48 kHz WAV A/B testing (`100-101%` played across 17/17 s, zero `AudioFlinger`
+  underruns with touch sounds disabled).
+- **Applied GPU and display read-back (`G01` / `G29`):** `More > Settings` and
+  diagnostic export read bounded segments of `guest/logs/shell.log` to show
+  actual `GL_RENDERER`, `GL_VERSION`, guest resolution, refresh rate, vCPU,
+  memory, GL backend, and variant (`33` checks passing).
+- **Asynchronous app-requested orientation sync (`H03`):**
+  `app/shell/orientation.{c,h}` (`29/29`, `16/16` shell suites + IPC passing)
+  disables `fixed-to-user-rotation` after startup sync and polls
+  `mCurrentRotation` every `750 ms`, yielding/cancelling on manual UI commands.
+- **Live light/dark/high-contrast themes (`V07`):** updated
+  `app/shell/app-library.c` and `app/shell/file-export.c` to follow live system
+  theme and high-contrast changes (`test-compact-window.ps1`: `30/30` passing).
+- **Verified checks:** `GApps -> Vanilla -> GApps` round-trip (`V02`),
+  signed-in Play Store install/resume of `Threads` (`460.0.0.49.74`, `V03`),
+  Modern Standby S0 resumes up to `821.5 s` (~13m 41s) with clean shutdown
+  (`V05`), and battery startup selecting `60 Hz`.
+
+Open limits carried into `0.3.0`: unsigned binaries (SmartScreen warning),
+incomplete per-file copyright audit (`completeAudit: false`) and missing public
+kernel/audio-HAL rebuild recipes, unfinished SELinux overlay labeling,
+VM-active S4 hibernation unverified, Surface Pro 12" issue `#3` experimental,
+and sustained `>80 ms` GPU-stall audio dips.
+
+QEMU (`habumi-qemu.exe`, `--disable-jack`), `initramfs.img`,
+`maintenance-initramfs.img`, `kernel-guest-arm64`, `libvirglrenderer-1.dll`,
+and `opengl32.dll` are reused byte-identical from `0.3.0-rc.4` / `0.3.0-rc.5`.
+`runtime/bin/Habumi.exe` (30 modules) is rebuilt from the `0.3.0` release tag.
+
 ## 0.3.0-rc.5 — Applied GPU/display read-back, app-requested rotation, and V02/V04/V05 checks
 
 Published as an unsigned experimental prerelease

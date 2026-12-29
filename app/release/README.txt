@@ -1,12 +1,12 @@
-Habumi 0.3.0-rc.5 prerelease
-===========================
+Habumi 0.3.0
+============
 
-STATUS: experimental prerelease; not a stable release
+STATUS: unsigned stable release
 
 Habumi runs Android 13 on Windows 11 ARM64. Graphics require a compatible
-Qualcomm Vulkan driver. This package was checked on one development PC; other
-GPUs and computers have not been validated. No general performance or battery
-life guarantee is made.
+Qualcomm Vulkan driver. This package has been verified on a Surface Pro 11
+(Snapdragon X Plus X1P64100, Adreno X1-85); other GPUs and computers have not
+been validated. No general performance or battery life guarantee is made.
 
 BEFORE YOU START
 ----------------
@@ -51,13 +51,14 @@ SETTINGS AND DISPLAY
 Choose More > Settings to change CPU cores, memory, guest width and height,
 refresh limits, density, audio, and guest scaling. Saving is atomic and keeps
 comments and unknown configuration entries. Close and reopen Habumi to apply
-saved settings. Startup config shows requested values; it does not read back
-applied display values from the GPU. This build uses its fixed native Vulkan
-graphics backend.
+saved settings. More > Settings and diagnostic export also read back applied
+GPU and display values directly from guest\logs\shell.log when present. This
+build uses its fixed native Vulkan graphics backend.
 
 Choose More > Full screen to enter fullscreen. More remains available; choose
 Exit full screen to return to the previous window. No F11 shortcut is promised.
-Use the Rotate control to change Android orientation. Check that apps and input
+Use the Rotate control to change Android orientation. App-requested orientation
+changes are synchronized automatically after startup. Check that apps and input
 work as expected after rotation.
 
 Choose More > Save screenshot to capture Android on request. Validated PNG
@@ -77,24 +78,27 @@ while Habumi is open and reserves that shortcut from other Windows apps.
 KNOWN LIMITS
 ------------
 
-This prerelease has been exercised on one development computer. Manual
-acceptance covered fullscreen entry and exit, screenshots, rotation, and
-physical touch and keyboard in both orientations. Other hardware, multiple
-physical monitors, overnight use, and sleep or hibernation need further testing.
+This release has been validated on one development PC (Surface Pro 11).
+Checks covered clean GApps boot, GApps/Vanilla switching, Play Store sign-in
+and app install/resume (Threads), 80 ms DirectSound audio playback without
+audible pops, applied GPU/display read-back, app-requested orientation sync,
+modern standby (S0) resumes up to 13m 41s, fullscreen, screenshots, rotation,
+and physical touch and keyboard. Other hardware, multiple physical monitors,
+overnight use, and VM-active hibernation (S4) need further testing.
 The original hardware-watchdog trigger is unknown. Issue #3 retry logic was
-corrected, but a slowdown around chr_dev_init/THP remains open and needs
-target-hardware logs. No general stability or performance claim follows from
-the local checks.
+corrected, but a slowdown around chr_dev_init/THP on Surface Pro 12" remains
+open and needs target-hardware logs.
 
-The program is unsigned, so Windows may show a publisher warning. Signing,
-complete third-party license review, broader hardware checks, and overnight
-and hibernation validation remain pending. There is no automatic updater.
-Consult LICENSES for notices and source information. This is not a stable
-release.
+The program is unsigned, so Windows may show a publisher warning. Code signing,
+complete per-file third-party copyright audit (all 104 runtime DLLs are
+inventoried with 98 distinct license files on disk and zero AGPL-3.0 DLLs),
+and public rebuild recipes for the kernel and audio HAL overlay remain open.
+There is no automatic updater. Consult LICENSES for notices and source
+information.
 
 REPORTING A PROBLEM
 -------------------
 
 Include the Windows version, CPU model, and files from guest\logs, especially
-shell.log and serial.log. Remove personal information before
-sharing logs or diagnostics.
+shell.log and serial.log. Remove personal information before sharing logs or
+diagnostics.

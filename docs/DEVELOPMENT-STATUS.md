@@ -1,6 +1,6 @@
 # Development status
 
-- **Commit:** `0.3.0-rc.5` published at remote tag `0.3.0-rc.5` (build commit `b477f2e`), superseding `0.3.0-rc.4` (`6c1343f`). See the RC5 entry below.
+- **Commit:** preparing `0.3.0` stable release (superseding `0.3.0-rc.5` at `b477f2e`), including `f420ea7` (`V07` live light/dark/high-contrast themes in `app-library.c` and `file-export.c`). See [0.3.0 release readiness](RELEASE-READINESS-0.3.0.md).
 - **Completed:** local app library and launcher-based Windows shortcuts;
   verified shared-storage file export; manual staged software update, rollback
   and recovery. Candidate: `Packages/Habumi-A4-20261102-acceptance`, 356 entries,
