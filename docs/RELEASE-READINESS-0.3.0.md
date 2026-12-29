@@ -50,7 +50,18 @@ Reused byte-identical from `0.3.0-rc.4` / `0.3.0-rc.5`:
 - `guest/maintenance/maintenance-initramfs.img` (`DBABE4F0075604E5E7F0FC67A1D2A72639877E12E1907C1DBFFDE39153A40401`)
 
 `runtime/bin/Habumi.exe` (30 shell C modules) is recompiled from the `0.3.0`
-release tag commit (including `f420ea7` `V07` live theme support).
+release tag commit `7989a04` (SHA-256
+`BB907CDD0DCA89B2DD698B8BFB6E690E38205304E7F6266523C452B5DCD420FE`, including
+`f420ea7` `V07` live theme support).
+
+## Published assets (`0.3.0`, release ID `502097942`)
+
+Published as the latest stable release (unsigned, `prerelease: false`) at
+`https://github.com/Goribesh/Habumi/releases/tag/0.3.0`:
+
+- `Habumi-0.3.0.zip`: `e6127fd8bdaab4e928cd6766e2c6720d02d3fa7429fbe85a983dcc39703bf420` (129,769,156 bytes, 353 entries, extracted `--validate` passed with `out.buffer-length=80000`, `Version=0.3.0`, `Prerelease=false`)
+- `Habumi-0.3.0-corresponding-source.zip`: `f04504dfae46947f2d3e3532d4e7b934fabc1432093cf190d41f9395cc9792ec` (405,193,559 bytes, 24 entries, 19/19 QEMU overlays verified)
+- `SHA256SUMS.txt`: `2e08c2fed252e5e4e2cc2670605249e8dc8ad9f82e29ddb5da5b75216f31c8e0` (187 bytes)
 
 ## Validation recorded
 

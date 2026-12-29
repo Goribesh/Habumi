@@ -1,6 +1,6 @@
 # Development status
 
-- **Commit:** preparing `0.3.0` stable release (superseding `0.3.0-rc.5` at `b477f2e`), including `f420ea7` (`V07` live light/dark/high-contrast themes in `app-library.c` and `file-export.c`). See [0.3.0 release readiness](RELEASE-READINESS-0.3.0.md).
+- **Commit:** `0.3.0` stable release published at remote tag `0.3.0` (release ID `502097942`, build commit `7989a04`, `prerelease: false`, superseding `0.2.3` and `0.3.0-rc.5`), including `f420ea7` (`V07` live light/dark/high-contrast themes in `app-library.c` and `file-export.c`). Receipt saved at `0.3.0-release/github-publication.json`; all three remote asset sizes and SHA-256 digests verified. See [0.3.0 release readiness](RELEASE-READINESS-0.3.0.md).
 - **Completed:** local app library and launcher-based Windows shortcuts;
   verified shared-storage file export; manual staged software update, rollback
   and recovery. Candidate: `Packages/Habumi-A4-20261102-acceptance`, 356 entries,

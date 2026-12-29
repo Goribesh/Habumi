@@ -47,6 +47,13 @@ kernel/audio-HAL rebuild recipes, unfinished SELinux overlay labeling,
 VM-active S4 hibernation unverified, Surface Pro 12" issue `#3` experimental,
 and sustained `>80 ms` GPU-stall audio dips.
 
+Published assets and SHA-256 digests (`0.3.0`, release ID `502097942`, build
+commit `7989a04`):
+
+- `Habumi-0.3.0.zip`: `e6127fd8bdaab4e928cd6766e2c6720d02d3fa7429fbe85a983dcc39703bf420` (129,769,156 bytes)
+- `Habumi-0.3.0-corresponding-source.zip`: `f04504dfae46947f2d3e3532d4e7b934fabc1432093cf190d41f9395cc9792ec` (405,193,559 bytes)
+- `SHA256SUMS.txt`: `2e08c2fed252e5e4e2cc2670605249e8dc8ad9f82e29ddb5da5b75216f31c8e0` (187 bytes)
+
 QEMU (`habumi-qemu.exe`, `--disable-jack`), `initramfs.img`,
 `maintenance-initramfs.img`, `kernel-guest-arm64`, `libvirglrenderer-1.dll`,
 and `opengl32.dll` are reused byte-identical from `0.3.0-rc.4` / `0.3.0-rc.5`.
