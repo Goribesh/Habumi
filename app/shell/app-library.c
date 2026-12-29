@@ -24,6 +24,8 @@ typedef struct {
 static AppScan scan;
 static HWND window,list,status,open_button,link_button,refresh_button;
 static HFONT font;
+static HBRUSH brush;
+static COLORREF background,foreground;
 static UINT dpi;
 static wchar_t root[MAX_PATH];
 static char pending[APP_COMPONENT_MAX];
@@ -143,6 +145,25 @@ static void layout(void)
     SetWindowPos(open_button,NULL,px(104),height-px(42),px(84),px(28),SWP_NOZORDER);
     SetWindowPos(link_button,NULL,px(196),height-px(42),px(160),px(28),SWP_NOZORDER);
 }
+static void apply_colors(void)
+{
+    DWORD light=1,size=sizeof(light);HIGHCONTRASTW high={sizeof(high),0,NULL};
+    SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(high),&high,0);
+    RegGetValueW(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",L"AppsUseLightTheme",RRF_RT_REG_DWORD,NULL,&light,&size);
+    bool contrast=(high.dwFlags&HCF_HIGHCONTRASTON)!=0;
+    background=contrast?GetSysColor(COLOR_WINDOW):light?RGB(250,250,250):RGB(32,32,32);
+    foreground=contrast?GetSysColor(COLOR_WINDOWTEXT):light?RGB(28,28,28):RGB(240,240,240);
+    HMODULE dwm=LoadLibraryW(L"dwmapi.dll");
+    if(dwm){
+        typedef HRESULT (WINAPI *SetAttribute)(HWND,DWORD,LPCVOID,DWORD);
+        SetAttribute set=(SetAttribute)(void*)GetProcAddress(dwm,"DwmSetWindowAttribute");BOOL dark=!contrast && !light;
+        if(set && window)set(window,20,&dark,sizeof(dark));
+        FreeLibrary(dwm);
+    }
+    if(brush)DeleteObject(brush);
+    brush=CreateSolidBrush(background);
+    if(window)InvalidateRect(window,NULL,TRUE);
+}
 static LRESULT CALLBACK procedure(HWND h,UINT m,WPARAM wp,LPARAM lp)
 {
     switch(m){
@@ -155,6 +176,10 @@ static LRESULT CALLBACK procedure(HWND h,UINT m,WPARAM wp,LPARAM lp)
         }else if(LOWORD(wp)==IDCANCEL || LOWORD(wp)==APP_CLOSE)DestroyWindow(h);
         return 0;
     case WM_SIZE:if(list)layout();return 0;
+    case WM_SETTINGCHANGE:case WM_THEMECHANGED:apply_colors();return 0;
+    case WM_CTLCOLORSTATIC:case WM_CTLCOLORLISTBOX:case WM_CTLCOLORBTN:
+        SetTextColor((HDC)wp,foreground);SetBkColor((HDC)wp,background);return (LRESULT)(brush?brush:(HBRUSH)(COLOR_WINDOW+1));
+    case WM_ERASEBKGND:{RECT r;GetClientRect(h,&r);FillRect((HDC)wp,&r,brush?brush:(HBRUSH)(COLOR_WINDOW+1));return 1;}
     case WM_GETMINMAXINFO:
         ((MINMAXINFO*)lp)->ptMinTrackSize.x=px(380);((MINMAXINFO*)lp)->ptMinTrackSize.y=px(260);return 0;
     case WM_DPICHANGED:{
@@ -165,7 +190,7 @@ static LRESULT CALLBACK procedure(HWND h,UINT m,WPARAM wp,LPARAM lp)
         layout();return 0;
     }
     case WM_CLOSE:DestroyWindow(h);return 0;
-    case WM_DESTROY:window=NULL;list=NULL;status=NULL;if(font)DeleteObject(font);font=NULL;return 0;
+    case WM_DESTROY:window=NULL;list=NULL;status=NULL;if(font)DeleteObject(font);font=NULL;if(brush)DeleteObject(brush);brush=NULL;return 0;
     }
     return DefWindowProcW(h,m,wp,lp);
 }
@@ -181,6 +206,7 @@ void apps_open(HWND owner,const Config *config)
         CW_USEDEFAULT,CW_USEDEFAULT,px(480),px(480),owner,NULL,cls.hInstance,NULL);
     if(!window)return;
     font=CreateFontW(-px(14),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+    apply_colors();
     list=control(L"LISTBOX",L"",LBS_NOTIFY|WS_VSCROLL|WS_TABSTOP,APP_LIST,12,12,440,310);
     status=control(L"STATIC",L"",0,0,12,330,440,36);
     refresh_button=control(L"BUTTON",L"Refresh",WS_TABSTOP,APP_REFRESH,12,380,84,28);

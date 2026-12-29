@@ -17,6 +17,8 @@ typedef struct {
     HWND owner, window, heading, description, guest_label, guest_path;
     HWND destination_label, destination, choose, status, progress, start, close;
     HFONT font, heading_font;
+    HBRUSH brush;
+    COLORREF background, foreground;
     UINT dpi;
     DataJob job;
 } FileExportUi;
@@ -215,6 +217,30 @@ bool file_export_busy(void)
     return ui.job.process != NULL;
 }
 
+static void apply_colors(void)
+{
+    DWORD light = 1, size = sizeof(light);
+    HIGHCONTRASTW high = {sizeof(high), 0, NULL};
+    SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(high), &high, 0);
+    RegGetValueW(HKEY_CURRENT_USER,
+        L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+        L"AppsUseLightTheme", RRF_RT_REG_DWORD, NULL, &light, &size);
+    bool contrast = (high.dwFlags & HCF_HIGHCONTRASTON) != 0;
+    ui.background = contrast ? GetSysColor(COLOR_WINDOW) : light ? RGB(250, 250, 250) : RGB(32, 32, 32);
+    ui.foreground = contrast ? GetSysColor(COLOR_WINDOWTEXT) : light ? RGB(28, 28, 28) : RGB(240, 240, 240);
+    HMODULE dwm = LoadLibraryW(L"dwmapi.dll");
+    if (dwm) {
+        typedef HRESULT (WINAPI *SetAttribute)(HWND, DWORD, LPCVOID, DWORD);
+        SetAttribute set = (SetAttribute)(void *)GetProcAddress(dwm, "DwmSetWindowAttribute");
+        BOOL dark = !contrast && !light;
+        if (set && ui.window) { set(ui.window, 20, &dark, sizeof(dark)); }
+        FreeLibrary(dwm);
+    }
+    if (ui.brush) { DeleteObject(ui.brush); }
+    ui.brush = CreateSolidBrush(ui.background);
+    if (ui.window) { InvalidateRect(ui.window, NULL, TRUE); }
+}
+
 static LRESULT CALLBACK export_window_proc(HWND window, UINT message,
                                             WPARAM wp, LPARAM lp)
 {
@@ -241,9 +267,20 @@ static LRESULT CALLBACK export_window_proc(HWND window, UINT message,
         KillTimer(window, 1);
         if (ui.font) { DeleteObject(ui.font); ui.font = NULL; }
         if (ui.heading_font) { DeleteObject(ui.heading_font); ui.heading_font = NULL; }
+        if (ui.brush) { DeleteObject(ui.brush); ui.brush = NULL; }
         ui.window = NULL;
         ZeroMemory(&ui, sizeof(ui));
         return 0;
+    case WM_SETTINGCHANGE:
+    case WM_THEMECHANGED:
+        apply_colors();
+        return 0;
+    case WM_CTLCOLORSTATIC:
+    case WM_CTLCOLOREDIT:
+    case WM_CTLCOLORBTN:
+        SetTextColor((HDC)wp, ui.foreground);
+        SetBkColor((HDC)wp, ui.background);
+        return (LRESULT)(ui.brush ? ui.brush : (HBRUSH)(COLOR_WINDOW + 1));
     case WM_SIZE:
         if (ui.heading) { layout(); }
         return 0;
@@ -260,8 +297,12 @@ static LRESULT CALLBACK export_window_proc(HWND window, UINT message,
         apply_fonts(); layout();
         return 0;
     }
-    case WM_ERASEBKGND:
-        return DefWindowProcW(window, message, wp, lp);
+    case WM_ERASEBKGND: {
+        RECT r;
+        GetClientRect(window, &r);
+        FillRect((HDC)wp, &r, ui.brush ? ui.brush : (HBRUSH)(COLOR_WINDOW + 1));
+        return 1;
+    }
     }
     return DefWindowProcW(window, message, wp, lp);
 }
@@ -321,6 +362,7 @@ HWND file_export_open(HWND owner, const wchar_t *root, int port)
         DestroyWindow(ui.window);
         return NULL;
     }
+    apply_colors();
     apply_fonts();
     SetWindowPos(ui.window, NULL, 0, 0, scale(620), scale(410),
         SWP_NOMOVE | SWP_NOZORDER);
